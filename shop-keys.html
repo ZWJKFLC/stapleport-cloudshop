@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; script-src 'sha256-y+kM5QVbDkeDSaRXvooewk2qGjXReHDHk17zDnqOWrQ='; style-src 'sha256-PjUOlMojDMW2g1cMzpyflgfqBbfpe1eaV8Zjxp0hV0Q='; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f8f9">
+<title>开店向导 · Stapleport Cloud Shop</title>
+<style>
+:root {
+  color-scheme:light;
+  --ink:#102d46; --muted:#50677b; --line:#dce6ea; --paper:#fff; --bg:#f4f8f9;
+  --teal:#006c58; --tint:#e7f9f2; --mint:#7ce5be; --bad:#a0362b; --key:#1a415e;
+  font:16px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--bg);
+}
+* {box-sizing:border-box}
+[hidden] {display:none}
+body,h1,h2,h3,p,ol {margin:0}
+html {scrollbar-gutter:stable}
+body {max-width:1080px;margin:auto;padding:0 24px 36px}
+p,li,footer {font-size:14px;color:var(--muted)}
+code,textarea {font:500 .96em/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace;color:var(--key)}
+button,input {font:inherit;color:inherit}
+button,.ks-open {min-height:44px;padding:8px 17px;background:var(--ink);color:var(--paper);border:1px solid transparent;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:650;cursor:pointer}
+button:hover:enabled,.ks-open[href]:hover {background:var(--key)}
+button:disabled,.ks-open:not([href]) {cursor:default;opacity:.5}
+:focus-visible {outline:3px solid var(--teal);outline-offset:3px}
+input,textarea {display:block;font-size:16px;min-width:0;width:100%;border-radius:9px;border:1px solid var(--line);background:var(--bg);padding:10px 12px}
+input::placeholder {font-size:14px;color:var(--muted)}
+textarea {font-size:14px;resize:none;line-height:1.55;overflow-wrap:anywhere;word-break:break-all}
+textarea:disabled {opacity:1;-webkit-text-fill-color:var(--muted)}
+svg {display:block;flex:none}
+header,.ks-brand,.ks-local,.ks-heading,.ks-actions,.ks-row,.ks-tools,.ks-banner,footer {display:flex;align-items:center}
+header,.ks-row,.ks-banner,footer {justify-content:space-between}
+header {min-height:66px;border-bottom:1px solid var(--line)}
+.ks-brand {gap:10px;font-size:19px;font-weight:750;letter-spacing:-.65px}
+.ks-mark {display:grid;place-items:center;border-radius:10px;width:36px;height:36px;color:var(--mint);background:var(--ink);letter-spacing:-1px;font-size:18px;font-weight:850}
+.ks-product {padding-left:12px;margin-left:2px;border-left:1px solid var(--line);font-size:14px;letter-spacing:.1px;font-weight:550;color:var(--muted)}
+.ks-local {gap:6px;font-size:13px;color:var(--teal);font-weight:650}
+main {padding-top:20px}
+.ks-banner {gap:20px;margin-bottom:20px;min-height:134px}
+h1 {font-size:clamp(28px,3.3vw,38px);line-height:1.3;letter-spacing:-.03em}
+.ks-banner p {font-size:15px;margin-top:10px}
+.ks-art {width:225px;height:auto}
+.ks-columns {display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);gap:20px;align-items:start}
+section {min-width:0;padding:26px 28px;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 5px 18px rgb(16 45 70 / 4%)}
+.ks-heading {gap:12px;margin-bottom:15px}
+.ks-number {display:grid;place-items:center;border-radius:9px;background:var(--tint);color:var(--teal);width:34px;height:34px;font:700 15px ui-monospace,monospace}
+h2 {font-size:20px;line-height:1.45}
+h3 {font-size:15px}
+.ks-actions {gap:8px 16px;flex-wrap:wrap;margin-top:14px}
+.ks-link,.ks-link:hover:enabled {color:var(--teal);background:none;padding:4px 0}
+.ks-link:hover:enabled {text-decoration:underline;text-underline-offset:4px}
+.ks-note {margin-top:18px;display:flex;gap:11px;align-items:start;padding:13px 15px;border-radius:11px;background:var(--tint);font-size:13px;color:var(--teal)}
+.ks-note svg {margin-top:2px}
+.ks-field {border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+.ks-row {gap:8px;flex-wrap:wrap}
+.ks-tools {gap:8px}
+.ks-tools button {font-size:13px;min-height:36px;padding:5px 11px;border:1px solid var(--line);color:var(--ink);background:var(--paper);border-radius:8px}
+.ks-tools button:hover:enabled {background:var(--bg)}
+.ks-field textarea {margin:8px 0 5px}
+.ks-field p,details p {font-size:13px}
+.ks-field code {margin-left:5px;font-size:12px}
+.ks-danger {color:var(--bad)}
+.ks-status {margin:11px 0 0;color:var(--teal);font-size:14px}
+.ks-status:empty {display:none}
+.ks-status[data-error="true"],noscript {color:var(--bad)}
+.ks-guide ol {padding-left:20px}
+.ks-guide li + li {margin-top:9px}
+.ks-guide li::marker {font-weight:700;color:var(--teal)}
+.ks-guide article + article {border-top:1px solid var(--line);padding-top:22px;margin-top:22px}
+.ks-guide p + p {margin-top:10px}
+.ks-open {text-decoration:none;flex:1 1 auto}
+.ks-guide .ks-destination {overflow-wrap:anywhere;font-weight:650}
+.ks-guide .ks-domain {field-sizing:content;min-height:46px;max-height:8em;font-size:16px}
+.ks-guide .ks-access {margin-top:12px}
+.ks-telegram {overflow-wrap:anywhere}
+.ks-telegram summary {text-wrap:balance}
+.ks-guide details ol {padding-bottom:14px}
+.ks-guide details li {font-size:13px}
+.ks-telegram ol {margin-top:10px}
+.ks-telegram .ks-open {width:100%;margin-top:12px}
+details {margin-top:16px;border-radius:10px;border:1px solid var(--line);padding:0 14px;background:var(--bg)}
+summary {cursor:pointer;font-size:14px;font-weight:650;padding:11px 0}
+details[open] {padding-bottom:15px}
+details input {margin:11px 0;background:var(--paper)}
+details button {width:100%}
+label {display:block;font-size:14px;font-weight:650;margin:14px 0 6px}
+footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px;padding-top:16px}
+@media (max-width:900px) {
+  body {max-width:710px}
+  .ks-columns {grid-template-columns:minmax(0,1fr)}
+  .ks-art {width:168px}
+}
+@media (max-width:560px) {
+  body {padding:0 16px 28px}
+  header {min-height:60px}
+  .ks-product,.ks-art {display:none}
+  .ks-banner {min-height:auto;margin-bottom:18px}
+  .ks-banner p {font-size:14px;margin-top:8px}
+  section {padding:20px 17px;border-radius:14px}
+  .ks-field h3 code {display:block;margin:0}
+  .ks-field textarea {height:6.2em}
+  .ks-actions {gap:5px 14px}
+  .ks-heading {margin-bottom:12px}
+  .ks-tools button {min-height:42px}
+  footer {align-items:start;flex-direction:column;gap:6px}
+}
+@media print {body {display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="ks-brand"><span class="ks-mark" aria-hidden="true">SP</span>Stapleport<span class="ks-product">Cloud Shop</span></div>
+  <span class="ks-local"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>本机离线工具</span>
+</header>
+<main>
+  <div class="ks-banner">
+    <div>
+      <h1>数字商店开店向导</h1>
+      <p>在本机生成密钥，将店铺部署到自己的 Cloudflare 账号，再登录开店。</p>
+    </div>
+    <svg class="ks-art" viewBox="0 0 238 142" fill="none" aria-hidden="true">
+      <ellipse cx="127" cy="126" rx="98" ry="8" fill="#d8e9e8"/>
+      <g stroke="#163e54" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+        <path d="M41 58v63h127V58" fill="#d1f6ea"/>
+        <path d="M53 62h103v59H53z" fill="#fff"/>
+        <path d="M60 70h49v37H60zM118 70h30v51h-30z" fill="#e6f4f8"/>
+        <path d="M100 78 83 95m3-17L70 94" stroke="#fff" stroke-width="4"/>
+        <path d="M125 93v7M35 121h138v6H35z" fill="#fff"/>
+        <path d="M35 49 51 22h106l17 27v7c0 14-23 14-23 0 0 14-23 14-23 0 0 14-23 14-23 0 0 14-23 14-23 0 0 14-23 14-23 0 0 14-24 14-24 0Z" fill="#83e8c2"/>
+        <path d="m59 49 9-27h18l-4 27v7c0 14-23 14-23 0ZM105 49V22h18l5 27v7c0 14-23 14-23 0ZM151 49l-10-27h16l17 27v7c0 14-23 14-23 0Z" fill="#fff"/>
+        <path d="M35 49h139"/>
+        <path d="M168 93V80a15 15 0 0 1 30 0v13" stroke-width="7"/>
+        <rect x="156" y="88" width="54" height="39" rx="9" fill="#7ce5be"/>
+        <circle cx="183" cy="105" r="4" fill="#163e54"/>
+        <path d="M183 107v7M19 70h10m-5-5v10m164-45h16m-8-8v16m18 9h8m-4-4v8" stroke-width="3"/>
+      </g>
+    </svg>
+  </div>
+  <div class="ks-columns">
+    <section aria-labelledby="title">
+      <div class="ks-heading"><span class="ks-number">01</span><h2 id="title">准备店铺密钥</h2></div>
+      <noscript>请在浏览器中启用 JavaScript 后重新打开本文件。</noscript>
+      <div id="start">
+        <p>每家新店生成一对。已有店铺请用原密钥找回管理钥匙。</p>
+        <div class="ks-actions">
+          <button id="generate" disabled><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>生成一对密钥</button>
+          <button id="recover" class="ks-link" disabled>找回管理钥匙</button>
+        </div>
+      </div>
+      <div id="restore" hidden>
+        <p>找回只在本机进行。请使用原店铺密钥，不要输入钱包私钥或助记词。</p>
+        <label for="original">原店铺密钥 <code>SHOP_KEY</code></label>
+        <input id="original" type="password" placeholder="粘贴以 shop_ 开头的完整密钥" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="status">
+        <div class="ks-actions">
+          <button id="derive">找回管理钥匙</button>
+          <button id="back" class="ks-link">返回</button>
+        </div>
+      </div>
+      <div id="ready" hidden>
+        <p>请先把两份凭证分别备份到私人密码管理器。本页不会保存副本。</p>
+        <div class="ks-actions">
+          <button class="ks-link" id="clear">清空本页凭证</button>
+          <button class="ks-link ks-danger" id="confirm" hidden>已备份，确认清空</button>
+          <button class="ks-link" id="cancel" hidden>取消</button>
+        </div>
+      </div>
+      <p id="status" role="status" class="ks-status" aria-live="polite"></p>
+      <div class="ks-field">
+        <div class="ks-row">
+          <h3 id="shopLabel">店铺密钥 <code>SHOP_KEY</code></h3>
+          <div class="ks-tools">
+            <button id="showShop" aria-label="显示店铺密钥" aria-controls="shop" disabled>显示</button>
+            <button id="copyShop" aria-label="复制店铺密钥" disabled>复制</button>
+          </div>
+        </div>
+        <textarea id="shop" aria-labelledby="shopLabel" rows="2" autocomplete="off" readonly disabled spellcheck="false" placeholder="生成或找回后可复制"></textarea>
+        <p>只填入自家 Worker 的密钥设置，用于保护后台和库存。</p>
+      </div>
+      <div class="ks-field">
+        <div class="ks-row">
+          <h3 id="adminLabel">管理钥匙 <code>admin_</code></h3>
+          <div class="ks-tools">
+            <button id="showAdmin" aria-label="显示管理钥匙" aria-controls="admin" disabled>显示</button>
+            <button id="copyAdmin" aria-label="复制管理钥匙" disabled>复制</button>
+          </div>
+        </div>
+        <textarea id="admin" aria-labelledby="adminLabel" rows="2" autocomplete="off" readonly disabled spellcheck="false" placeholder="生成或找回后可复制"></textarea>
+        <p>登录凭证，只在自己店铺的 <code>/admin</code> 使用。</p>
+      </div>
+      <p class="ks-note">
+        <svg width="18" height="20" viewBox="0 0 20 22" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" aria-hidden="true"><path d="M10 1 2 4v6q0 7 8 11 8-4 8-11V4zM6 10l3 3 5-5"/></svg>
+        <span>不要输入钱包私钥和助记词。不要把密钥放入网址、代码仓库或聊天记录。已开店请保留原密钥，更换后可能无法解密旧库存。</span>
+      </p>
+    </section>
+    <section class="ks-guide" aria-label="部署和登录">
+      <article>
+        <div class="ks-heading"><span class="ks-number">02</span><h2>部署到 Cloudflare</h2></div>
+        <ol>
+          <li>手动版使用上方生成的 <code>SHOP_KEY</code>，配合 D1 数据库和每分钟触发器。保留原库与原钥匙升级。</li>
+          <li>新店也可以选择 <b>Deploy to Cloudflare</b> 快捷版。登录 Cloudflare，连接 GitHub，只在 Cloudflare 填写 <code>TELEGRAM_BOT_TOKEN</code> 和 <code>SHOP_TREASURY</code>。快捷版会自动生成店铺密钥，无需上方生成的钥匙。</li>
+          <li>快捷版首次打开本店 <code>/admin</code> 后，按页面指引在自己的 Cloudflare 的 ShopStore 中取一次认领码，备份后台给出的管理钥匙。</li>
+        </ol>
+        <details>
+          <summary>从公开 GitHub 仓库部署</summary>
+          <p>独立模板仓库地址，复制到下方即可部署。</p>
+          <p class="ks-status"><code>https://github.com/ZWJKFLC/stapleport-cloudshop</code></p>
+          <p>也可填写自行核对过的独立模板仓库。本页只检查地址格式，无法确认内容或公开状态。</p>
+          <label for="repository">GitHub 公开仓库地址</label>
+          <input id="repository" type="text" inputmode="url" placeholder="粘贴仓库主页的 HTTPS 地址" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="repositoryHint">
+          <button id="deploy" disabled>打开 Cloudflare 部署页
+            <svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M10 3h7v7M7 13 17 3M6 4H3v13h13v-3"/></svg>
+          </button>
+          <p id="repositoryHint" role="status" class="ks-status">点击按钮才联网。链接里只附带仓库地址。</p>
+        </details>
+      </article>
+      <article>
+        <div class="ks-heading"><span class="ks-number">03</span><h2>登录商家后台</h2></div>
+        <p>部署后，从自己的 Cloudflare 控制台复制店铺域名。这里只检查格式，无法验证归属。</p>
+        <label for="storeDomain">已部署的店铺域名</label>
+        <textarea class="ks-domain" id="storeDomain" rows="1" inputmode="url" placeholder="店铺的公网域名或 HTTPS 根地址" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" aria-describedby="destination safety"></textarea>
+        <p id="destination" role="status" class="ks-status ks-destination">核对域名后，选择下方入口打开后台。</p>
+        <div class="ks-actions">
+          <a class="ks-open" id="openStock" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true" aria-describedby="destination safety">自有库存<span aria-hidden="true">↗</span></a>
+          <a class="ks-open" id="openSupplier" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true" aria-describedby="destination safety">对接供应商<span aria-hidden="true">↗</span></a>
+        </div>
+        <p id="safety" class="ks-access">点击才会打开新窗口。再次核对地址栏，确认是自己的店铺后再用 <code>admin_</code> 管理钥匙登录。也可手动访问店铺的 <code>/admin</code>。</p>
+        <p>网页开店无需 Telegram。首次开店可同时上架自有库存，或先开店再连接供应商。开店后点「开店自检」核对收款与定时任务。已有店铺从上方两个入口进入概览。</p>
+        <details class="ks-telegram">
+          <summary>用自己的 Telegram 机器人开店（可选）</summary>
+          <p>机器人和店铺共用你自己的 Worker。先在上方填好店铺域名。</p>
+          <ol>
+            <li>在 Telegram 私聊 <b>@BotFather</b>，发送 <code>/newbot</code>，为本店新建专用机器人。</li>
+            <li>在本店 Worker 的 <b>Variables and Secrets</b> 添加 <b>Secret</b>，名称填 <code>TELEGRAM_BOT_TOKEN</code>，粘贴令牌并部署。令牌仅限自己的 Worker，不要粘贴到本页或发给 SP。</li>
+            <li>点下方按钮，核对域名后登录本店后台。点「连接我的机器人」，由本店注册 Webhook。</li>
+            <li><b>10 分钟内</b>，点「去私聊配对」，在自己的机器人里点 <b>Start</b>。返回后台，必要时点「刷新状态」。核对 Telegram 用户 ID 后输入 <b>6 位配对码</b>，确认绑定。</li>
+          </ol>
+          <p>配对后，在私聊菜单选择自有库存或供应商。未看到菜单时发送 <code>/openstore</code>。<code>/stock</code>、<code>/orders</code>、<code>/tickets</code> 只看库存、订单和工单摘要。进入后台仍需登录。</p>
+          <p>聊天中不收付款。请勿发送密钥、卡密或买家资料。</p>
+          <a class="ks-open" id="openTelegram" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true" aria-describedby="destination safety">打开本店后台连接机器人<span aria-hidden="true">↗</span></a>
+        </details>
+      </article>
+    </section>
+  </div>
+</main>
+<footer><span>Stapleport Cloud Shop</span><span>关闭或刷新页面前请先备份。复制后请自行清理系统剪贴板和历史记录。</span></footer>
+<script>
+'use strict'
+const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+function validKey(key) {
+  return typeof key === 'string' && /^shop_[a-f0-9]{64}$/.test(key) && new Set(key.slice(5)).size >= 8
+}
+function canGenerate() {
+  return globalThis.isSecureContext === true && typeof globalThis.crypto?.getRandomValues === 'function'
+    && typeof globalThis.crypto?.subtle?.digest === 'function' && typeof TextEncoder === 'function'
+}
+function freshKey() {
+  if (!canGenerate()) throw Error('unavailable')
+  const buffer = crypto.getRandomValues(new Uint8Array(32))
+  const key = 'shop_' + hex(buffer)
+  buffer.fill(0)
+  if (!validKey(key)) throw Error('randomness')
+  return key
+}
+async function managementKey(shop) {
+  if (!canGenerate() || !validKey(shop)) throw Error('invalid')
+  const input = new TextEncoder().encode('cloud-shop:admin:v1:' + shop)
+  try { return 'admin_' + hex(await crypto.subtle.digest('SHA-256', input)) }
+  finally { input.fill(0) }
+}
+const looksLikeBotToken = value => /\d{5,16}:[a-zA-Z0-9_-]{20,}/.test(value)
+const sensitiveInput = value => looksLikeBotToken(value) || /(?:[a-f0-9]{64}|(?:shop_|admin_)[a-f0-9]{12,}|github_pat_|gh[pousr]_[a-z0-9]{20,})/i.test(value)
+function deploymentUrl(input) {
+  if (typeof input !== 'string' || sensitiveInput(input)) return null
+  const parts = /^https:\/\/github\.com\/([a-zA-Z0-9-]{1,39})\/([a-zA-Z0-9_.-]{1,100})\/?$/.exec(input)
+  if (!parts || /^-|--|-$/.test(parts[1]) || /^\.|\.\.|\.git$|\.$/i.test(parts[2])) return null
+  const root = 'https://github.com/' + parts[1] + '/' + parts[2]
+  return 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(root)
+}
+const sensitiveDomain = value => sensitiveInput(value) || /[a-f0-9]{40}/i.test(value)
+function storeHost(input) {
+  if (typeof input !== 'string' || input.length > 262 || sensitiveDomain(input)) return null
+  const match = /^(?:https:\/\/([a-z0-9.-]+)\/?|([a-z0-9.-]+))$/i.exec(input)
+  if (!match) return null
+  const host = (match[1] || match[2]).toLowerCase()
+  const labels = host.split('.')
+  if (host.length > 253 || labels.length < 2 || !/^[a-z]{2,63}$/.test(labels.at(-1))) return null
+  if (labels.some(part => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part) || /^(?:xn--|localhost$)/.test(part))) return null
+  if (/\.(?:arpa|alt|corp|example|home|internal|intranet|invalid|lan|local|localdomain|onion|private|test)$/.test(host)) return null
+  if (/(?:^|\.)(?:nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|local\.gd|vcap\.me|localhost\.direct)$/.test(host)) return null
+  return host
+}
+function setupLinks(domain, destination, entries) {
+  const help = destination.textContent
+  function update() {
+    const value = domain.value
+    const host = storeHost(value)
+    if (sensitiveDomain(value)) domain.value = ''
+    const invalid = !host && value !== ''
+    domain.setAttribute('aria-invalid', String(invalid))
+    destination.dataset.error = String(invalid)
+    destination.textContent = host ? '将打开 https://' + host + '/admin' : invalid
+      ? '只填公网域名或 HTTPS 根地址。请勿填密钥、钱包地址、端口、路径或参数。' : help
+    for (const [link, fragment] of entries) {
+      const url = host && 'https://' + host + '/admin#' + fragment
+      if (url) link.setAttribute('href', url)
+      else link.removeAttribute('href')
+      link.setAttribute('aria-disabled', String(!url))
+      link.onclick = link.onauxclick = event => {
+        if (!url || storeHost(domain.value) !== host || link.getAttribute('href') !== url) {
+          event.preventDefault()
+          update()
+        }
+      }
+    }
+  }
+  domain.value = ''
+  domain.oninput = update
+  update()
+}
+function startWizard() {
+  const byId = id => document.getElementById(id)
+  const names = { shop: '店铺密钥', admin: '管理钥匙' }
+  const controls = id => [byId(id), byId(id === 'shop' ? 'showShop' : 'showAdmin'), byId(id === 'shop' ? 'copyShop' : 'copyAdmin')]
+  let keys = null, sequence = 0, busy = false
+  const status = (message, error = false, target = byId('status')) => {
+    target.dataset.error = String(error)
+    target.textContent = message
+  }
+  function display(id, reveal) {
+    const [field, show, copy] = controls(id)
+    field.disabled = show.disabled = copy.disabled = !keys
+    field.value = !keys ? '' : reveal ? keys[id] : id + '_••••••••••••••••••••••••'
+    field.dataset.revealed = String(Boolean(keys && reveal))
+    show.textContent = reveal ? '隐藏' : '显示'
+    show.setAttribute('aria-label', show.textContent + names[id])
+  }
+  function confirmation(open) {
+    byId('clear').hidden = open
+    byId('confirm').hidden = byId('cancel').hidden = !open
+  }
+  function mode(name) {
+    for (const screen of ['start','restore','ready']) byId(screen).hidden = name !== screen
+    confirmation(false)
+    byId('original').value = ''
+    for (const id of Object.keys(names)) display(id, false)
+    status('')
+  }
+  function reset() {
+    sequence++
+    keys = null
+    busy = false
+    mode('start')
+    byId('generate').disabled = byId('recover').disabled = byId('derive').disabled = !canGenerate()
+    if (!canGenerate()) status('当前浏览器无法安全处理密钥。请用新版浏览器直接打开本地 HTML 文件。', true)
+  }
+  async function prepare(recovering) {
+    if (busy || keys || !canGenerate()) return
+    if (recovering && !validKey(byId('original').value)) {
+      status('请粘贴原 SHOP_KEY。以 shop_ 开头，后接 64 位小写十六进制字符，至少包含 8 种字符。', true)
+      byId('original').focus()
+      return
+    }
+    const attempt = ++sequence
+    busy = true
+    byId('generate').disabled = byId('recover').disabled = byId('derive').disabled = true
+    try {
+      const shop = recovering ? byId('original').value : freshKey()
+      const admin = await managementKey(shop)
+      if (attempt !== sequence) return
+      keys = { shop, admin }
+      mode('ready')
+      status(recovering ? '已根据原密钥找回管理钥匙。请在自己的店铺验证。' : '已生成一对密钥，请先备份。')
+      byId('copyShop').focus()
+    } catch {
+      if (attempt !== sequence) return
+      status('无法安全生成凭证。请使用支持 Web Crypto 的浏览器重试。', true)
+    } finally {
+      if (attempt === sequence) {
+        busy = false
+        byId('generate').disabled = byId('recover').disabled = byId('derive').disabled = !canGenerate()
+      }
+    }
+  }
+  for (const id of Object.keys(names)) {
+    const [field, show, copy] = controls(id)
+    show.onclick = () => { if (keys) display(id, field.dataset.revealed !== 'true') }
+    copy.onclick = async () => {
+      if (!keys) return
+      const attempt = sequence
+      try {
+        await navigator.clipboard.writeText(keys[id])
+        if (attempt === sequence) status(names[id] + '已复制，请注意剪贴板隐私。')
+      } catch {
+        if (attempt !== sequence || document.hidden) return
+        display(id, true)
+        field.focus()
+        field.select()
+        status('无法自动复制。已显示并选中' + names[id] + '，请手动复制后隐藏。', true)
+      }
+    }
+  }
+  byId('generate').onclick = () => prepare(false)
+  byId('recover').onclick = () => { mode('restore'); byId('original').focus() }
+  byId('original').oninput = () => {
+    if (!looksLikeBotToken(byId('original').value)) return
+    byId('original').value = ''
+    status('机器人令牌只填入自己 Worker 的 Secret。找回管理钥匙请使用原 SHOP_KEY。', true)
+  }
+  byId('derive').onclick = () => prepare(true)
+  byId('original').onkeydown = event => { if (event.key === 'Enter') prepare(true) }
+  byId('back').onclick = () => { reset(); byId('generate').focus() }
+  byId('clear').onclick = () => { confirmation(true); byId('cancel').focus() }
+  byId('confirm').onclick = () => { reset(); byId('generate').focus() }
+  byId('cancel').onclick = () => { confirmation(false); byId('clear').focus() }
+  const repo = byId('repository'), deploy = byId('deploy'), hint = byId('repositoryHint')
+  const repoHelp = hint.textContent
+  repo.oninput = () => {
+    const sensitive = sensitiveInput(repo.value)
+    if (sensitive) repo.value = ''
+    const url = deploymentUrl(repo.value)
+    deploy.disabled = !url
+    const invalid = sensitive || (!url && repo.value !== '')
+    repo.setAttribute('aria-invalid', String(invalid))
+    status(invalid ? '只填 github.com 的 HTTPS 仓库主页地址。请勿填写密钥、子目录、参数或令牌。' : repoHelp, invalid, hint)
+  }
+  deploy.onclick = () => {
+    const url = deploymentUrl(repo.value)
+    if (!url) return
+    const link = document.createElement('a')
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.referrerPolicy = 'no-referrer'
+    link.click()
+  }
+  setupLinks(byId('storeDomain'), byId('destination'), [
+    [byId('openStock'), 'setup?source=stock'],
+    [byId('openSupplier'), 'setup?source=supplier'],
+    [byId('openTelegram'), 'telegram']
+  ])
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) for (const id of Object.keys(names)) display(id, false)
+  })
+  window.addEventListener('pagehide', reset)
+  reset()
+}
+startWizard()
+</script>
+</body>
+</html>

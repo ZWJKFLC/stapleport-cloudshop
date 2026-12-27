@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "stapleport-cloud-shop",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/assets.mjs", "watch_dir": "src" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "cloud-shop" }
+  ],
+  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": false }
+}

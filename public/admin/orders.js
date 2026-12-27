@@ -1,0 +1,352 @@
+import { api } from './api.js'
+import {
+  adminKey,
+  idPattern,
+  modeNames,
+  money,
+  Problem,
+  required,
+  timestamp,
+  validId,
+  validateCodes,
+} from './values.js'
+import {
+  act,
+  badge,
+  banner,
+  code,
+  control,
+  decision,
+  div,
+  el,
+  empty,
+  facts,
+  field,
+  fold,
+  form,
+  heading,
+  hint,
+  icon,
+  keyField,
+  label,
+  link,
+  panel,
+  read,
+  row,
+  secretAttrs,
+  stack,
+  submit,
+  summary,
+  titleBar,
+} from './ui.js'
+import { sourceLabel } from './products.js'
+
+const states = new Map(
+  Object.entries({
+    creating: ['创建中'],
+    pending: ['待付款'],
+    partial: ['部分付款', 'amber'],
+    confirming: ['确认中'],
+    paid: ['已核收', 'mint'],
+    procuring: ['采购中'],
+    delivered: ['已交付', 'mint'],
+    expired: ['已过期'],
+    review: ['待复核', 'amber'],
+  }),
+)
+const tickets = new Map(Object.entries({ open: '待回复', replied: '已回复', closed: '已关闭' }))
+const settlements = new Map(
+  Object.entries({ unpaid: '尚未核收', unswept: '待归集', partial: '部分归集', swept: '已归集' }),
+)
+const roles = new Map(Object.entries({ buyer: '买家', merchant: '商家', system: '系统' }))
+const reasons = new Map(
+  Object.entries({
+    overpaid: '实收超过应付金额，请核对多付部分。',
+    underpaid: '付款不足，已过付款期限。',
+    late_payment: '付款超时，请核对到账记录。',
+    deadline_unverified: '无法确认付款是否在期限内到账，请核对链上记录。',
+    not_issued: '未能在付款期限内生成订单地址。',
+    payment_review: '付款记录需人工核对。',
+    payment_unavailable: '暂时无法核验付款，请稍后复查原单。',
+    expiry_conflict: '付款期限与到账记录不一致，请核对。',
+    additional_payment: '订单足额后又有款项到账。请核对追加款，不会重复发货。',
+    sweep_unavailable: '暂时无法核对归集进度，交付不受影响。请稍后补查。',
+    invalid_receipt: '收款回执无法验证。',
+    invalid_evidence: '链上凭据无法验证。',
+    order_mismatch: '回执与原订单信息不一致。',
+    inconsistent_amount: '不同收款记录的金额不一致。',
+    unverified_payment: '未能在期限内核实付款。',
+    receipt_conflict: '确认记录与已有支付凭据不一致，请核实原单。',
+    payment_conflict: '收款信息不一致，已停止自动交付。',
+    duplicate_code: '上游发来的卡密重复，请联系供应商。',
+    supplier_mismatch: '上游采购记录与本单不一致，请先查单。',
+    amount_mismatch: '上游实际金额与供货报价不符，请先核对扣款记录。',
+    item_mismatch: '上游商品、规格或数量有误，请核对采购单。',
+    unexpected_order_status: '上游采购状态异常，请联系供应商核实。',
+    payment_failed: '上游扣款失败，请先核对余额与采购记录。',
+    sku_unavailable: '上游规格已不可用。',
+    product_unavailable: '上游商品已不可用。',
+    balance_unknown: '无法核实供应商余额，请向上游确认。',
+    supplier_auth_failed: '上游认证失败，请联系供应商核对授权。',
+    supplier_timeout: '供应商未及时回应，请稍后复查原单。',
+    supplier_unavailable: '暂时无法连接上游，请稍后复查原单。',
+    confirmation_timeout: '链上确认超时，需核实实际收款。',
+    awaiting_finality: '等待链上确认。',
+    purchase_uncertain: '采购结果不明，请向上游查单，避免重复采购或发货。',
+    insufficient_balance: '供应商预存余额不足。',
+    insufficient_stock: '供应商库存不足。',
+    price_changed: '上游报价已变化。',
+    currency_mismatch: '上游结算币种已变化。',
+    supplier_refund: '上游已退款或发生部分退款，请核对。',
+    supplier_canceled: '上游取消了采购单。',
+    invalid_delivery: '上游返回的交付内容未通过校验。',
+    supplier_precheck_failed: '上游采购前检查未通过。',
+    supplier_lookup: '等待上游返回采购结果，请勿重复下单。',
+    supplier_review: '采购结果需人工核实，请先向供应商查单。',
+    supplier_lookup_failed: '暂时无法向上游查单。',
+  }),
+)
+
+export function stateBadge(state) {
+  return badge(...(states.get(state) || ['待核对', 'amber']))
+}
+
+function ticketBadge(status) {
+  return status && badge(tickets.get(status) || '工单', status === 'open' ? 'amber' : '')
+}
+
+export function orderRows(orders, suffix = '') {
+  if (!orders.length) return empty('receipt', '暂无订单', '有符合条件的订单后会显示在这里。')
+  return div(
+    'records',
+    orders.map((order) =>
+      el(
+        'a',
+        { class: 'order-item', href: '#orders/' + validId(order.id) + suffix },
+        div(
+          'tight',
+          label(order.name + (order.source === 'deposit' ? '' : ' × ' + order.quantity)),
+          hint(code(order.id)),
+        ),
+        div(
+          'tight',
+          label(money(order.amount)),
+          hint(timestamp(order.createdAt)),
+          order.settlement && hint(settlements.get(order.settlement) ?? '归集待核实'),
+        ),
+        row(stateBadge(order.state), ticketBadge(order.ticketStatus)),
+        icon('right'),
+      ),
+    ),
+  )
+}
+
+const filters = new Map([
+  ['all', '全部订单'],
+  ['pending', '处理中'],
+  ['review', '待复核'],
+  ['tickets', '工单'],
+])
+const searchable = (value) =>
+  idPattern.test(value) && !/^(?:admin_|shop_|wc_|dealer_|(?:0x)?[a-f0-9]{64}$)/.test(value)
+
+export async function ordersPage(ctx, id) {
+  const selected = ctx.params.get('filter')
+  const filter = filters.has(selected) ? selected : 'all'
+  const params = new URLSearchParams({ filter })
+  const query = ctx.params.get('q')
+  if (query && searchable(query)) params.set('q', query)
+  const cursor = ctx.params.get('cursor')
+  if (cursor && cursor.length <= 512) params.set('cursor', cursor)
+  if (id) {
+    const { order } = await api('/orders/' + validId(id))
+    return orderDetail(ctx, order, '#orders?' + params)
+  }
+  const { orders, next } = await api('/orders?' + params)
+  const search = form(
+    'order-search',
+    (target) => {
+      const value = read(target, 'q')
+      if (value && !searchable(value)) throw new Problem('not_found')
+      const p = new URLSearchParams({ filter })
+      if (value) p.set('q', value)
+      ctx.go('orders?' + p)
+    },
+    div(
+      'search-form',
+      el('input', {
+        type: 'search',
+        name: 'q',
+        value: params.get('q') ?? '',
+        maxlength: 128,
+        'aria-label': '订单号',
+        placeholder: '按完整订单号查找',
+      }),
+      submit('查找', 'search', ''),
+      query && link('清除', '#orders?filter=' + filter, null, 'button quiet'),
+    ),
+  )
+  const menu = el(
+    'nav',
+    { class: 'filters-nav', 'aria-label': '订单筛选' },
+    Array.from(filters, ([key, text]) =>
+      el('a', { href: '#orders?filter=' + key, 'aria-current': filter === key ? 'page' : null }, text),
+    ),
+  )
+  const first = new URLSearchParams(params)
+  first.delete('cursor')
+  const following = new URLSearchParams(first)
+  if (next) following.set('cursor', next)
+  return stack(
+    titleBar('订单与工单', '按本地时间显示，打开订单可核对支付、采购和售后记录。'),
+    panel(
+      div('spread', menu, search),
+      orderRows(orders, '?' + params),
+      (cursor || next) &&
+        div(
+          'row end',
+          cursor && link('回到首页', '#orders?' + first, 'back'),
+          next && link('下一页', '#orders?' + following, 'right'),
+        ),
+    ),
+  )
+}
+
+function orderDetail(ctx, order, back) {
+  const path = '/orders/' + validId(order.id)
+  const deposit = order.source === 'deposit'
+  const upstream = order.source === 'peer' || order.source === 'dujiao'
+  const refresh = act('补查状态', 'refresh', async () => {
+    await api(path + '/refresh', {})
+    await ctx.sync(undefined, '已补查原订单')
+  })
+  return stack(
+    row(link('返回订单', back, 'back', 'button compact quiet')),
+    titleBar(order.name, code(order.id), row(stateBadge(order.state), refresh)),
+    order.reason &&
+      banner(
+        reasons.get(order.reason) || '请核对原订单的付款与交付记录。',
+        order.state === 'confirming' ? 'neutral' : 'warn',
+      ),
+    div(
+      'duo align-top',
+      stack(
+        panel(
+          heading('收款记录', badge('BSC · USDT')),
+          facts(
+            summary('应付', money(order.amount)),
+            summary('已核实', money(order.received)),
+            summary('收款方案', modeNames.get(order.paymentMode) || '—'),
+            summary('下单时间', timestamp(order.createdAt)),
+            summary('付款截止', timestamp(order.expiresAt)),
+            summary('订单地址', code(order.address)),
+            summary('确认区块', code(order.block)),
+            summary('区块哈希', code(order.blockHash)),
+          ),
+          hint('补查仅核对原支付或已知采购单，不会再次下单。'),
+        ),
+        panel(
+          heading(
+            '资金归集',
+            badge(settlements.get(order.settlement) ?? '待核实', order.settlement === 'swept' ? 'mint' : ''),
+          ),
+          facts(
+            summary('已归集', money(order.swept)),
+            summary('归集净额', money(order.net)),
+            summary('收款钱包', code(order.treasury)),
+            summary('归集交易', code(order.tx)),
+          ),
+          hint('交付无需等待归集。未能单独核实的净额和归集交易显示为横线。'),
+          link('前往资金归集', '#sweep', 'right', 'text-link'),
+        ),
+      ),
+      stack(
+        panel(
+          heading(deposit ? '预存记录' : '交付记录', badge(sourceLabel(order.source))),
+          facts(
+            !deposit && summary('数量', order.quantity),
+            deposit && summary('分销商 ID', code(order.dealerId)),
+            deposit && summary('计入余额', order.state === 'delivered' ? money(order.amount) : '待确认'),
+            upstream && summary('供应商 ID', code(order.supplierId)),
+            upstream && summary('上游成本', money(order.cost, order.currency)),
+            upstream && summary('上游单号', code(order.remoteId || '—')),
+          ),
+          order.canDeliver === true && manualDelivery(ctx, order, path),
+        ),
+        !deposit && ticketPanel(ctx, order.ticket, path),
+      ),
+    ),
+  )
+}
+
+function manualDelivery(ctx, order, path) {
+  return fold(
+    '人工补发一条卡密',
+    banner('请先核实已收款、上游未交付，且没有在途采购。补发后买家即可取码。'),
+    form(
+      'deliver',
+      async (target) => {
+        const [value] = validateCodes(read(target, 'code'), true).codes
+        const key = adminKey(read(target, 'key'))
+        control(target, 'key').value = ''
+        if (
+          !(await decision(
+            '确认人工补发？',
+            stack(order.name, code(order.id), hint('买家将能查看这条卡密，操作无法撤销。')),
+            '确认补发',
+          ))
+        )
+          return
+        control(target, 'code').value = ''
+        await api(path + '/deliver', { code: value, key })
+        await ctx.sync(undefined, '已补发卡密')
+      },
+      field('待补发卡密', 'code', { ...secretAttrs, maxlength: 500 }),
+      keyField(),
+      submit('人工补发', 'send', 'danger'),
+    ),
+  )
+}
+
+function ticketPanel(ctx, ticket, path) {
+  if (!ticket) return panel(heading('售后工单'), empty('support', '暂无工单', '买家可从原订单联系你。'))
+  const close = act(
+    '关闭工单',
+    'check',
+    async () => {
+      if (!(await decision('关闭工单？', '买家可在原订单内再次追问。', '确认关闭'))) return
+      await api(path + '/ticket', { close: true })
+      await ctx.sync(undefined, '工单已关闭')
+    },
+    'quiet',
+  )
+  const thread = div(
+    'thread',
+    ticket.messages.map((item) =>
+      div(
+        item.role === 'merchant' ? 'msg outgoing' : 'msg',
+        hint((roles.get(item.role) ?? '消息') + ' · ' + timestamp(item.createdAt)),
+        el('p', {}, item.body),
+      ),
+    ),
+  )
+  const reply = form(
+    'reply',
+    async (target) => {
+      await api(path + '/ticket', { body: required(read(target, 'body')) })
+      await ctx.sync(undefined, '已回复买家')
+    },
+    field('回复买家', 'body', {
+      required: true,
+      maxlength: 800,
+      rows: 4,
+      placeholder: '请输入处理建议，请勿发送钥匙或卡密',
+    }),
+    row(submit('发送回复', 'send'), close),
+  )
+  return panel(
+    heading('售后工单', ticketBadge(ticket.status)),
+    thread,
+    ticket.status !== 'closed' ? reply : hint('买家再次追问后可继续处理。'),
+  )
+}
