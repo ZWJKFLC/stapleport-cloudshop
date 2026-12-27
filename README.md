@@ -5,6 +5,10 @@
 | **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
 | **Telegram 或演示店 · Telegram or demo**<br>[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) | 填收款地址，机器人栏填本店专用 Token 或小写 `skip`。<br>Enter the address and a dedicated bot token (or `skip`). |
 
+**部署前先选认领方式。** 填 `0x…`，从 Cloudflare Data Studio 取认领码。仅当你要授权自己的个人钱包签名取得整店管理权，才在首次部署时填 `eoa:0x…`。开店后再加前缀无效。
+
+**Choose before deploying.** Enter `0x…` for a Data Studio claim code. Use `eoa:0x…` only to grant the signer of your personal wallet one-time admin access to this new store. You cannot enable wallet claims later.
+
 两个入口使用同一套店铺代码。自建只读演示店请选择第二个入口，两栏都填小写 `demo`。单栏不能填 `demo`。
 
 Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
@@ -34,7 +38,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | `SHOP_TREASURY` | 两个入口都必填。填自己控制的 BNB Smart Chain 收款公开地址，`0x` 后接 40 个十六进制字符。仅在新店首次授权本人钱包认领时，加前缀写成 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 [@BotFather](https://t.me/BotFather) 为本店专用机器人签发的完整 Token，或填小写 `skip` 稍后添加 |
 
-部署后打开本店网址，点「前往后台开店」或直接访问 `/admin`。根据首次部署时的地址认领。
+部署成功后打开本店网址。若新网址短暂显示 404，先核对正式域名，等几十秒再刷新，无需重复建店。点「前往后台开店」或直接访问 `/admin`。根据首次部署时的地址认领。
 
 - **用收款钱包认领**。仅限首次建店时填了 `eoa:0x…` 的自持个人钱包（EOA）。在手机钱包内置浏览器或装有钱包扩展的桌面浏览器连接该地址，切到 BSC 主网（56），核对本店域名和用途后签署 SIWE 认领消息。签名可取得管理权，不发起交易或授权转账。
 - **用 Data Studio 认领**。在 [Durable Objects](https://dash.cloudflare.com/?to=/:account/workers/durable-objects) → 本店的 **ShopStore → Data Studio** 输入 `store`，选「使用此名称」→「探索」。从 `shop_activation` 复制 `activation_code`，返回后台粘贴。普通地址、旧店、演示店和重发认领码都用此方式。
@@ -43,7 +47,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。自建演示店永久只读，正式开店需另建部署。
 
-[详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md)
+[详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md) · [下载 0.2.0 离线安装页 / Offline installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0)
 
 ## 跑通第一笔订单
 

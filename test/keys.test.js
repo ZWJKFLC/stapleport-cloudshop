@@ -420,7 +420,10 @@ test('the generated installer keeps the same offline choices, pins the embedded 
     assert.match(wizard, /去私聊配对[\s\S]+Start/)
   }
   assert.ok(installer.includes('内置 0.2.0 手动 D1 版'))
-  assert.ok(installer.includes('部署独立模板 ↗'))
+  const template = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop'
+  const targets = [...installer.matchAll(/href="(https:\/\/deploy\.workers\.cloudflare\.com\/[^"]+)"/g)]
+  assert.deepEqual(targets.map(m => m[1]), [template + '/tree/web', template])
+  assert.match(installer, /只填收款地址开店 ↗.*接入 Telegram 或自建演示店 ↗/)
   verifyPolicy(installer)
   await checkMerchantLinks(installer)
 })

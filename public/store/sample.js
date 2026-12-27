@@ -53,7 +53,6 @@ export function sample(shop) {
     'storefront',
     storefront({
       ...shop,
-      name: t('CloudShop · 部署演示', 'CloudShop · Demo'),
       headline: t('只读演示 · 暂不接单', 'Read-only preview · no sales'),
     }),
     box(

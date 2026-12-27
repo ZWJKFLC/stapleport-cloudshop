@@ -1,8 +1,8 @@
 # 用浏览器开一家 CloudShop
 
-这是纯网页手动安装版。想用自己的机器人和收款地址一键部署，请先看[快捷开店](quick.md)。两种方式的数据库不同，请先选定安装方式。
+这是纯网页手动安装版。只填收款地址即可[一键开店](quick.md)，机器人可以稍后添加。两种方式的数据库不同，请先选定安装方式。
 
-准备自己的 Cloudflare 账号和来自可信来源的离线安装包。拿到单文件版就能直接操作，无需公开代码、连接 Git 或安装命令行工具。
+从 [GitHub 0.2.0 发布页](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0) 的 **Assets** 下载 `CloudShop.html` 和 `SHA256SUMS`。核对发布者和文件摘要后，在本机浏览器打开 HTML。程序已内置，无需再下载 `cloud-shop.mjs`，也无需将自己的 Cloudflare 账号连接到 Git 或安装命令行工具。源码里的 `shop-keys.html` 只含密钥向导。
 
 **以下创建空库和生成密钥的步骤仅适用于新店。** 更新原公开版 v1 店铺请先看[原店升级](migration.md#原店升级)。保留原 Worker、原 `DB` 绑定、`SHOP_KEY` 和 Cron。新版首次校验原库时会自动升级至 v2，定时任务也可能先触发，请提前备份。
 
