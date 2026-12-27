@@ -74,7 +74,11 @@ function instructions(reissue = false) {
     div(
       'spread',
       label('本店的 SQLite 数据库'),
-      storefront('打开 Cloudflare', 'https://dash.cloudflare.com/', 'text-link'),
+      storefront(
+        '打开 Cloudflare',
+        'https://dash.cloudflare.com/?to=/:account/workers/durable-objects',
+        'text-link',
+      ),
     ),
     el(
       'ol',
@@ -86,7 +90,7 @@ function instructions(reissue = false) {
         code('ShopStore'),
         '。',
       ),
-      el('li', {}, '进入 Data Studio，按名称（Name）打开 ', code('store'), '。'),
+      el('li', {}, '在 Data Studio 按名称（Name）搜索 ', code('store'), '，选「使用此名称」，点「探索」。'),
       reissue
         ? el('li', {}, '打开 Query，执行下方的重发 SQL。')
         : el(

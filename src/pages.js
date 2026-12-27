@@ -132,17 +132,20 @@ export async function page(ctx, path) {
     return plain('页面不存在', 404, true)
   const productId = path.startsWith('/p/') ? path.slice(3) : null
   const { shop, products } = await storefront(ctx, productId)
+  const listed = shop && !ctx.demo && (!ctx.quick || products.length > 0)
   if (path === '/sitemap.xml') {
-    const links = shop ? [origin + '/', ...products.map((p) => origin + '/p/' + p.id)] : []
+    const links = listed ? [origin + '/', ...products.map((p) => origin + '/p/' + p.id)] : []
     return response(
       '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
         links.map((url) => '<url><loc>' + escapeHtml(url) + '</loc></url>').join('') +
         '</urlset>',
       'application/xml',
+      200,
+      !listed,
     )
   }
   if (path === '/llms.txt') {
-    if (!shop) return plain('店铺尚未开通', 404, true)
+    if (!listed) return plain('店铺暂无公开商品', 404, true)
     const safe = (s) => line(s).replace(/[\\[\]<>#*`]/g, ' ')
     return plain(`# ${safe(shop.name)}
 
@@ -184,7 +187,7 @@ ${products.map((p) => `- [${safe(p.name)}](${origin}/p/${p.id}) · ${p.price} US
   }
   return html({
     title: shop.name + (shop.headline ? ' · ' + line(shop.headline) : ' · 数字商店'),
-    canonical: ctx.demo || (ctx.quick && !products.length) ? undefined : canonical,
+    canonical: listed ? canonical : undefined,
     display: displayData(ctx, path, shop, products),
     description: line(shop.headline || shop.notice || shop.name + '的数字商品，支持 BSC USDT 结账。').slice(
       0,

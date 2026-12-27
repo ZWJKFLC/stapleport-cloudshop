@@ -40,7 +40,9 @@ class Element extends EventTarget {
     this.attributes.delete(name)
   }
   append(...items) {
-    this.children.push(...items.map((item) => item instanceof Element ? item : { textContent: String(item) }))
+    this.children.push(
+      ...items.map((item) => (item instanceof Element ? item : { textContent: String(item) })),
+    )
   }
   replaceChildren(...items) {
     this.children = []
@@ -94,7 +96,7 @@ function environment(t, ...responses) {
   globalThis.document = Object.assign(new EventTarget(), {
     createElement: (tag) => new Element(tag),
     createElementNS: (_, tag) => new Element(tag),
-    querySelector: (selector) => selector === '#app' ? app : null,
+    querySelector: (selector) => (selector === '#app' ? app : null),
     querySelectorAll: () => [],
   })
   navigator.clipboard = { writeText: (value) => copied.push(value) }
@@ -127,8 +129,21 @@ async function view(t, ...responses) {
 
 test('claim uses the named ShopStore in Data Studio and requires backup before Telegram setup', async (t) => {
   const { app, find, button, calls, copied, routes } = await view(t, claim, activated, loggedIn)
-  assert.match(app.textContent, /认领你的店铺.*SQLite.*Cloudflare.*Durable Objects.*ShopStore.*Data Studio.*Name.*store/)
-  assert.match(app.textContent, /点击 shop_activation 表，复制 activation_code.*Query/)
+  assert.match(
+    app.textContent,
+    /认领你的店铺.*SQLite.*Cloudflare.*Durable Objects.*ShopStore.*Data Studio.*Name.*store/,
+  )
+  assert.match(
+    app.textContent,
+    /store.*使用此名称.*探索.*点击 shop_activation 表，复制 activation_code.*Query/,
+  )
+  const dashboard = app.querySelectorAll('a').find((n) => n.textContent.includes('打开 Cloudflare'))
+  assert.equal(
+    dashboard.getAttribute('href'),
+    'https://dash.cloudflare.com/?to=/:account/workers/durable-objects',
+  )
+  assert.equal(dashboard.getAttribute('rel'), 'noopener noreferrer')
+  assert.doesNotMatch(app.textContent, /false|undefined/)
   assert.doesNotMatch(app.textContent, /shop-keys\.html|SHOP_KEY|D1|Cron/)
   await button('复制 SQL').fire()
   assert.deepEqual(copied, ['SELECT activation_code FROM shop_activation WHERE id=1;'])
@@ -228,7 +243,13 @@ test('rejects unrelated secrets locally and never replays ambiguous activation r
     failure(key, 500),
   )
   const input = find('[name=key]')
-  for (const bad of [code.slice(0, -1), code + 'a', code.toUpperCase(), 'shop_' + key.slice(6), 'admin_123']) {
+  for (const bad of [
+    code.slice(0, -1),
+    code + 'a',
+    code.toUpperCase(),
+    'shop_' + key.slice(6),
+    'admin_123',
+  ]) {
     input.value = bad
     await input.fire('input')
     await find('#login').fire()
@@ -261,7 +282,14 @@ test('setup errors identify the affected binding, retry safely and support manua
     { stage: 'unexpected', key },
     { stage: 'manual' },
   )
-  for (const expected of [/SHOP_TREASURY/, /TELEGRAM_BOT_TOKEN/, /ShopStore.*SQLite/, /恢复原部署/, /重试/, /重试/]) {
+  for (const expected of [
+    /SHOP_TREASURY/,
+    /TELEGRAM_BOT_TOKEN/,
+    /ShopStore.*SQLite/,
+    /恢复原部署/,
+    /重试/,
+    /重试/,
+  ]) {
     assert.match(app.textContent, expected)
     assert.equal(find('input'), undefined)
     assert.doesNotMatch(app.textContent, /admin_b2|D1|Cron/)
@@ -336,14 +364,17 @@ test('the marked shell logs in after backup and only puts the Telegram route int
   await find('#activation-backup').fire()
   await setImmediate()
   assert.deepEqual(navigation, [[null, '', '#telegram']])
-  assert.deepEqual(calls.map(([path]) => path), [
-    '/api/admin/dashboard',
-    '/api/admin/activation',
-    '/api/admin/activate',
-    '/api/admin/login',
-    '/api/admin/dashboard',
-    '/api/admin/telegram',
-  ])
+  assert.deepEqual(
+    calls.map(([path]) => path),
+    [
+      '/api/admin/dashboard',
+      '/api/admin/activation',
+      '/api/admin/activate',
+      '/api/admin/login',
+      '/api/admin/dashboard',
+      '/api/admin/telegram',
+    ],
+  )
   assert.match(app.textContent, /跳过，先选货源.*连接我的机器人/)
   assert.doesNotMatch(app.textContent, /admin_b2|claim_a1/)
   window.dispatchEvent(new Event('pagehide'))
@@ -351,20 +382,13 @@ test('the marked shell logs in after backup and only puts the Telegram route int
 })
 
 test('an explicitly marked demo opens the overview and avoids prompting for real Telegram setup', async (t) => {
-  const { app, calls, find, button, navigation } = await admin(
-    t,
-    'demo',
-    claim,
-    activated,
-    loggedIn,
-    {
-      shop: { name: 'CloudShop · 部署演示', treasury: '', paymentMode: 'hosted', open: false },
-      products: [],
-      suppliers: [],
-      stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
-      orders: [],
-    },
-  )
+  const { app, calls, find, button, navigation } = await admin(t, 'demo', claim, activated, loggedIn, {
+    shop: { name: 'CloudShop · 部署演示', treasury: '', paymentMode: 'hosted', open: false },
+    products: [],
+    suppliers: [],
+    stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
+    orders: [],
+  })
   assert.match(app.textContent, /只读演示.*请勿提交真实资料/)
   find('[name=key]').value = code
   await find('#login').fire()
@@ -381,7 +405,10 @@ test('an explicitly marked demo opens the overview and avoids prompting for real
   await setImmediate()
   assert.match(app.textContent, /只读演示.*无需填写 Bot Token/)
   assert.doesNotMatch(app.textContent, /连接我的机器人|BotFather|TELEGRAM_BOT_TOKEN/)
-  assert.equal(calls.some(([path]) => path.includes('telegram')), false)
+  assert.equal(
+    calls.some(([path]) => path.includes('telegram')),
+    false,
+  )
   await import('../public/admin/suppliers.js')
   location.hash = '#suppliers'
   window.dispatchEvent(new Event('hashchange'))
@@ -400,31 +427,35 @@ test('Telegram onboarding links to stock, suppliers and setup checks without con
   await setImmediate()
   assert.match(app.textContent, /跳过.*连接我的机器人.*CloudShop.*官方托管/)
   const links = app.querySelectorAll('a').map((a) => a.getAttribute('href'))
-  for (const path of ['#products', '#products/new', '#suppliers', '#settings/checks']) assert.ok(links.includes(path))
+  for (const path of ['#products', '#products/new', '#suppliers', '#settings/checks'])
+    assert.ok(links.includes(path))
   assert.deepEqual(calls, [['/api/admin/telegram', 'GET', undefined]])
 })
 
 for (const quick of [true, false]) {
-  test('shop checks identify storage and scheduling for ' + (quick ? 'ShopStore' : 'manual D1'), async (t) => {
-    const shop = { treasury: '0x' + '1'.repeat(40), paymentMode: 'hosted' }
-    const { app, find } = environment(t, {
-      ok: true,
-      mode: 'hosted',
-      treasury: shop.treasury,
-      checkedAt: 1800000000000,
-      lastRunAt: null,
-      schedule: 'missing',
-      chain: { ok: true, block: 14012, time: 1799999999000 },
-      service: 'ok',
-    })
-    app.append(checksPanel(shop, quick))
-    await find('#checks').fire()
-    if (quick) {
-      assert.match(app.textContent, /定时任务.*ShopStore.*SQLite 与店铺密钥/)
-      assert.doesNotMatch(app.textContent, /D1|Cron|SHOP_KEY/)
-    } else {
-      assert.match(app.textContent, /Cron.*D1 与部署密钥/)
-      assert.doesNotMatch(app.textContent, /ShopStore|SQLite/)
-    }
-  })
+  test(
+    'shop checks identify storage and scheduling for ' + (quick ? 'ShopStore' : 'manual D1'),
+    async (t) => {
+      const shop = { treasury: '0x' + '1'.repeat(40), paymentMode: 'hosted' }
+      const { app, find } = environment(t, {
+        ok: true,
+        mode: 'hosted',
+        treasury: shop.treasury,
+        checkedAt: 1800000000000,
+        lastRunAt: null,
+        schedule: 'missing',
+        chain: { ok: true, block: 14012, time: 1799999999000 },
+        service: 'ok',
+      })
+      app.append(checksPanel(shop, quick))
+      await find('#checks').fire()
+      if (quick) {
+        assert.match(app.textContent, /定时任务.*ShopStore.*SQLite 与店铺密钥/)
+        assert.doesNotMatch(app.textContent, /D1|Cron|SHOP_KEY/)
+      } else {
+        assert.match(app.textContent, /Cron.*D1 与部署密钥/)
+        assert.doesNotMatch(app.textContent, /ShopStore|SQLite/)
+      }
+    },
+  )
 }

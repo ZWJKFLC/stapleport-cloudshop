@@ -10,8 +10,8 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 ## 两项配置开店
 
-1. 在 [@BotFather](https://t.me/BotFather) 新建本店专用 Bot。点击上面的部署按钮，登录 Cloudflare、连接 GitHub，核对仓库副本和 Worker 名称。只在自己的 Cloudflare 部署页填写下表两项 Worker Secret。
-2. 部署完成后打开本店 `/admin`。去 Cloudflare **Durable Objects → 对应 Worker 的 ShopStore → Data Studio**，选择按名称打开 `store`，从 `shop_activation` 复制 `activation_code`，返回后台认领一次，备份 `admin_` 管理钥匙。登录后可配对自己的 Bot，也可以先选货源。
+1. 在 [@BotFather](https://t.me/BotFather) 新建本店专用 Bot。点击上面的部署按钮，登录 Cloudflare、连接 GitHub，建议勾选私有仓库，给新 Worker 取名。只在自己的 Cloudflare 部署页填写下表两项 Worker Secret。
+2. 部署完成后打开本店 `/admin`。打开 [Durable Objects](https://dash.cloudflare.com/?to=/:account/workers/durable-objects) → 本店的 **ShopStore → Data Studio**。输入 `store`，选「使用此名称」→「探索」。从 `shop_activation` 复制 `activation_code`，返回后台认领一次，备份 `admin_` 管理钥匙。登录后可配对自己的 Bot，也可以先选货源。
 
 | 部署字段 | 填写内容 |
 | --- | --- |
@@ -73,7 +73,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)、[SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) 和 [D1](https://developers.cloudflare.com/d1/platform/pricing/) 均有账号额度。源码部署将静态文件交给 Workers Assets，粘贴版由 Worker 同时提供脚本和样式。访问量、查单次数和数据库增长都会影响可用量。手动版可参考 [D1 本地测量、估算与告警](docs/capacity.md)。
 - 每分钟的任务优先处理一笔到期工作，验款、采购、归集追踪和库存轮查共用调度。它是小店的兜底，流量集中时要检查积压。免费计划不覆盖链上费用、第三方资源、商品成本或自购域名。
 - 列表最多 200 款商品、50 个上游、200 个分销商和 500 个优惠码。目前支持单店主管理和可选的私聊摘要。没有会员体系、自动退款、跨币种自动换汇或 Telegram 内数字商品交易。
-- 公开页提供服务端 HTML、JSON-LD、站点地图、robots 和 `/llms.txt`。订单、取码、工单、商家后台禁缓存、禁索引。收录、引用和排名取决于外部平台。
+- 公开页提供服务端 HTML、JSON-LD、站点地图、robots 和 `/llms.txt`。快捷版空店和演示店不提交商品列表，首次上架后商品链接才会出现。订单、取码、工单、商家后台禁缓存、禁索引。收录、引用和排名取决于外部平台。
 - 快捷版请保留 ShopStore、ShopVault 和原 Worker，手动版请保留 D1 备份、原 `SHOP_KEY`。两者都要备份订单资料及原程序。密钥与数据库绑定，丢失后可能无法恢复库存。切勿将真实卡密、签名密钥或买家凭证放入示例、日志或截图。
 
 ## 源码与本地验证
@@ -84,7 +84,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | --- | --- |
 | `npm test` | 订单、验款、库存、分销、工单、前端模型和异常路径 |
 | `npm run check` | Wrangler dry-run，核对两种入口和资源绑定 |
-| `npm run test:quick` | 快捷版实际构建、首次认领、Bot 配对、库存、更新及演示隔离 |
+| `npm run test:quick` | 快捷版实际构建、首次认领、Bot 配对、库存、更新及演示隔离。设置 `CLOUD_SHOP_TEST_ALARM=1` 可等待真实的本地 Alarm |
 | `npm run test:sqlite` | 在本地 SQLite Durable Object 中验证触发器、并发库存、回滚与交付 |
 | `npm run test:worker` | 部署构建结果在本地 workerd 和临时 D1 的完整 HTTP 验证 |
 | `npm run test:telegram` | 店主机器人在本地 workerd 和临时 D1 的配对、菜单、解绑，Telegram 使用模拟服务 |

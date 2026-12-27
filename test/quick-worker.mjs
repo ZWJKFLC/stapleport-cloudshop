@@ -84,7 +84,17 @@ async function testStore(fields, verify) {
   }
 }
 
+async function unlisted(api) {
+  for (const path of ['/', '/sitemap.xml', '/llms.txt']) {
+    const res = await api.request(path)
+    assert.equal(res.status, path === '/llms.txt' ? 404 : 200)
+    assert.match(res.headers.get('x-robots-tag'), /noindex/)
+    assert.doesNotMatch(await res.text(), /<loc>|rel="canonical"|USDT 结账/)
+  }
+}
+
 async function claim(api) {
+  await unlisted(api)
   assert.deepEqual(await api.admin('activation'), { stage: 'claim' })
   const [{ activation_code: code }] = await api.read('SELECT activation_code FROM shop_activation WHERE id=1')
   assert.match(code, /^claim_[0-9a-f]{64}$/)
@@ -129,6 +139,14 @@ await testStore(real, async (api) => {
   assert.equal((await linkBot(api, tg)).menuReady, true)
   const product = await api.admin('product', local())
   assert.equal(product.added, 1)
+  for (const item of ['/sitemap.xml', '/llms.txt', '/p/' + product.id]) {
+    const page = await api.request(item)
+    assert.equal(page.status, 200)
+    assert.equal(page.headers.get('x-robots-tag'), null)
+    const text = await page.text()
+    assert(text.includes('/p/' + product.id))
+    assert(!text.includes(local().codes[0]) && !text.includes(key))
+  }
   await api.admin('logout', {})
   await api.change({
     ...real,
