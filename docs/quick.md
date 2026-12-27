@@ -5,6 +5,10 @@
 | **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
 | **Telegram 或演示店 · Telegram or demo**<br>[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) | 填收款地址，机器人栏填本店专用 Token 或小写 `skip`。<br>Enter the address and a dedicated bot token (or `skip`). |
 
+**部署前先选认领方式。** 填 `0x…`，从 Cloudflare Data Studio 取认领码。仅当你要授权自己的个人钱包签名取得整店管理权，才在首次部署时填 `eoa:0x…`。开店后再加前缀无效。
+
+**Choose before deploying.** Enter `0x…` for a Data Studio claim code. Use `eoa:0x…` only to grant the signer of your personal wallet one-time admin access to this new store. You cannot enable wallet claims later.
+
 两个入口使用同一套店铺代码。自建只读演示店请选择第二个入口，两栏都填小写 `demo`。单栏不能填 `demo`。
 
 Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
@@ -34,6 +38,8 @@ Both forms use the same store software. Only the second form supports a read-onl
 | --- | --- |
 | `SHOP_TREASURY` | 两个入口都必填。填完整的 BSC 收款公开地址 `0x…`，用 Data Studio 认领。若希望新店首次可用本人钱包认领，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 BotFather 给本店专用机器人的完整 Token，或填小写 `skip`。从源码部署可以省略此项 |
+
+首次发布后，若 `workers.dev` 短暂显示 404，先确认构建已成功、访问的是新 Worker 的正式网址。等几十秒再刷新，无需重复建店。若一直打不开，请检查该 Worker 的「设置 → 域和路由」及构建日志。
 
 部署成功后，在本店首页点「前往后台开店」，也可以直接打开本店的 `/admin`。首次访问会创建本店数据库、管理钥匙和一次性认领码。新店默认使用[官方托管](payment.md)，公开店面暂时没有商品。钱包签名与认领码共用一次认领机会。
 
@@ -120,10 +126,10 @@ For an [existing store](migration.md#原店升级), back up the code, full datab
 
 1. Copy the public address of a wallet you control on BNB Smart Chain (chain ID 56). Only BSC USDT is supported. Never enter a private key or seed phrase.
 2. Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name. Set `SHOP_TREASURY` to your full `0x…` address. Only for a new store, enter `eoa:0x…` to let the signer of that address claim admin access once. The second form also requires `TELEGRAM_BOT_TOKEN`. Keep real tokens in Worker secrets.
-3. Open your store’s HTTPS `/admin` page and claim it once using either available method.
+3. Check that the build succeeded. If the new `workers.dev` URL shows a 404, verify the production URL and retry after a few seconds. If the problem persists, check Domains & Routes and the build log. Open your store’s HTTPS `/admin` page and claim it once using either available method.
    - **Wallet** (`eoa:` only). Use a self-custodied personal account (EOA) in a mobile wallet browser or a desktop browser with a wallet extension. Select BSC mainnet (56), click 「用收款钱包认领」 and connect the exact payout account. Verify the domain, address, chain and purpose, then sign the SIWE message within five minutes. This grants admin access without moving funds or approving spending. Decline any transaction or approval request. Multisigs, contract wallets and exchange addresses are unsupported.
    - **Data Studio** works as a fallback and is required for plain addresses, older quick deployments, demos and reissued codes. With Worker editor access, go to **Durable Objects → your Worker’s ShopStore → Data Studio**. Search by name for `store`, select it, keep the default jurisdiction and click **Explore**. Copy `activation_code` from `shop_activation` and paste it at your store’s `/admin`.
-4. Back up the `admin_` key in a password manager before continuing. Use it for future logins. Reissuing the claim code in Data Studio cancels the previous code and disables wallet claims. The admin key stays the same. Check the payout address and store health before listing goods. Checkout takes place on the web.
+4. Back up the `admin_` key in a password manager before continuing. Use it for future logins. Reissuing the claim code in Data Studio cancels the previous code and disables wallet claims. The admin key stays the same. Check the payout address and store health before listing goods. If the first scheduled run is missing, wait about a minute after opening the store and check again. Checkout takes place on the web.
 5. Keep the original Worker, ShopStore and ShopVault. Redeployment preserves your saved payout address. Change it from the authenticated dashboard. This template uses SQLite-backed Durable Objects and Alarms. Existing D1 stores should keep their original D1 configuration.
 6. Buyers can combine up to 10 items from your own code inventory. Manual and supplier orders are sold separately, one item at a time. Complete manual delivery before the buyer’s seven-day access window closes. It starts when the order is placed. Buyers can export an encrypted receipt and import it on another device at the original store address within that window.
 

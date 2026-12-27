@@ -99,7 +99,11 @@ async function boot() {
     }
     data = { shop: null, products: [] }
   }
-  const { shop } = data
+  const demo = root.dataset.demo === '1'
+  const shop = demo && data.shop
+    ? { ...data.shop, name: t('CloudShop · 部署演示', 'CloudShop · Demo') }
+    : data.shop
+  if (demo && shop && path === homePath) document.title = shop.name
   const products = data.products.filter((item) => validId(item?.id))
   let view
   if (path === '/orders') view = orderList(shop, products)
@@ -107,7 +111,7 @@ async function boot() {
   else if (!shop) view = unopened()
   else if (isBasket) view = (await import('./basket.js')).basketPage({ shop, products })
   else if (route?.id) view = productPage({ shop, products }, route.id)
-  else if (root.dataset.demo === '1') view = (await import('./sample.js')).sample(shop)
+  else if (demo) view = (await import('./sample.js')).sample(shop)
   else view = catalog({ shop, products, guides, quick: root.dataset.quick === '1' })
   if (route?.id && guides) view.append(guides)
   mount(shop, view)

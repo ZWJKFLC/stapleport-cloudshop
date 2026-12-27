@@ -61,13 +61,16 @@ const start = template.indexOf('<ol>', heading)
 const end = template.indexOf('</article>', start)
 const part = template.slice(start, end)
 const guide = part.slice(0, part.indexOf('</ol>') + 5)
+const deploy = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop'
+const deployLink = (suffix, label) =>
+  `<a class="ks-install-start" href="${deploy}${suffix}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`
 const git = part
   .slice(part.indexOf('<details>'))
   .replace('从公开 GitHub 仓库部署', '新店也可以用 Cloudflare 一键部署')
   .replace('</summary>', '</summary>' + guide)
   .replace(
     '独立模板仓库地址，复制到下方即可部署。',
-    '<a class="ks-install-start" href="https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop" target="_blank" rel="noopener noreferrer">部署独立模板 ↗</a>',
+    deployLink('/tree/web', '只填收款地址开店') + ' · ' + deployLink('', '接入 Telegram 或自建演示店'),
   )
 const login = template.slice(end)
 if (heading < 0 || start < 0 || end < start || !git.includes('id="repository"') || !guide.includes('SHOP_KEY') ||
