@@ -1,0 +1,430 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { onUnauthorized } from '../public/admin/api.js'
+import { checksPanel } from '../public/admin/checks.js'
+import { quickLogin } from '../public/admin/quick.js'
+import { telegramPage } from '../public/admin/telegram.js'
+import { message } from '../public/admin/values.js'
+
+const code = 'claim_' + 'a1'.repeat(32)
+const key = 'admin_' + 'b2'.repeat(32)
+const claim = { stage: 'claim' }
+const active = { stage: 'active' }
+const activated = { ok: true, key }
+const loggedIn = { ok: true }
+const failure = (error, status = 403) => Response.json({ error }, { status })
+
+class Element extends EventTarget {
+  attributes = new Map()
+  children = []
+  classList = { add() {}, remove() {} }
+  elements = { namedItem: (name) => this.querySelector('[name=' + name + ']') }
+  dataset = {}
+  isConnected = true
+  value = ''
+  checked = false
+
+  constructor(tag) {
+    super()
+    this.tagName = tag.toUpperCase()
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value))
+    if (name === 'type') this.type = String(value)
+  }
+  getAttribute(name) {
+    return this.attributes.get(name)
+  }
+  removeAttribute(name) {
+    this.attributes.delete(name)
+  }
+  append(...items) {
+    this.children.push(...items.map((item) => item instanceof Element ? item : { textContent: String(item) }))
+  }
+  replaceChildren(...items) {
+    this.children = []
+    this.append(...items)
+  }
+  get lastChild() {
+    return this.children.at(-1)
+  }
+  get textContent() {
+    return this.children.map((item) => item.textContent).join('')
+  }
+  set textContent(value) {
+    this.replaceChildren(value)
+  }
+  querySelectorAll(selector) {
+    const attr = /^\[([\w-]+)=([\w-]+)\]$/.exec(selector)
+    return this.children.flatMap((item) => {
+      if (!(item instanceof Element)) return []
+      const found = attr
+        ? item.getAttribute(attr[1]) === attr[2]
+        : selector.startsWith('#')
+          ? item.getAttribute('id') === selector.slice(1)
+          : item.tagName === selector.toUpperCase()
+      return [...(found ? [item] : []), ...item.querySelectorAll(selector)]
+    })
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0]
+  }
+  async fire(type = this.tagName === 'FORM' ? 'submit' : 'click') {
+    this.dispatchEvent(new Event(type, { cancelable: true }))
+    await setImmediate()
+  }
+  after() {}
+  focus() {}
+  scrollIntoView() {}
+}
+
+function environment(t, ...responses) {
+  const app = new Element('div')
+  const find = (selector) => app.querySelector(selector)
+  const button = (name) => app.querySelectorAll('button').find((item) => item.textContent === name)
+  const calls = []
+  const copied = []
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push([path, options.method, options.body && JSON.parse(options.body)])
+    const response = await responses.shift()
+    return response instanceof Response ? response : Response.json(response)
+  })
+  globalThis.Node = Element
+  globalThis.document = Object.assign(new EventTarget(), {
+    createElement: (tag) => new Element(tag),
+    createElementNS: (_, tag) => new Element(tag),
+    querySelector: (selector) => selector === '#app' ? app : null,
+    querySelectorAll: () => [],
+  })
+  navigator.clipboard = { writeText: (value) => copied.push(value) }
+  const env = { app, find, button, calls, copied }
+  t.after(() => {
+    env.close?.()
+    delete globalThis.document
+    delete globalThis.Node
+    delete navigator.clipboard
+  })
+  return env
+}
+
+async function view(t, ...responses) {
+  const env = environment(t, ...responses)
+  const routes = []
+  const close = quickLogin(env.app, {
+    sync(route) {
+      routes.push(route)
+      close()
+    },
+    manual() {
+      routes.push('manual')
+    },
+  })
+  env.close = close
+  await setImmediate()
+  return { ...env, routes, close }
+}
+
+test('claim uses the named ShopStore in Data Studio and requires backup before Telegram setup', async (t) => {
+  const { app, find, button, calls, copied, routes } = await view(t, claim, activated, loggedIn)
+  assert.match(app.textContent, /认领你的店铺.*SQLite.*Cloudflare.*Durable Objects.*ShopStore.*Data Studio.*Name.*store/)
+  assert.match(app.textContent, /点击 shop_activation 表，复制 activation_code.*Query/)
+  assert.doesNotMatch(app.textContent, /shop-keys\.html|SHOP_KEY|D1|Cron/)
+  await button('复制 SQL').fire()
+  assert.deepEqual(copied, ['SELECT activation_code FROM shop_activation WHERE id=1;'])
+  const input = find('[name=key]')
+  assert.equal(input.type, 'password')
+  assert.equal(input.getAttribute('autocomplete'), 'off')
+  input.value = ' ' + code + ' '
+  await find('#login').fire()
+  assert.equal(input.value, '')
+  const saved = find('[name=backedUp]')
+  const output = find('[name=key]')
+  const next = find('[type=submit]')
+  assert.equal(output.getAttribute('readonly'), '')
+  assert.equal(output.getAttribute('value'), undefined)
+  assert.equal(output.value, key)
+  assert.equal(output.type, 'password')
+  assert.equal(next.disabled, true)
+  assert.doesNotMatch(app.textContent, /admin_b2|claim_a1/)
+  await find('#activation-backup').fire()
+  assert.match(app.textContent, /先备份/)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(routes, [])
+  await button('显示').fire()
+  assert.equal(output.type, 'text')
+  document.visibilityState = 'hidden'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(output.type, 'password')
+  await button('复制管理钥匙').fire()
+  assert.equal(copied.at(-1), key)
+  saved.checked = true
+  await saved.fire('change')
+  assert.equal(next.disabled, false)
+  await find('#activation-backup').fire()
+  assert.equal(output.value, '')
+  assert.deepEqual(routes, ['telegram'])
+  assert.deepEqual(calls, [
+    ['/api/admin/activation', 'GET', undefined],
+    ['/api/admin/activate', 'POST', { code }],
+    ['/api/admin/login', 'POST', { key }],
+  ])
+})
+
+for (const stage of ['claim', 'active']) {
+  test('an existing admin key keeps the current route in stage ' + stage, async (t) => {
+    const { find, app, button, calls, routes } = await view(t, { stage }, loggedIn)
+    assert.equal(!!button('复制 SQL'), stage === 'claim')
+    assert.match(app.textContent, /旧认领码.*管理钥匙保持不变/)
+    const input = find('[name=key]')
+    input.value = key
+    await input.fire('input')
+    assert.ok(button('进入商家后台'))
+    await find('#login').fire()
+    assert.equal(input.value, '')
+    assert.deepEqual(routes, [undefined])
+    assert.deepEqual(calls.at(-1), ['/api/admin/login', 'POST', { key }])
+    assert.equal(calls.length, 2)
+  })
+}
+
+test('a reissued code works without refreshing and login failure keeps the saved key available', async (t) => {
+  const { app, find, button, calls, copied, routes } = await view(
+    t,
+    active,
+    activated,
+    failure('unavailable', 503),
+    loggedIn,
+  )
+  assert.match(app.textContent, /Durable Objects.*ShopStore.*Data Studio.*Name.*store.*Query.*重发 SQL/)
+  assert.doesNotMatch(app.textContent, /D1|Cron/)
+  await button('复制重发 SQL').fire()
+  assert.deepEqual(copied, [
+    "UPDATE shop_activation SET activation_code='claim_'||lower(hex(randomblob(32))) WHERE id=1 RETURNING activation_code;",
+  ])
+  const input = find('[name=key]')
+  input.value = code
+  await input.fire('input')
+  assert.ok(button('认领店铺'))
+  await find('#login').fire()
+  const saved = find('[name=backedUp]')
+  saved.checked = true
+  await saved.fire('change')
+  await find('#activation-backup').fire()
+  assert.equal(find('[name=key]').value, key)
+  assert.deepEqual(routes, [])
+  await find('#activation-backup').fire()
+  assert.deepEqual(routes, ['telegram'])
+  assert.equal(calls.filter(([path]) => path.endsWith('/activate')).length, 1)
+})
+
+test('rejects unrelated secrets locally and never replays ambiguous activation responses', async (t) => {
+  const { app, find, button, calls, routes } = await view(
+    t,
+    claim,
+    failure('invalid_activation'),
+    failure('activation_unavailable', 409),
+    { ok: true, key: [key] },
+    failure(key, 500),
+  )
+  const input = find('[name=key]')
+  for (const bad of [code.slice(0, -1), code + 'a', code.toUpperCase(), 'shop_' + key.slice(6), 'admin_123']) {
+    input.value = bad
+    await input.fire('input')
+    await find('#login').fire()
+    assert.equal(input.value, '')
+    assert.ok(button('认领店铺'))
+  }
+  assert.equal(calls.length, 1)
+  for (const expected of [/认领码有误/, /目前无法认领/, /未收到完整/, /操作未完成/]) {
+    input.value = code
+    await find('#login').fire()
+    assert.match(app.textContent, expected)
+    assert.doesNotMatch(app.textContent, /admin_b2|claim_a1/)
+    assert.equal(find('#activation-backup'), undefined)
+  }
+  assert.equal(calls.length, 5)
+  assert.deepEqual(routes, [])
+})
+
+test('setup errors identify the affected binding, retry safely and support manual fallback', async (t) => {
+  const expired = t.mock.fn()
+  onUnauthorized(expired)
+  t.after(() => onUnauthorized(() => {}))
+  const { app, find, button, routes } = await view(
+    t,
+    failure('invalid_address', 400),
+    failure('telegram_token', 400),
+    failure('setup_required', 503),
+    failure('key_mismatch', 503),
+    failure('unavailable', 401),
+    { stage: 'unexpected', key },
+    { stage: 'manual' },
+  )
+  for (const expected of [/SHOP_TREASURY/, /TELEGRAM_BOT_TOKEN/, /ShopStore.*SQLite/, /恢复原部署/, /重试/, /重试/]) {
+    assert.match(app.textContent, expected)
+    assert.equal(find('input'), undefined)
+    assert.doesNotMatch(app.textContent, /admin_b2|D1|Cron/)
+    await button('重试').fire()
+  }
+  assert.deepEqual(routes, ['manual'])
+  assert.equal(expired.mock.callCount(), 0)
+})
+
+test('closing during a claim drops the response and duplicate submissions are ignored', async (t) => {
+  const pending = Promise.withResolvers()
+  const { find, close, calls } = await view(t, claim, pending.promise)
+  find('[name=key]').value = code
+  const login = find('#login')
+  await login.fire()
+  await login.fire()
+  close()
+  pending.resolve(activated)
+  await setImmediate()
+  assert.equal(find('input'), undefined)
+  assert.equal(calls.length, 2)
+})
+
+async function admin(t, quick, ...responses) {
+  const env = environment(t, failure('unauthorized', 401), ...responses)
+  const navigation = []
+  if (quick) env.app.dataset.quick = '1'
+  if (quick === 'demo') env.app.dataset.demo = '1'
+  globalThis.window = Object.assign(new EventTarget(), { scrollTo() {} })
+  globalThis.location = { pathname: '/admin', hash: '#orders' }
+  globalThis.history = {
+    replaceState(state, title, path) {
+      navigation.push([state, title, path])
+      location.hash = path
+    },
+  }
+  t.after(() => {
+    onUnauthorized(() => {})
+    delete globalThis.window
+    delete globalThis.location
+    delete globalThis.history
+  })
+  await import('../public/admin/app.js?' + (quick === 'demo' ? 'demo' : quick ? 'quick' : 'manual'))
+  await setImmediate()
+  return { ...env, navigation }
+}
+
+test('the unmarked admin shell keeps the manual deployment login without querying activation', async (t) => {
+  const { app, calls, find } = await admin(t, false)
+  assert.match(app.textContent, /商家登录.*shop-keys\.html.*SHOP_KEY/)
+  assert.doesNotMatch(app.textContent, /认领码/)
+  assert.equal(find('[name=key]').type, 'password')
+  assert.deepEqual(calls, [['/api/admin/dashboard', 'GET', undefined]])
+})
+
+test('the marked shell logs in after backup and only puts the Telegram route into history', async (t) => {
+  const shop = { name: 'CloudShop', paymentMode: 'hosted', open: true }
+  const { app, calls, find, navigation } = await admin(
+    t,
+    true,
+    claim,
+    activated,
+    loggedIn,
+    { shop, products: [], stats: { openTickets: 0 } },
+    { telegram: { configured: true, stage: 'idle' } },
+  )
+  find('[name=key]').value = code
+  await find('#login').fire()
+  const saved = find('[name=backedUp]')
+  saved.checked = true
+  await saved.fire('change')
+  await find('#activation-backup').fire()
+  await setImmediate()
+  assert.deepEqual(navigation, [[null, '', '#telegram']])
+  assert.deepEqual(calls.map(([path]) => path), [
+    '/api/admin/dashboard',
+    '/api/admin/activation',
+    '/api/admin/activate',
+    '/api/admin/login',
+    '/api/admin/dashboard',
+    '/api/admin/telegram',
+  ])
+  assert.match(app.textContent, /跳过，先选货源.*连接我的机器人/)
+  assert.doesNotMatch(app.textContent, /admin_b2|claim_a1/)
+  window.dispatchEvent(new Event('pagehide'))
+  assert.equal(app.textContent, '')
+})
+
+test('an explicitly marked demo opens the overview and avoids prompting for real Telegram setup', async (t) => {
+  const { app, calls, find, button, navigation } = await admin(
+    t,
+    'demo',
+    claim,
+    activated,
+    loggedIn,
+    {
+      shop: { name: 'CloudShop · 部署演示', treasury: '', paymentMode: 'hosted', open: false },
+      products: [],
+      suppliers: [],
+      stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
+      orders: [],
+    },
+  )
+  assert.match(app.textContent, /只读演示.*请勿提交真实资料/)
+  find('[name=key]').value = code
+  await find('#login').fire()
+  assert.ok(button('登录只读演示'))
+  assert.doesNotMatch(app.textContent, /登录并设置 Telegram|更改收款地址/)
+  const saved = find('[name=backedUp]')
+  saved.checked = true
+  await saved.fire('change')
+  await find('#activation-backup').fire()
+  assert.deepEqual(navigation, [[null, '', '#overview']])
+  assert.match(app.textContent, /只读演示.*累计销售额/)
+  location.hash = '#telegram'
+  window.dispatchEvent(new Event('hashchange'))
+  await setImmediate()
+  assert.match(app.textContent, /只读演示.*无需填写 Bot Token/)
+  assert.doesNotMatch(app.textContent, /连接我的机器人|BotFather|TELEGRAM_BOT_TOKEN/)
+  assert.equal(calls.some(([path]) => path.includes('telegram')), false)
+  await import('../public/admin/suppliers.js')
+  location.hash = '#suppliers'
+  window.dispatchEvent(new Event('hashchange'))
+  await setImmediate()
+  assert.equal(find('#supplier').querySelector('fieldset').disabled, true)
+  assert.equal(calls.length, 5)
+  const warning = message({ code: 'demo_only', detail: key })
+  assert.match(warning, /只读演示.*无法保存/)
+  assert.doesNotMatch(warning, /admin_b2/)
+})
+
+test('Telegram onboarding links to stock, suppliers and setup checks without connecting automatically', async (t) => {
+  const env = environment(t, { telegram: { configured: true, stage: 'idle' } })
+  const { app, calls } = env
+  env.close = telegramPage(app, new Element('a'), { name: 'CloudShop', paymentMode: 'hosted' })
+  await setImmediate()
+  assert.match(app.textContent, /跳过.*连接我的机器人.*CloudShop.*官方托管/)
+  const links = app.querySelectorAll('a').map((a) => a.getAttribute('href'))
+  for (const path of ['#products', '#products/new', '#suppliers', '#settings/checks']) assert.ok(links.includes(path))
+  assert.deepEqual(calls, [['/api/admin/telegram', 'GET', undefined]])
+})
+
+for (const quick of [true, false]) {
+  test('shop checks identify storage and scheduling for ' + (quick ? 'ShopStore' : 'manual D1'), async (t) => {
+    const shop = { treasury: '0x' + '1'.repeat(40), paymentMode: 'hosted' }
+    const { app, find } = environment(t, {
+      ok: true,
+      mode: 'hosted',
+      treasury: shop.treasury,
+      checkedAt: 1800000000000,
+      lastRunAt: null,
+      schedule: 'missing',
+      chain: { ok: true, block: 14012, time: 1799999999000 },
+      service: 'ok',
+    })
+    app.append(checksPanel(shop, quick))
+    await find('#checks').fire()
+    if (quick) {
+      assert.match(app.textContent, /定时任务.*ShopStore.*SQLite 与店铺密钥/)
+      assert.doesNotMatch(app.textContent, /D1|Cron|SHOP_KEY/)
+    } else {
+      assert.match(app.textContent, /Cron.*D1 与部署密钥/)
+      assert.doesNotMatch(app.textContent, /ShopStore|SQLite/)
+    }
+  })
+}

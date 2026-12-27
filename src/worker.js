@@ -1,0 +1,78 @@
+import { DurableObject } from 'cloudflare:workers'
+import { handle, tick } from './index.js'
+import { initialize } from './quick.js'
+import { sqlite } from './sqlite.js'
+import { json, Problem, requireThat, shopSecret } from './basic.js'
+export { ShopVault } from './vault.js'
+
+const name = 'store'
+const minute = 60_000
+
+export class ShopStore extends DurableObject {
+  constructor(state, env) {
+    super(state, env)
+    this.#db = sqlite(state.storage)
+  }
+
+  #db
+  #runtime = null
+
+  async #start() {
+    const vault = this.env.SHOP_VAULT.getByName(name)
+    const response = await vault.fetch('https://vault.internal/key')
+    requireThat(response.ok, 503, 'setup_required')
+    const env = {
+      DB: this.#db,
+      SHOP_KEY: shopSecret({ SHOP_KEY: await response.text() }),
+      TELEGRAM_BOT_TOKEN: this.env.TELEGRAM_BOT_TOKEN,
+      SHOP_TREASURY: this.env.SHOP_TREASURY,
+      SHOP_RPC_URL: this.env.SHOP_RPC_URL,
+    }
+    const { demo } = await initialize({ db: this.#db, env })
+    if (demo) {
+      env.TELEGRAM_BOT_TOKEN = undefined
+      env.SHOP_RPC_URL = undefined
+    }
+    if (!demo && (await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + minute)
+    return { env, options: { quick: true, demo } }
+  }
+
+  async #load() {
+    if (!this.#runtime) this.#runtime = this.#start()
+    const current = this.#runtime
+    try {
+      return await current
+    } catch (error) {
+      if (this.#runtime === current) this.#runtime = null
+      throw error
+    }
+  }
+
+  async fetch(request) {
+    let runtime
+    try {
+      runtime = await this.#load()
+    } catch (error) {
+      const setupError = error instanceof Problem ? error : new Problem(503, 'setup_required')
+      return handle(request, { DB: this.#db }, { quick: true, setupError })
+    }
+    return handle(request, runtime.env, runtime.options)
+  }
+
+  async alarm() {
+    await this.ctx.storage.setAlarm(Date.now() + minute)
+    const { env, options } = await this.#load()
+    if (!options.demo) await tick(env, options)
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await env.SHOP_STORE.getByName(name).fetch(request)
+    } catch {
+      return json({ error: 'unavailable' }, 503)
+    }
+  },
+}
