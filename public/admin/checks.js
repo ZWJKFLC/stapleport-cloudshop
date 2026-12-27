@@ -55,7 +55,9 @@ export function checkReport(result, shop, quick = false) {
   if (schedule !== 'recent') {
     notes.push(
       quick
-        ? '请在 Cloudflare 中检查本店 Worker 的定时任务运行记录和 ShopStore 绑定。若刚部署，请稍后再检查。'
+        ? schedule === 'missing'
+          ? '新店首次打开后，请等约 1 分钟，再点「检查运行状态」。仍无记录时，请在 Cloudflare 中检查定时任务运行记录和 ShopStore 绑定。'
+          : '请在 Cloudflare 中检查本店 Worker 的定时任务运行记录和 ShopStore 绑定。'
         : '请在 Cloudflare Worker 中将 Cron 触发器设为每分钟一次（* * * * *）。更改后可能需要 15 分钟生效。',
     )
   }

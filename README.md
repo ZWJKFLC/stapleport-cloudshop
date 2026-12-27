@@ -1,6 +1,13 @@
 # CloudShop · 用自己的 Cloudflare 账号开数字商店
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)
+| 新店入口 · Deploy | 必填项 · Required fields |
+| --- | --- |
+| **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
+| **Telegram 或演示店 · Telegram or demo**<br>[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) | 填收款地址，机器人栏填本店专用 Token 或小写 `skip`。<br>Enter the address and a dedicated bot token (or `skip`). |
+
+两个入口使用同一套店铺代码。自建只读演示店请选择第二个入口，两栏都填小写 `demo`。单栏不能填 `demo`。
+
+Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
 
 **自有域名或子域名 · BSC USDT 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
 
@@ -12,18 +19,20 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 **CloudShop 0.2.0** · [开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [迁入独角库存](docs/migration.md#dujiao-next-八列-csv) · [向独角进货](docs/supply.md) · [给独角供货](docs/upstream.md)
 
-用自己的 Cloudflare 账号开店。新店只需准备 BSC 收款公开地址，机器人可稍后添加。演示只在网页上模拟，不创建订单或要求转账。
+也可以先在指南中体验网页演示，无需部署、创建订单或转账。
 
 **已有店铺先按[原店升级](docs/migration.md#原店升级)备份原程序、数据库、配置和密钥。** 新版首次校验原公开版 v1 库时自动升级至 v2，定时任务也可能先触发。保留原部署与存储绑定，切回旧程序无法还原数据库。
 
 ## 部署新店
 
-点上方部署按钮，登录 Cloudflare 并连接 Git。使用新的 Worker 名称，建议创建私有仓库。Cloudflare 会创建存储，无需手建 D1、Cron 或生成管理密钥。
+1. 选上方入口，登录自己的 Cloudflare，连接 Git 并选择接收模板副本的 Git 账户。
+2. 勾选默认未选中的「创建专用 Git 存储库」，填写未使用过的新项目名。保留默认构建和部署设置。
+3. 按所选表单填写下列字段，点击部署。Cloudflare 会创建存储，无需手建 D1、Cron 或生成管理密钥。
 
 | 部署字段 | 填写内容 |
 | --- | --- |
-| `SHOP_TREASURY` | 自己控制的 BNB Smart Chain 收款公开地址，`0x` 后接 40 个十六进制字符。仅当授权本人钱包首次认领 0.2.0 快捷版新店时，填写 `eoa:0x…` |
-| `TELEGRAM_BOT_TOKEN` | 可选。暂不用机器人时，如表单要求填写，请填小写 `skip`。需要时用 [@BotFather](https://t.me/BotFather) 新建本店专用 Bot，把 Token 存入这个 Worker Secret |
+| `SHOP_TREASURY` | 两个入口都必填。填自己控制的 BNB Smart Chain 收款公开地址，`0x` 后接 40 个十六进制字符。仅在新店首次授权本人钱包认领时，加前缀写成 `eoa:0x…` |
+| `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 [@BotFather](https://t.me/BotFather) 为本店专用机器人签发的完整 Token，或填小写 `skip` 稍后添加 |
 
 部署后打开本店网址，点「前往后台开店」或直接访问 `/admin`。根据首次部署时的地址认领。
 
@@ -32,7 +41,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 认领成功后，立即把 `admin_` 管理钥匙备份到密码管理器。以后用它登录。钱包认领仅限一次。备份确认后直接进入开店清单。可从「店铺设置」配对自己的 Bot。
 
-无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。只想看界面时，可以把两项都填成 `demo`，部署一间永久只读的演示店。正式开店需另建部署。
+无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。自建演示店永久只读，正式开店需另建部署。
 
 [详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md)
 
@@ -85,7 +94,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | --- | --- | --- |
 | 存储与定时任务 | SQLite Durable Objects 与 Alarm | D1 与 Cron |
 | 密钥 | 独立的 ShopVault 随机生成，收款地址和 Bot Token 均不能解密库存 | 用 [shop-keys.html](shop-keys.html) 离线生成，另行备份 `SHOP_KEY` |
-| 入口 | [Cloudflare 部署按钮](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，[用 0.2.0 源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
+| 入口 | [网页店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) · [Telegram 或演示店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) · [用 0.2.0 源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
 
 更新请按[原店升级步骤](docs/migration.md#原店升级)操作。两种方案之间不会自动迁移数据。已有 D1 店请继续用 `wrangler.d1.jsonc`，不要把默认配置部署到已有店铺。部署按钮会在自己的 Git 账号中创建独立副本，之后从上游同步更新前需检查改动。
 
@@ -101,7 +110,9 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 ## English overview
 
-[Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop 0.2.0 to your Cloudflare account. Prepare a BSC payout address. Telegram is optional. If the form requires a bot token, enter `skip` to add one later. [Choose how to claim your store](docs/quick.md#english-quick-start) before deploying.
+[Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop 0.2.0 to your own Cloudflare account. For a web store, use the [one-field form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web). Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name.
+
+Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quick.md#english-quick-start) once with your own personal wallet (EOA), prefix the address with `eoa:`. Otherwise, use Data Studio. Back up the `admin_` key in a password manager. You can add a Telegram bot later.
 
 - Write [English product pages](docs/retail.md#英文商品页) and search snippets for each variant of an automatically delivered code or a supplier item. You can also publish [English announcements, buying guides and FAQs](docs/retail.md#英文帮助文章). Changes to the original copy hide the translation until you review and republish it.
 - Publish [category guides](docs/retail.md#分类选购页) for either storefront. Choose how much stock detail to show without affecting checkout.

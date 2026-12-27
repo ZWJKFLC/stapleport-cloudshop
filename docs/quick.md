@@ -1,12 +1,19 @@
 # 用 Cloudflare 部署自己的数字商店
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)
+| 新店入口 · Deploy | 必填项 · Required fields |
+| --- | --- |
+| **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
+| **Telegram 或演示店 · Telegram or demo**<br>[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) | 填收款地址，机器人栏填本店专用 Token 或小写 `skip`。<br>Enter the address and a dedicated bot token (or `skip`). |
+
+两个入口使用同一套店铺代码。自建只读演示店请选择第二个入口，两栏都填小写 `demo`。单栏不能填 `demo`。
+
+Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
 
 [English quick start](#english-quick-start) · [手动 D1 安装](dashboard.md) · [从上架到交付](retail.md) · [首页](../README.md)
 
 **CloudShop 0.2.0** · [开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [从源码部署](#源码快捷部署)
 
-网页开店只需准备 BSC 收款地址。部署前决定由本人钱包签名认领，还是用 Cloudflare Data Studio 认领。机器人可以后补。
+开正式店前，先决定用本人收款钱包签名认领，还是用 Cloudflare Data Studio 认领。
 
 已有店铺先按[原店升级](migration.md#原店升级)备份原程序、完整数据库、配置和密钥，保留原 Worker 和存储绑定。首次校验原公开版 v1 库时会自动升级至 v2，后台任务也可能先触发。单独切回旧程序无法还原数据库。
 
@@ -15,35 +22,18 @@
 1. 从你控制的钱包复制一个可接收 **BNB Smart Chain 56 上 USDT** 的公开地址，核对完整的 `0x` 地址和链。不能填交易所的共用充值地址、其他链的收款地址、私钥或助记词。
 2. 如需 Telegram，可在 [@BotFather](https://t.me/BotFather) 用 `/newbot` 新建本店专用机器人，私下保存 Token。同一个 Bot 只能指向一个回调地址。请勿复用已有业务的机器人。
 
-若仅想预览，在下表两栏都填小写 `demo`。这会创建只读演示店，可以认领后台，不能新增商品、连接机器人、下单或收款。该选择保存在数据库中，正式营业请另建部署。
-
-## 源码快捷部署
-
-手里已有 0.2.0 源码包时，可以直接用 Wrangler 创建新店，无需公开仓库。已有店铺请走[原店升级](migration.md#原店升级)。解压后进入有 `package.json` 和 `wrangler.jsonc` 的目录，使用 Node.js 22.13 或更高版本，建议 Node 24。
-
-1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。不要更改两个类名和存储绑定名。保存这份配置供日后升级使用。
-2. 依次运行下面的命令。登录时在浏览器核对 Cloudflare 账号。若提示覆盖已有 Worker，请先停止并检查名称。
-
-```sh
-npm ci
-npm run check
-npx wrangler login
-npm run deploy
-```
-
-3. 在自己的 [Cloudflare 控制台](https://dash.cloudflare.com/) 打开 Workers & Pages 中的新 Worker，在 Settings → Variables and Secrets 添加下表的收款地址及可选机器人令牌，类型选 [Secret](https://developers.cloudflare.com/workers/configuration/secrets/)，点 Deploy 保存。无需额外建 D1 或 Cron。
-4. 配置生效后，打开部署输出的网址加 `/admin`，按下文认领。此路线上不用再点 GitHub 部署按钮。
+自建只读演示店可以认领后台，不能新增商品、连接机器人、下单或收款。该选择保存在数据库中，正式营业请另建部署。
 
 ## 部署和认领
 
-使用上方按钮时，登录自己的 Cloudflare 并连接 Git。建议勾选「创建专用 Git 存储库」，用私有仓库接收模板副本。输入新 Worker 名称，首次使用可能需要选一个 `workers.dev` 子域名。保留默认的构建和部署方式。不要覆盖其他店铺。
-
-在自己的 Cloudflare 账号中为新 Worker 填写收款地址，可同时配置本店机器人。Bot Token 只存入此处，切勿提交到 GitHub、发到聊天或拼在链接中。
+1. 点上方对应的部署按钮，登录自己的 Cloudflare，连接 Git，选择接收模板副本的 Git 账户。
+2. **勾选「创建专用 Git 存储库」**，默认未勾选。输入新的项目名，不要覆盖已有 Worker。首次使用可能需要选一个 `workers.dev` 子域名。
+3. 保留默认构建和部署方式，按表单填写下列字段后部署。Bot Token 只存入本店 Worker Secret，切勿提交到 GitHub、发到聊天或拼在链接中。
 
 | 名称 | 内容 |
 | --- | --- |
-| `SHOP_TREASURY` | 通常填完整的 BSC 收款公开地址 `0x…`。仅在 0.2.0 快捷版新店授权本人钱包首次认领时，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
-| `TELEGRAM_BOT_TOKEN` | 可选。填 BotFather 给的专用 Token。只开网页店时，若表单要求填写则输入小写 `skip`。通过 Wrangler 部署可以省略此项 |
+| `SHOP_TREASURY` | 两个入口都必填。填完整的 BSC 收款公开地址 `0x…`，用 Data Studio 认领。若希望新店首次可用本人钱包认领，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
+| `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 BotFather 给本店专用机器人的完整 Token，或填小写 `skip`。从源码部署可以省略此项 |
 
 部署成功后，在本店首页点「前往后台开店」，也可以直接打开本店的 `/admin`。首次访问会创建本店数据库、管理钥匙和一次性认领码。新店默认使用[官方托管](payment.md)，公开店面暂时没有商品。钱包签名与认领码共用一次认领机会。
 
@@ -88,9 +78,26 @@ npm run deploy
 - [从独角进货](supply.md)时，在「供应商」接入上游授权，备足上游原币种余额。买家付款核收后，本店再向上游采购，每单 1 份。
 - [给独角供货](upstream.md)时，为自有自动发卡商品填写最多两位小数的 USDT 分销供货价。在「分销授权」为下游选择「独角卡 · Dujiao-Next」。下游预存 USDT，每笔可采购同一规格 1–10 件。开卖前确认下游会轮询查单取码，本店不发送交付回调。
 
+## 源码快捷部署
+
+手里已有 0.2.0 源码包时，可以直接用 Wrangler 创建新店，无需公开仓库。已有店铺请走[原店升级](migration.md#原店升级)。解压后进入有 `package.json` 和 `wrangler.jsonc` 的目录，使用 Node.js 22.13 或更高版本，建议 Node 24。
+
+1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。不要更改两个类名和存储绑定名。保存这份配置供日后升级使用。
+2. 依次运行下面的命令。登录时在浏览器核对 Cloudflare 账号。若提示覆盖已有 Worker，请先停止并检查名称。
+
+```sh
+npm ci
+npm run check
+npx wrangler login
+npm run deploy
+```
+
+3. 在自己的 [Cloudflare 控制台](https://dash.cloudflare.com/) 打开 Workers & Pages 中的新 Worker，在 Settings → Variables and Secrets 添加上文的收款地址及可选机器人令牌，类型选 [Secret](https://developers.cloudflare.com/workers/configuration/secrets/)，点 Deploy 保存。无需额外建 D1 或 Cron。
+4. 配置生效后，打开部署输出的网址加 `/admin`，按[部署和认领](#部署和认领)中的步骤认领。此路线上不用再点 GitHub 部署按钮。
+
 ## 遇到问题
 
-- **首次连接 GitHub**。如果授权完成后回到选仓库页面，重新点[部署按钮](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，从已连接账户中选择自己的 GitHub。不要选择已有店铺或将令牌填入构建命令。
+- **首次连接 GitHub**。如果授权后回到选仓库页面，重新打开刚才选的[单栏表单](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web)或[双栏表单](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，从已连接账户中选择自己的 GitHub。不要选择已有店铺或将令牌填入构建命令。
 - **看不到配置或找不到表**。核对源仓库、分支、默认 `wrangler.jsonc` 和 `SHOP_TREASURY`。先访问本店 `/admin`，按提示修正配置后重试。确认选中对应的 ShopStore 和名称 `store`。可参考 [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)。
 - **部署时地址或 Token 填错**。新店首次初始化会检查格式，不能确认地址归属。连接机器人时才会调用 Telegram 验证令牌。已开店后重新部署不会覆盖已保存的钱包，在「店铺设置」用管理钥匙确认更换。历史订单保留原收款路径。换 Token 后按[配对说明](telegram.md)重新连接。
 - **看不到钱包认领按钮**。核对版本和首次配置。建店后给地址补加 `eoa:` 或重新部署都不会开启钱包认领。请用 Data Studio 认领码或已备份的管理钥匙。
@@ -107,18 +114,22 @@ UPDATE shop_activation SET activation_code='claim_'||lower(hex(randomblob(32))) 
 
 [Try CloudShop 0.2.0](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) without an account or a wallet. The demo creates no orders and accepts no payments.
 
-For a **new 0.2.0 store without Git**, extract the source and choose an unused Worker name in `wrangler.jsonc`, keeping the class names and bindings. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 24. Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
+The [web store form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) needs only a BSC payout address. The [Telegram or demo form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) also requires a dedicated [BotFather](https://t.me/BotFather) token or lowercase `skip`. To deploy a read-only demo, enter `demo` in both fields of the second form. The one-field form does not accept `demo`.
 
 For an [existing store](migration.md#原店升级), back up the code, full database, settings and keys before updating the original Worker. Preserve its storage bindings. The first database check, including a scheduled run, upgrades the original public v1 database to v2. Switching back to older code will not undo the database upgrade.
 
 1. Copy the public address of a wallet you control on BNB Smart Chain (chain ID 56). Only BSC USDT is supported. Never enter a private key or seed phrase.
-2. Choose a fresh Worker. For the [public template](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop), sign in and connect Git. Telegram is optional. Use a dedicated token from [BotFather](https://t.me/BotFather) for `TELEGRAM_BOT_TOKEN`, or type `skip` if the form requires a value. Keep real tokens in Worker secrets. Set `SHOP_TREASURY` to your full `0x…` address. Only for a new 0.2.0 quick deployment, enter `eoa:0x…` to let the signer of that address claim admin access once. For a permanently read-only preview set both secrets to `demo`.
+2. Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name. Set `SHOP_TREASURY` to your full `0x…` address. Only for a new store, enter `eoa:0x…` to let the signer of that address claim admin access once. The second form also requires `TELEGRAM_BOT_TOKEN`. Keep real tokens in Worker secrets.
 3. Open your store’s HTTPS `/admin` page and claim it once using either available method.
    - **Wallet** (`eoa:` only). Use a self-custodied personal account (EOA) in a mobile wallet browser or a desktop browser with a wallet extension. Select BSC mainnet (56), click 「用收款钱包认领」 and connect the exact payout account. Verify the domain, address, chain and purpose, then sign the SIWE message within five minutes. This grants admin access without moving funds or approving spending. Decline any transaction or approval request. Multisigs, contract wallets and exchange addresses are unsupported.
    - **Data Studio** works as a fallback and is required for plain addresses, older quick deployments, demos and reissued codes. With Worker editor access, go to **Durable Objects → your Worker’s ShopStore → Data Studio**. Search by name for `store`, select it, keep the default jurisdiction and click **Explore**. Copy `activation_code` from `shop_activation` and paste it at your store’s `/admin`.
-4. Back up the `admin_` key in a password manager before continuing. Use it for future logins. Reissuing the claim code in Data Studio cancels the previous code and disables wallet claims. The admin key stays the same. To pair your own bot, go to `/admin#telegram`, click 「连接我的机器人」 then 「去私聊配对」. Within ten minutes, tap Start in that private chat. Return to the same dashboard, check the Telegram user ID and submit the six-digit code. Check the payout address and store health before listing goods. Checkout takes place on the web.
+4. Back up the `admin_` key in a password manager before continuing. Use it for future logins. Reissuing the claim code in Data Studio cancels the previous code and disables wallet claims. The admin key stays the same. Check the payout address and store health before listing goods. Checkout takes place on the web.
 5. Keep the original Worker, ShopStore and ShopVault. Redeployment preserves your saved payout address. Change it from the authenticated dashboard. This template uses SQLite-backed Durable Objects and Alarms. Existing D1 stores should keep their original D1 configuration.
 6. Buyers can combine up to 10 items from your own code inventory. Manual and supplier orders are sold separately, one item at a time. Complete manual delivery before the buyer’s seven-day access window closes. It starts when the order is placed. Buyers can export an encrypted receipt and import it on another device at the original store address within that window.
+
+**Add Telegram later.** Save your dedicated bot token as the Worker secret `TELEGRAM_BOT_TOKEN`. Go to `/admin#telegram`, click 「连接我的机器人」 then 「去私聊配对」. Within ten minutes, tap Start in that private chat. Return to the same dashboard, check the Telegram user ID and submit the six-digit code.
+
+For a **new 0.2.0 store without Git**, extract the source and choose an unused Worker name in `wrangler.jsonc`, keeping the class names and bindings. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 24. Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
 
 **Preparing a listing**
 

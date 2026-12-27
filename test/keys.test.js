@@ -15,7 +15,8 @@ const fixture = 'shop_' + '0123456789abcdef'.repeat(4)
 test('the public deployment prompts for a payout address and an optional bot', () => {
   const secrets = readFileSync(new URL('../.dev.vars.example', import.meta.url), 'utf8')
   const fields = ['SHOP_TREASURY', 'TELEGRAM_BOT_TOKEN']
-  assert.deepEqual(secrets.trim().split(/\r?\n/), fields.map((k) => k + '='))
+  const prompts = secrets.replaceAll('\r\n', '\n')
+  assert.ok(['SHOP_TREASURY=\n', 'SHOP_TREASURY=\nTELEGRAM_BOT_TOKEN=\n'].includes(prompts))
   const { bindings } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).cloudflare
   assert.deepEqual(Object.keys(bindings), fields)
   for (const k of fields) assert.ok(bindings[k].description)
