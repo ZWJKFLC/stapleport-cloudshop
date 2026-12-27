@@ -1,6 +1,6 @@
 import { h, t, box, note, icon, message, price, dateText, copyButton, textBlock, warning } from './ui.js'
 import { now } from './api.js'
-import { paymentView, remainingTime, inTelegram } from './model.js'
+import { BASKET, paymentView, remainingTime, inTelegram, subtotal } from './model.js'
 
 const labels = {
   creating: t('正在创建收款单', 'Preparing payment'),
@@ -33,12 +33,16 @@ function stateHelp(order, view) {
         'Do not pay the full amount again. Check the network, fees and received amount. Ask support how to resolve the difference.',
       )
     case 'confirming':
+      if (order.fulfillment === 'manual')
+        return t('请勿重复付款。链上确认后，商家将按购买要求交付。', 'Do not pay again. The seller will fulfill your order after on-chain confirmation.')
       return t(
         '请勿重复付款。有效期内精确足额到账并获链上最终确认后，即发货或启动采购，无需等待归集。',
         'Do not pay again. Once the exact amount reaches on-chain finality within the payment window, delivery or procurement starts without waiting for funds to be swept.',
       )
     case 'paid':
     case 'procuring':
+      if (order.fulfillment === 'manual')
+        return t('款项已核实，请勿重复付款。', 'Payment verified. Do not pay again.')
       return t(
         '款项已核实。发货后可在本页取码，请勿重复付款。',
         'Payment verified. Your codes will appear here after delivery. Do not pay again.',
@@ -49,6 +53,8 @@ function stateHelp(order, view) {
         'Do not send more funds. Keep your order ID and payment record and open a support ticket.',
       )
     case 'delivered':
+      if (order.fulfillment === 'manual')
+        return t('商家已交付，请及时保存交付内容。', 'The seller has fulfilled your order. Save the delivery details securely.')
       return t(
         '请及时妥善保存卡密。再次取码仍为本次交付的内容。',
         'Save your codes securely. Reopening the order returns the same codes.',
@@ -137,19 +143,25 @@ function transfer(order) {
   )
 }
 
-function delivered(order, codes) {
-  if (!codes.length)
+function delivered(order, codes, description) {
+  if (!Array.isArray(codes) || !codes.length || codes.some((code) => typeof code !== 'string' || !code.trim()))
     return warning(
       t('卡密暂时无法显示，请刷新或联系商家。', 'Codes unavailable. Refresh or contact support.'),
     )
   const values = h('div', { class: 'codes stack', 'data-nosnippet': true })
   const button = h(
     'button',
-    { type: 'button', class: 'btn primary', 'data-testid': 'web-code-reveal', 'aria-expanded': 'false' },
+    {
+      type: 'button',
+      class: 'btn primary',
+      'data-testid': 'web-code-reveal',
+      'aria-expanded': 'false',
+      'aria-describedby': description,
+    },
     icon('eye'),
     t('查看卡密', 'Reveal codes'),
   )
-  const allowed = () => now() < order.accessUntil && !document.hidden
+  const allowed = () => button.isConnected && now() < order.accessUntil && !document.hidden
   button.addEventListener('click', () => {
     if (!allowed()) return
     const show = !values.childElementCount
@@ -175,6 +187,39 @@ function delivered(order, codes) {
     )
   })
   return box('stack', button, values)
+}
+
+export function instructions(value) {
+  if (typeof value !== 'string' || !value.trim()) return null
+  return h(
+    'section',
+    { class: 'receipt-instructions', 'data-testid': 'order-instructions', 'data-nosnippet': true },
+    h('h3', {}, t('使用说明', 'Instructions')),
+    textBlock('p', 'multiline', value),
+  )
+}
+
+function itemTitle(item, id) {
+  return h(
+    'h3',
+    { class: 'receipt-item-title', id },
+    textBlock('span', '', item.name),
+    item.variant && textBlock('span', 'note', item.variant),
+    h('span', { class: 'count' }, '× ' + item.quantity),
+  )
+}
+
+function basketDelivery(order) {
+  return order.items.map((item, index) => {
+    const id = 'basket-delivery-' + index
+    return h(
+      'section',
+      { class: 'receipt-delivery', 'data-testid': 'basket-delivery', 'data-nosnippet': true, 'aria-labelledby': id },
+      itemTitle(item, id),
+      delivered(order, item.codes, id),
+      instructions(item.instructions),
+    )
+  })
 }
 
 export function paymentSection(order, view, offline) {
@@ -206,7 +251,8 @@ export function paymentSection(order, view, offline) {
           `Overpaid by ${view.excess} USDT. Please contact support.`,
         ),
       ),
-    status === 'delivered' && delivered(order, view.codes),
+    status === 'delivered' && order.fulfillment !== 'manual' &&
+      (order.productId === BASKET ? basketDelivery(order) : delivered(order, view.codes)),
   )
 }
 
@@ -214,22 +260,58 @@ function line(title, value) {
   return box('detail-line', h('dt', {}, title), h('dd', {}, value))
 }
 
+function basketLine(item) {
+  const tiered = subtotal(item.price, item.quantity) !== subtotal(item.amount, 1)
+  const label = tiered ? t('阶梯价小计 ', 'Volume subtotal ') : t('小计 ', 'Subtotal ')
+  return h(
+    'li',
+    { 'data-testid': 'basket-line' },
+    itemTitle(item),
+    box(
+      'row',
+      h('span', { class: 'muted' }, t('原单价 ', 'List price each ') + item.price + ' USDT'),
+      h('strong', {}, label + item.amount + ' USDT'),
+    ),
+  )
+}
+
+function basketSummary(items) {
+  const count = items.reduce((sum, item) => sum + item.quantity, 0)
+  return box(
+    'stack',
+    note(t(
+      `合并订单 · ${items.length} 款，共 ${count} 件。各款小计为用券前金额。`,
+      `Combined order · ${items.length} products, ${count} units. Subtotals are before coupons.`,
+    )),
+    h('ul', { class: 'receipt-items' }, items.map(basketLine)),
+  )
+}
+
 export function orderSummary(order) {
+  const volume = typeof order.tierDiscount === 'string' && order.tierDiscount !== '0'
+  const coupon = typeof order.couponDiscount === 'string' && order.couponDiscount !== '0'
+  const basket = order.productId === BASKET
   return box(
     'stack',
     h('h2', {}, t('订单明细', 'Order details')),
-    textBlock('h3', 'order-item', order.name),
+    basket ? basketSummary(order.items) : textBlock('h3', 'order-item', order.name),
     h(
       'dl',
       {},
-      line(t('单价 × 数量', 'Unit × quantity'), `${order.price} USDT × ${order.quantity}`),
-      line(t('优惠', 'Discount'), `${order.discount !== '0' ? '−' : ''}${order.discount} USDT`),
+      !basket && typeof order.variant === 'string' && order.variant.trim() &&
+        line(t('选项', 'Option'), textBlock('span', '', order.variant)),
+      basket
+        ? line(t('商品原价合计', 'List price total'), order.price + ' USDT')
+        : line(t('单价 × 数量', 'Unit × quantity'), `${order.price} USDT × ${order.quantity}`),
+      volume && line(t('数量优惠', 'Volume savings'), '−' + order.tierDiscount + ' USDT'),
+      coupon && line(t('优惠码减免', 'Coupon savings'), '−' + order.couponDiscount + ' USDT'),
+      !volume && !coupon && line(t('优惠', 'Discount'), `${order.discount !== '0' ? '−' : ''}${order.discount} USDT`),
       line(t('应付', 'Total due'), price(order.amount)),
       line(t('已核实到账', 'Verified received'), order.received + ' USDT'),
       line(t('支付网络', 'Network'), 'BNB Smart Chain · BEP-20'),
       line(t('下单时间', 'Created'), dateText(order.createdAt)),
       Number.isSafeInteger(order.expiresAt) && line(t('付款截止', 'Pay by'), dateText(order.expiresAt, true)),
-      line(t('取码截止', 'Access until'), dateText(order.accessUntil, true)),
+      line(t('查单截止', 'Access until'), dateText(order.accessUntil, true)),
     ),
     box(
       'reference',
@@ -242,8 +324,8 @@ export function orderSummary(order) {
     ),
     note(
       t(
-        '时间为本地时间。下单后 7 天内请使用原浏览器访问，请勿清除网站数据。',
-        'Local times. Use the original browser for 7 days from order creation. Keep site data intact.',
+        '时间为本地时间。下单后 7 天内可用原浏览器查单，换设备前请导出加密凭证。',
+        'Local times. For 7 days, use this browser or import an encrypted receipt. Export it before switching devices.',
       ),
     ),
   )

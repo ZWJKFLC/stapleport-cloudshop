@@ -1,0 +1,169 @@
+.topbar nav:has(.basket-link) {
+  gap: 4px clamp(10px, 2vw, 22px);
+}
+.basket-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 550;
+}
+.basket-link:hover,
+.basket-link[aria-current],
+.basket-added {
+  color: var(--mint);
+}
+.basket-count {
+  padding-inline: 5px;
+  min-width: 18px;
+  border-radius: 20px;
+  color: var(--deep);
+  background: var(--mint);
+  font-size: 11px;
+  font-weight: 650;
+  text-align: center;
+}
+.basket-count:empty {
+  display: none;
+}
+.basket-added {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.checkout .basket-add {
+  margin-top: -6px;
+  min-height: 44px;
+}
+.basket > .back {
+  align-self: flex-start;
+}
+.basket-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.basket-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(310px, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.basket-line {
+  display: grid;
+  gap: 17px;
+}
+.basket-line + .basket-line {
+  margin-top: 22px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+.basket-row-title {
+  display: grid;
+  grid-template-columns: clamp(60px, 9vw, 94px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 15px;
+}
+.basket-row-title .art-frame,
+.basket-placeholder {
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+}
+.basket-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: var(--soft);
+}
+.basket-name {
+  display: grid;
+  gap: 4px;
+}
+.basket-remove {
+  font-size: 13px;
+  min-height: 42px;
+  color: var(--sub);
+}
+.basket-line .basket-issue,
+.basket-remove:hover {
+  color: var(--orange);
+}
+.basket-name a:hover {
+  color: var(--mint);
+}
+.basket-line > .row {
+  flex-wrap: wrap;
+}
+.basket-line .stepper {
+  flex: none;
+}
+.basket-line .stepper span {
+  text-align: center;
+  width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.basket-line .price strong {
+  font-size: 18px;
+}
+.basket-review .coupon,
+html[lang='en'] .checkout .coupon {
+  flex-wrap: wrap;
+}
+.basket-review .coupon input[name='coupon'] {
+  width: 100%;
+  flex: 1 1 110px;
+}
+html[lang='en'] :is(.checkout, .basket-review) .coupon input[name='coupon'] {
+  width: 100%;
+  flex: 1 1 160px;
+}
+.basket-review .btn {
+  white-space: normal;
+}
+@media (max-width: 720px) {
+  .basket-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .basket-link {
+    width: 26px;
+  }
+  .basket-label {
+    display: none;
+  }
+  .basket-count {
+    position: absolute;
+    top: 0;
+    right: -6px;
+    line-height: 16px;
+    padding-inline: 3px;
+  }
+}
+@media (max-width: 560px) {
+  .basket-row-title {
+    gap: 10px;
+  }
+  .basket-line .stepper span {
+    width: 28px;
+  }
+  .topbar nav:has(.basket-link) {
+    max-width: calc(100% - 76px);
+  }
+  .topbar nav:has(.basket-link) .orders-btn .ico {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .topbar .help-prefix {
+    display: none;
+  }
+  .topbar nav:has(.basket-link) .orders-btn {
+    padding-inline: 7px;
+  }
+}

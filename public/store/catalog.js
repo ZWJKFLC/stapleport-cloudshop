@@ -1,6 +1,7 @@
-import { h, t, box, icon, link, empty, note, textBlock, price, message, warning } from './ui.js'
-import { cover } from './art.js'
+import { h, t, box, icon, link, empty, note, textBlock, message, productPath, warning } from './ui.js'
+import { cover, productArt } from './art.js'
 import { filterProducts, inTelegram, maximum } from './model.js'
+import { productPrice, saleDetails } from './sale.js'
 
 export function notice(shop) {
   return shop.notice && box('notice', icon('announce'), textBlock('p', 'multiline', shop.notice))
@@ -8,36 +9,60 @@ export function notice(shop) {
 
 export function stockLabel(product) {
   if (!maximum(product)) return t('已售罄', 'Sold out')
-  return product.stock === null
-    ? t('有货', 'Available')
-    : t(`库存 ${product.stock}`, `${product.stock} in stock`)
+  const { stock, stockDisplay = 'exact', stockBand } = product
+  if (stockDisplay === 'hidden') return ''
+  if (stockDisplay === 'range') {
+    if (stockBand === 'low') return t('余量不多', 'Low stock')
+    if (stockBand === 'medium') return t('库存适中', 'Moderate stock')
+    if (stockBand === 'high') return t('库存充足', 'Plenty in stock')
+  }
+  if (stock === null || stockDisplay !== 'exact') return t('有货', 'Available')
+  return t(`库存 ${stock}`, `${stock} in stock`)
+}
+
+export function stockBadge(product, className = 'stock') {
+  const label = stockLabel(product)
+  return label ? h('span', { class: className }, label) : null
+}
+
+export function deliveryLabel(product) {
+  return product.fulfillment === 'manual' ? t('人工交付', 'Manual delivery') : t('自动交付', 'Automatic delivery')
 }
 
 function productCard(product, index) {
   const available = maximum(product) > 0
+  const variant = [product.group, product.variant].filter(Boolean).join(' · ')
   return h(
     'a',
     {
       class: 'product-card' + (available ? '' : ' unavailable'),
-      href: '/p/' + product.id,
+      href: productPath(product.id),
       'data-testid': 'store-product',
     },
-    box('art-frame', cover(product.id, index)),
+    productArt(product, index),
     box(
       'product-info',
       box(
         'row product-meta',
         textBlock('span', 'category', product.category || t('数字商品', 'Digital item')),
-        h('span', { class: 'stock' }, stockLabel(product)),
+        stockBadge(product),
       ),
       textBlock('h3', 'product-title', product.name),
+      variant && textBlock('p', 'product-option', variant),
       product.description && textBlock('p', 'excerpt', product.description),
-      box('row product-foot', price(product.price), box('open-product', icon('arrow'))),
+      box(
+        'product-services',
+        h('span', {}, deliveryLabel(product)),
+        product.tiers?.some((tier) => tier.quantity <= maximum(product)) &&
+          h('span', {}, t('阶梯价', 'Volume pricing')),
+      ),
+      saleDetails(product.sale),
+      box('row product-foot', productPrice(product.price), box('open-product', icon('arrow'))),
     ),
   )
 }
 
-function storefront(shop) {
+export function storefront(shop) {
   const long = shop.name.length > 15
   return box(
     'hero',
@@ -46,11 +71,11 @@ function storefront(shop) {
       'hero-copy',
       box('eyebrow', h('span', { class: 'ruler' }), t('数字商店', 'Digital store')),
       textBlock('h1', long ? 'long-name' : '', shop.name),
-      shop.headline && textBlock('p', 'headline', shop.headline),
+      shop.headline && shop.headline !== t('数字商店', 'Digital store') && textBlock('p', 'headline', shop.headline),
       box(
         'features',
         h('span', {}, icon('stack'), 'USDT · BSC'),
-        h('span', {}, icon('code'), t('网页取码', 'Web delivery')),
+        h('span', {}, icon('code'), t('网页交付', 'Web delivery')),
         h('span', {}, icon('message'), t('订单售后', 'Order support')),
       ),
     ),
@@ -76,13 +101,14 @@ export function unopened() {
   )
 }
 
-export function catalog({ shop, products }) {
+export function catalog({ shop, products, guides, quick }) {
+  products = [...products].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
   const main = box('storefront', storefront(shop), notice(shop))
   if (!shop.open) {
     main.append(
       warning(
         t(
-          '商家已暂停接单。已下单的买家仍可在本机订单中取码或联系售后。',
+          '商家已暂停接单。已下单的买家仍可在本机订单中查看交付内容或联系售后。',
           'Sales are paused. Use Orders to retrieve purchases or request support.',
         ),
       ),
@@ -91,6 +117,24 @@ export function catalog({ shop, products }) {
     main.append(warning(message({ code: 'telegram_blocked' })))
   }
   if (!products.length) {
+    if (quick && shop.open) {
+      main.append(
+        empty(
+          'stack',
+          t('店铺已就绪，等待首件商品', 'Your storefront is ready for its first item'),
+          t(
+            '店主请进入后台认领并备份管理钥匙，再导入卡密或对接供货商。已有订单仍可查看。',
+            'Owners can claim the store and save the admin key before adding codes or a supplier. Existing orders remain available.',
+          ),
+          box(
+            'features storefront-actions',
+            link('/admin', 'btn primary', t('前往后台开店', 'Set up shop'), icon('arrow')),
+            link('/orders', 'btn', icon('orders'), t('本机订单', 'Orders')),
+          ),
+        ),
+      )
+      return main
+    }
     main.append(
       empty(
         'inbox',
@@ -106,6 +150,7 @@ export function catalog({ shop, products }) {
     return main
   }
 
+  if (guides) main.append(guides)
   let category = null
   const categories = [...new Set(products.map((product) => product.category || ''))]
   const group = box('categories')

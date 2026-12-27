@@ -1,0 +1,52 @@
+.manual-questions,
+.manual-question {
+  gap: 12px;
+}
+.manual-question {
+  border-block-start: 1px solid var(--line);
+  padding-block: 12px 4px;
+}
+.manual-question .spread {
+  gap: 8px;
+}
+.manual-question .row {
+  gap: 6px;
+}
+.manual-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px auto;
+  gap: 12px;
+  align-items: end;
+}
+.manual-controls .toggle {
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+}
+.manual-answers {
+  display: grid;
+  gap: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.manual-answers dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.manual-answers dd {
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .manual-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .manual-controls > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 560px) {
+  .manual-controls select {
+    padding-inline: 8px;
+  }
+}

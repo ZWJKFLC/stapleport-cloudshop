@@ -1,4 +1,5 @@
 import { api } from './api.js'
+import { alertPanel } from './alerts.js'
 import { adminKey, message, modeNames, Problem } from './values.js'
 import {
   act,
@@ -118,7 +119,12 @@ function startSelling(shop) {
       row(link('核对收款与定时任务', '#settings/checks', 'right', 'text-link')),
     ),
     hint('店铺已创建。可以直接导入自有库存，也可以从供应商目录选品。'),
-    row(link('添加自有商品', '#products/new', 'plus'), link('对接供应商', '#suppliers', 'supplier')),
+    row(
+      link('添加自有商品', '#products/new', 'plus'),
+      link('对接供应商', '#suppliers', 'supplier'),
+      link('迁入原店卡密', '#products/migration', 'upload'),
+    ),
+    link('查看开店清单', '#overview', 'right', 'text-link'),
   )
 }
 
@@ -136,7 +142,7 @@ function disconnectForm(update, pairing) {
   const action = pairing ? '撤销配对' : '断开连接'
   return fold(
     action,
-    hint('请重新输入本店管理钥匙。此操作会撤销本地授权，并尝试移除 Telegram 的 Webhook。'),
+    hint('请重新输入本店管理钥匙。此操作会撤销本地授权、停止私聊提醒，并尝试移除 Telegram 的 Webhook。'),
     form(
       'telegram-disconnect',
       (target) => {
@@ -247,12 +253,12 @@ export function telegramPage(main, back, newShop) {
     const previousCode = samePair && output.querySelector('[name=code]')?.value
     const pairUrl =
       action === 'connect' ? result.telegram.pairUrl : samePair ? pair?.getAttribute('href') : null
-    show(state, telegramDestination(state, pairUrl), resultNotice(action, result.telegram))
+    show(state, telegramDestination(state, pairUrl), resultNotice(action, result.telegram), result.telegram.alerts)
     const input = output.querySelector('[name=code]')
     if (input && /^\d{6}$/.test(previousCode)) input.value = previousCode
   }
 
-  function show(state, destination, notice) {
+  function show(state, destination, notice, alerts) {
     clear()
     const { stage, botUsername, ownerId, candidateId, deadline } = state
     active = state
@@ -326,7 +332,12 @@ export function telegramPage(main, back, newShop) {
       current.append(disconnectForm(update, deadline != null))
     if (skip) skip.lastChild.textContent = bound ? '去选货源' : '跳过，先选货源'
     const guide = bound ? shortcuts() : !newShop || stage === 'missing' ? setupGuide() : null
-    output.replaceChildren(div('duo align-top', current, newShop ? stack(startSelling(newShop), guide) : guide))
+    const setup = newShop && startSelling(newShop)
+    output.replaceChildren(
+      bound
+        ? div('duo align-top', stack(current, guide), stack(setup, alertPanel(alerts)))
+        : div('duo align-top', current, setup ? stack(setup, guide) : guide),
+    )
   }
 
   function load() {

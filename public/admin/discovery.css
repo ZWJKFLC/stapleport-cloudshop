@@ -1,0 +1,59 @@
+@import './english.css';
+@import './categories.css';
+
+.discovery-check > .tight {
+  flex: 1 1 300px;
+}
+.discovery-shortcuts [aria-pressed='true'] {
+  color: var(--mint);
+  background: var(--green);
+  border-color: var(--accent-line);
+}
+.discovery-preview {
+  display: grid;
+  gap: 12px;
+}
+.discovery-snippet {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--soft);
+  font-size: 14px;
+}
+.discovery-snippet h3 {
+  color: var(--mint);
+  font-size: 18px;
+  font-weight: 550;
+}
+.discovery-actions {
+  column-gap: 16px;
+}
+.discovery-preview summary {
+  font-size: 13px;
+}
+.discovery-schema {
+  margin: 0;
+  padding: 12px;
+  background: var(--input);
+  color: var(--soft);
+  border-radius: 10px;
+  white-space: pre-wrap;
+  font: 13px/1.6 var(--mono);
+}
+.filters.discovery-filters > select {
+  width: 175px;
+}
+@media (max-width: 560px) {
+  .discovery-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .filters.discovery-filters > select,
+  .discovery-filters .search {
+    width: 100%;
+  }
+  .discovery-snippet {
+    padding: 12px;
+  }
+}

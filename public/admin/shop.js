@@ -99,7 +99,7 @@ export function loginPage(ctx, expired) {
     submit('进入商家后台', 'arrow'),
     fold(
       '第一次登录？',
-      hint('在自己的设备上打开部署包中的 shop-keys.html，使用与部署时相同的 SHOP_KEY 取得管理钥匙。'),
+      hint('在自己的设备上离线打开安装包里的 CloudShop.html 或源码里的 shop-keys.html，用开店时的原 SHOP_KEY 找回管理钥匙。'),
     ),
   )
   return loginShell(
@@ -327,6 +327,7 @@ export function setupPage(ctx, hash) {
 }
 
 export function settingsPage(ctx, section) {
+  if (section === 'appearance') return import('./appearance.js').then(({ appearancePage }) => appearancePage(ctx))
   const { shop } = ctx.data
   const settings = form(
     'settings',
@@ -399,7 +400,7 @@ export function settingsPage(ctx, section) {
     section === 'checks' && checks,
     div(
       'duo align-top',
-      panel(heading('营业与收款'), settings),
+      panel(heading('营业与收款', link('店面外观', '#settings/appearance', 'right', 'text-link')), settings),
       stack(
         section !== 'checks' && checks,
         panel(

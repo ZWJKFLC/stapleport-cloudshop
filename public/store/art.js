@@ -1,4 +1,5 @@
-import { h } from './ui.js'
+import { box, brand, h } from './ui.js'
+import { validMedia } from './model.js'
 
 const palettes = [
   ['#a1ffeb', '#40dfc5', '#16887c', '#0a393d'],
@@ -126,4 +127,30 @@ export function cover(id, index = 0) {
     alt: '',
     draggable: 'false',
   })
+}
+
+function image(src, alt, logo, index, fallback) {
+  return h('img', {
+    class: logo ? 'brand-mark shop-logo' : 'cover product-image',
+    width: logo ? 256 : 640,
+    height: logo ? 256 : 480,
+    alt: typeof alt === 'string' ? alt : '',
+    draggable: 'false',
+    decoding: 'async',
+    loading: index > 5 ? 'lazy' : 'eager',
+    referrerpolicy: 'no-referrer',
+    error: (event) => event.currentTarget.replaceWith(fallback()),
+    src,
+  })
+}
+
+export function shopMark(shop) {
+  if (!validMedia(shop?.logo)) return brand()
+  return image(shop.logo, shop.logoAlt, true, 0, brand)
+}
+
+export function productArt(product, index = 0) {
+  const fallback = () => cover(product.id, index)
+  if (!validMedia(product.image, product.id)) return box('art-frame', fallback())
+  return box('art-frame product-cover', image(product.image, product.imageAlt, false, index, fallback))
 }

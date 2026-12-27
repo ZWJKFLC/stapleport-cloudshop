@@ -82,7 +82,7 @@
   display: flex;
   align-items: center;
   background: var(--field);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: var(--radius);
 }
 .stepper button {
@@ -108,7 +108,7 @@
   appearance: none;
 }
 .stepper:focus-within {
-  border-color: var(--green-line);
+  border-color: var(--mint);
 }
 .coupon label {
   display: flex;
@@ -224,7 +224,7 @@
 }
 .state.caution .state-icon {
   color: var(--orange);
-  background: rgb(255 166 113 / 10%);
+  background: rgb(var(--warning-rgb) / 10%);
 }
 .transfer {
   padding-top: 18px;

@@ -1,4 +1,20 @@
-import { STATES, validId, validProof } from './model.js'
+import {
+  BASKET,
+  STATES,
+  sameGroup,
+  validBasketItems,
+  validBasketId,
+  validBasketOrder,
+  validId,
+  validManualFields,
+  validMedia,
+  validOrderAnswers,
+  validPricing,
+  validProof,
+  validQuote,
+} from './model.js'
+import { referralId } from './referral.js'
+import { catalogRoute } from './ui.js'
 
 export const failure = (code) => Object.assign(new Error(code), { code })
 let serverClock
@@ -8,7 +24,8 @@ export function now() {
   return serverClock.time + Math.max(Date.now() - serverClock.at, performance.now() - serverClock.tick)
 }
 
-async function request(path, proof, data) {
+async function request(path, proof, data, signal) {
+  if (signal?.aborted) throw failure('cancelled')
   const headers = { Accept: 'application/json' }
   if (proof !== undefined) {
     if (!validProof(proof)) throw failure('missing')
@@ -16,7 +33,9 @@ async function request(path, proof, data) {
   }
   if (data !== undefined) headers['Content-Type'] = 'application/json'
   const controller = new AbortController()
-  const cancel = setTimeout(() => controller.abort(), 20_000)
+  const abort = () => controller.abort()
+  const cancel = setTimeout(abort, 20_000)
+  signal?.addEventListener('abort', abort, { once: true })
   try {
     const started = performance.now()
     const response = await fetch(path, {
@@ -36,6 +55,7 @@ async function request(path, proof, data) {
       serverClock = { time: stamp + 1000 + tick - started, at: Date.now(), tick }
     }
     const json = await response.json()
+    if (controller.signal.aborted) throw failure('cancelled')
     if (!response.ok) {
       if (json?.error === 'open_in_browser') throw failure('telegram_blocked')
       throw failure(typeof json?.error === 'string' ? json.error : 'network')
@@ -43,7 +63,27 @@ async function request(path, proof, data) {
     return json
   } finally {
     clearTimeout(cancel)
+    signal?.removeEventListener('abort', abort)
   }
+}
+
+export async function requestLoyalty(receipt, signal) {
+  if (!validProof(receipt?.proof)) throw failure('missing')
+  const data = await request('/api/order/loyalty', receipt.proof, {}, signal)
+  const { code, name, percent } = data || {}
+  if (
+    typeof code !== 'string' ||
+    !/^VIP-[A-F0-9]{20}$/.test(code) ||
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.length > 32 ||
+    /[\p{Cc}\p{Cs}\u2028-\u202e\u2066-\u2069]/u.test(name) ||
+    typeof percent !== 'string' ||
+    !/^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/.test(percent) ||
+    Number(percent) <= 0
+  )
+    throw failure('mismatch')
+  return { code, name, percent }
 }
 
 function readData(doc, id, type) {
@@ -52,9 +92,21 @@ function readData(doc, id, type) {
   return JSON.parse(node.textContent)
 }
 
+function validStock(product) {
+  if (!product) return false
+  const { stock, stockDisplay = 'exact', stockBand } = product
+  if (!['exact', 'status', 'range', 'hidden'].includes(stockDisplay)) return false
+  if (stock !== null && (!Number.isSafeInteger(stock) || stock < 0)) return false
+  if (stockDisplay !== 'exact' && stock !== null && stock !== 0) return false
+  if (stockBand === undefined) return true
+  return stockDisplay === 'range' && stock === null && ['low', 'medium', 'high'].includes(stockBand)
+}
+
 function listing(stockInfo, item) {
   const { id, stock, maxQuantity, emptyDescription } = stockInfo
   const { sku, name, category = '', description, offers } = item
+  const { fulfillment, rank, version, tiers, sale } = stockInfo
+  const labels = ['group', 'variant', 'seoTitle', 'seoDescription', 'prompt']
   if (
     item['@type'] !== 'Product' ||
     !validId(id) ||
@@ -65,15 +117,19 @@ function listing(stockInfo, item) {
     typeof description !== 'string' ||
     typeof emptyDescription !== 'boolean' ||
     offers?.priceCurrency !== 'USDT' ||
-    typeof offers.price !== 'string' ||
-    !/^[1-9]\d{0,6}(?:\.\d{1,6})?$/.test(offers.price) ||
-    (stock !== null && (!Number.isSafeInteger(stock) || stock < 0)) ||
+    !validPricing({ price: offers.price, tiers, sale }) ||
+    !validStock(stockInfo) ||
+    (fulfillment !== undefined && !['manual', 'auto'].includes(fulfillment)) ||
+    (rank !== undefined && (!Number.isInteger(rank) || rank < 0 || rank > 9999)) ||
+    (version !== undefined && (!Number.isSafeInteger(version) || version < 0)) ||
+    !validManualFields(stockInfo) ||
+    labels.some((key) => Object.hasOwn(stockInfo, key) && typeof stockInfo[key] !== 'string') ||
     !Number.isSafeInteger(maxQuantity) ||
     maxQuantity < 1 ||
     maxQuantity > 10
   )
     throw failure('network')
-  return {
+  const product = {
     id,
     name,
     category,
@@ -82,13 +138,31 @@ function listing(stockInfo, item) {
     stock,
     maxQuantity,
   }
+  for (const key of [...labels, 'rank', 'version', 'fulfillment', 'stockDisplay', 'stockBand', 'fields']) {
+    if (Object.hasOwn(stockInfo, key)) product[key] = stockInfo[key]
+  }
+  if (validMedia(stockInfo.image, id)) {
+    product.image = stockInfo.image
+    if (typeof stockInfo.imageAlt === 'string') product.imageAlt = stockInfo.imageAlt
+  }
+  if (stockInfo.basket === true) product.basket = true
+  if (sale) product.sale = { regularPrice: sale.regularPrice, endsAt: sale.endsAt }
+  if (tiers) product.tiers = tiers.map(({ quantity, price }) => ({ quantity, price }))
+  return product
 }
 
-function pageShop(path, doc) {
+function listingUrl(value, path) {
+  const url = new URL(value)
+  return url.href === (globalThis.location?.origin ?? url.origin) + path
+}
+
+function pageShop(path, doc, { english, id }) {
   const data = readData(doc, 'store-data', 'application/json')
   const { time, shop, products } = data
   if (data.path !== path || !Number.isSafeInteger(time) || !Array.isArray(products)) throw failure('network')
-  const detail = path !== '/'
+  const detail = !!id
+  if (english && (!products.length || new Set(products.map((p) => p.id)).size !== products.length))
+    throw failure('network')
   let items = []
   if (shop !== null) {
     if (
@@ -97,27 +171,62 @@ function pageShop(path, doc) {
     ) {
       throw failure('network')
     }
-    if (!detail || products.length) {
+    if (products.length) {
       const schema = readData(doc, 'store-schema', 'application/ld+json')
       if (schema['@type'] !== (detail ? 'Product' : 'ItemList')) throw failure('network')
-      if (detail && products[0].id !== path.slice(3)) throw failure('network')
-      items = detail ? [schema] : schema.itemListElement.map((entry) => entry.item)
+      if (detail && products[0].id !== id) throw failure('network')
+      if (english && !listingUrl(schema.url, path)) throw failure('network')
+      items = detail
+        ? [schema, ...(schema.isVariantOf?.hasVariant ?? [])]
+        : schema.itemListElement.map((entry) => entry.item)
     }
   }
   if (products.length !== items.length) throw failure('network')
   const result = products.map((info, i) => listing(info, items[i]))
+  if (english && result.some((p, i) =>
+    !validBasketId(p.id) || !Number.isSafeInteger(p.version) || p.fulfillment === 'manual' ||
+    p.prompt || !listingUrl(items[i].url, '/en/p/' + p.id)
+  )) throw failure('network')
+  if (detail && result.length > 1 && result.some((p) => !sameGroup(result[0], p)))
+    throw failure('network')
   serverClock = { time, at: Date.now(), tick: performance.now() }
   return { shop, products: result }
 }
 
-export async function getShop(path = '/', doc = globalThis.document) {
-  if (doc && (path === '/' || /^\/p\/[a-z0-9_]+$/.test(path))) {
+export async function getShop(path = globalThis.location?.pathname ?? '/', doc = globalThis.document) {
+  const route = catalogRoute(path)
+  if (doc && route) {
     try {
-      return pageShop(path, doc)
+      return pageShop(path, doc, route)
     } catch {}
   }
-  const result = await request(/^\/order\/[a-z0-9_]+$/.test(path) ? '/api/shop?summary=1' : '/api/shop')
+  if (route?.english) throw failure('translation')
+  const order = /^\/order\/[a-z0-9_]{1,64}$/.test(path)
+  if (!route && !order && path !== '/orders' && path !== '/basket') throw failure('not_found')
+  const result = await request(order ? '/api/shop?summary=1' : '/api/shop')
   if (!Array.isArray(result?.products) || !('shop' in result)) throw failure('network')
+  if (result.products.some((p) =>
+    !validStock(p) || !validManualFields(p) || (p.sale !== undefined && !validPricing(p))
+  ))
+    throw failure('network')
+  return result
+}
+
+export async function requestQuote({ productId, price, quantity, coupon, items }, version) {
+  const input = { productId }
+  if (productId === BASKET) {
+    if (!validBasketItems(items)) throw failure('basket_unavailable')
+    input.items = items.map(({ productId, quantity, price, version }) => ({
+      productId, quantity, price, version,
+    }))
+  } else {
+    input.price = price
+    input.quantity = quantity
+    if (Number.isSafeInteger(version)) input.version = version
+  }
+  if (coupon) input.coupon = coupon
+  const result = await request('/api/quote', undefined, input)
+  if (!validQuote(input, result)) throw failure('invalid_quote')
   return result
 }
 
@@ -129,13 +238,16 @@ export async function requestOrder(receipt, action = 'read', body) {
     check: ['/api/order/refresh', {}],
     ticket: ['/api/order/ticket', { body }],
   }
-  const [path, data] = routes[action]
+  const [path, input] = routes[action]
+  const data = action === 'create' ? { ...input, referral: referralId() } : input
   const { order } = await request(path, receipt.proof, data)
   if (
     !validId(order?.id) ||
     !validId(order.productId) ||
     !STATES.includes(order.state) ||
+    !validOrderAnswers(order) ||
     order.productId !== receipt.productId ||
+    (order.productId === BASKET && !validBasketOrder(order, action === 'create' ? body : undefined)) ||
     (receipt.id && receipt.id !== order.id) ||
     !Number.isSafeInteger(order.createdAt) ||
     !Number.isSafeInteger(order.accessUntil)

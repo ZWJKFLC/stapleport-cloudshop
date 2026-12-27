@@ -40,7 +40,7 @@ export class MigrationFault extends Error {
   }
 }
 
-function* rowsOf(text, separator) {
+export function* rowsOf(text, separator, width = columns.length, maxLength = 800) {
   let line = 1
   let start = 1
   let fields = []
@@ -64,10 +64,11 @@ function* rowsOf(text, separator) {
     } else if (char === separator || char === '\n' || char === undefined) {
       if (char === undefined && !fields.length && !value && !closed) break
       fields.push(value)
-      if (fields.length > columns.length || (fields.length === columns.length && char === separator)) {
+      if (fields.length > width || (fields.length === width && char === separator)) {
         throw new MigrationFault(
           start,
-          start === 1 ? headerIssue : '多于 6 列。检查分隔符，含分隔符的值须用双引号包裹。',
+          start === 1 && width === columns.length ? headerIssue
+            : '多于 ' + width + ' 列。检查分隔符，含分隔符的值须用双引号包裹。',
         )
       }
       value = ''
@@ -84,7 +85,7 @@ function* rowsOf(text, separator) {
     } else {
       value += char
     }
-    if (value.length > 800) throw new MigrationFault(start, '单个字段超过 800 字，请检查内容和双引号。')
+    if (value.length > maxLength) throw new MigrationFault(start, '单个字段超过 ' + maxLength + ' 字，请检查内容和双引号。')
   }
 }
 
@@ -123,11 +124,15 @@ const sameProduct = (a, b) =>
 export function parseMigration(raw, separator) {
   if (new TextEncoder().encode(raw).length > fileLimit) throw new MigrationFault(null, sizeIssue)
   const text = raw.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n')
+  const delimiter = separator ?? (text.split('\n', 1)[0].includes('\t') ? '\t' : ',')
+  return groupMigration(rowsOf(text, delimiter))
+}
+
+export function groupMigration(rows, excluded = new Set()) {
   const groups = new Map()
   const seen = new Map()
   let headers
-  const delimiter = separator ?? (text.split('\n', 1)[0].includes('\t') ? '\t' : ',')
-  for (const { fields, line } of rowsOf(text, delimiter)) {
+  for (const { fields, line } of rows) {
     if (!headers) {
       if (fields.length !== columns.length || !columns.every((value) => fields.includes(value)))
         throw new MigrationFault(line, headerIssue)
@@ -137,7 +142,7 @@ export function parseMigration(raw, separator) {
     if (seen.size >= maxRows) throw new MigrationFault(line, '超过 2,000 条数据，请拆分文件。')
     if (fields.length !== columns.length)
       throw new MigrationFault(line, '每行必须有 6 列。分类和说明可留空，但不能省略分隔符。')
-    if (fields.some((value) => invalidChars.test(value)))
+    if (fields.some((value) => typeof value !== 'string' || value.length > 800 || invalidChars.test(value)))
       throw new MigrationFault(line, '含无效字符，请检查文件编码和控制字符。')
     const record = Object.fromEntries(headers.map((name, i) => [name, fields[i]]))
     const product = validatedProduct(record, line)
@@ -176,7 +181,7 @@ export function parseMigration(raw, separator) {
   if (!groups.size) throw new MigrationFault(2, '表格只有表头，请添加商品和未售卡密。')
   for (const group of groups.values()) {
     const fields = [group.sku, group.name, group.category, ...group.description.split('\n')]
-    if (fields.some((value) => seen.has(value.trim()))) {
+    if (fields.some((value) => seen.has(value.trim()) || excluded.has(value.trim()))) {
       throw new MigrationFault(
         group.lines[0],
         '商品编号或资料中出现了与卡密相同的内容。请检查列对应关系，卡密只能填入 code 列。',
@@ -415,7 +420,7 @@ function itemView(item) {
   )
 }
 
-function review(ctx, stage, groups) {
+function review(ctx, stage, groups, returnTo) {
   const preview = migrationPreview(groups, ctx.data.products)
   const { items, created, total, available } = preview
   const mismatch = items.find((item) => item.conflict)
@@ -423,6 +428,7 @@ function review(ctx, stage, groups) {
     '重选文件',
     'refresh',
     () => {
+      if (returnTo) return ctx.sync(returnTo)
       if (started) return ctx.sync('products/migration')
       chooseFile(ctx, stage)
       stage.querySelector('input[type=file]').focus()
@@ -524,13 +530,26 @@ function review(ctx, stage, groups) {
   return editor
 }
 
-export function migrationPage(ctx) {
+export function migrationPage(ctx, action) {
   const stage = el('div', { id: 'migration-stage', tabindex: -1 })
+  if (action === 'dujiao') return import('./dujiao-import.js').then(({ dujiaoImport }) => {
+    stage.append(dujiaoImport(ctx, (groups) => {
+      if (!stage.isConnected) return
+      stage.replaceChildren(stack(
+        titleBar('从 Dujiao-Next 迁店', '只提交复核后的商品资料和可用卡密。'),
+        review(ctx, stage, groups, 'products/migration/dujiao'),
+      ))
+      stage.focus({ preventScroll: true })
+      stage.scrollIntoView({ block: 'start' })
+    }))
+    return stage
+  })
   chooseFile(ctx, stage)
   return stack(
     titleBar(
       '从表格迁店',
       '将多款自有商品和未售卡密一起迁入。先预览，再确认。',
+      link('导入 Dujiao-Next CSV', '#products/migration/dujiao', 'upload', 'button compact'),
       link('商品库存', '#products', 'back', 'button compact'),
     ),
     stage,

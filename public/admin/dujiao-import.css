@@ -1,0 +1,65 @@
+.dujiao-stage:focus {
+  outline: none;
+}
+.dujiao-headers {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--mint);
+}
+.dujiao-headers .mono {
+  display: inline-block;
+}
+.dujiao-skipped {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+}
+.dujiao-group {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.dujiao-group summary {
+  justify-content: flex-start;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dujiao-fields {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr minmax(170px, 0.8fr);
+  gap: 12px;
+}
+.dujiao-match {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.dujiao-match:empty {
+  display: none;
+}
+@media (max-width: 720px) {
+  .dujiao-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .dujiao-fields .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 440px) {
+  .dujiao-skipped {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 8px;
+  }
+  .dujiao-fields {
+    grid-template-columns: 1fr;
+  }
+  #dujiao-map [type='submit'] {
+    width: 100%;
+  }
+}

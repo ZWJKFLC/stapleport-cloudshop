@@ -4,6 +4,7 @@ import {
   banner,
   brand,
   button,
+  decision,
   div,
   el,
   errorPage,
@@ -30,14 +31,27 @@ app.after(feedback)
 const pages = new Map([
   ['overview', ['经营概览', 'grid', overview]],
   ['products', ['商品库存', 'box', productsPage]],
+  ['inventory', ['卡密批次', 'key', async (...args) => (await import('./inventory.js')).inventory(...args)]],
   ['orders', ['订单工单', 'receipt', ordersPage]],
+  ['reports', ['经营报表', 'chart', async (...args) => (await import('./reports.js')).reports(...args)]],
   ['sweep', ['资金归集', 'wallet', async (ctx) => (await import('./sweep.js')).sweepPage(ctx)]],
   [
     'suppliers',
     ['供应商', 'supplier', async (...args) => (await import('./suppliers.js')).suppliersPage(...args)],
   ],
-  ['dealers', ['分销授权', 'dealers', async (ctx) => (await import('./dealers.js')).dealersPage(ctx)]],
+  ['dealers', ['分销授权', 'dealers', async (...args) => (await import('./dealers.js')).dealersPage(...args)]],
   ['coupons', ['优惠券', 'coupon', couponsPage]],
+  ['articles', ['内容管理', 'article', async (...args) => (await import('./articles.js')).articlesPage(...args)]],
+  ['discovery', ['搜索展示', 'search', async (ctx, section) => {
+    if (section === 'redirects') return (await import('./redirects.js')).redirectsPage(ctx)
+    if (section === 'english') return (await import('./english.js')).englishPage(ctx)
+    if (section === 'categories') return (await import('./categories.js')).categoriesPage(ctx)
+    return (await import('./discovery.js')).discoveryPage(ctx)
+  }]],
+  ['media', ['图片管理', 'image', async (ctx) => (await import('./media.js')).media(ctx)]],
+  ['team', ['员工权限', 'team', async (ctx, section) => section === 'changes'
+    ? (await import('./changes.js')).changesPage(ctx)
+    : (await import('./team.js')).teamPage(ctx)]],
   ['settings', ['店铺设置', 'settings', settingsPage]],
 ])
 let dashboard
@@ -47,8 +61,43 @@ let renderedHash = ''
 let returnHash = ''
 let closeTelegram
 let quick = app.dataset.quick === '1'
-let demo = quick && app.dataset.demo === '1'
+const demo = app.dataset.demo === '1'
 let closeQuick
+let unsaved = false
+
+function warnBeforeUnload(event) {
+  event.preventDefault()
+  event.returnValue = true
+}
+
+function setUnsaved(value) {
+  if (value === unsaved) return
+  unsaved = value
+  if (value) {
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    app.addEventListener('click', followLink)
+  } else {
+    window.removeEventListener('beforeunload', warnBeforeUnload)
+    app.removeEventListener('click', followLink)
+  }
+}
+
+function discardChanges() {
+  if (document.querySelector('dialog[open]')) return false
+  return decision('放弃未保存的修改？', '离开后将丢失这次修改。', '放弃修改')
+}
+
+async function followLink(event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+  const anchor = event.target.closest('a[href^="#"]')
+  if (!anchor || anchor.target || anchor.hash === renderedHash) return
+  event.preventDefault()
+  if (app.querySelector('[aria-busy=true]')) return toast('请等待当前操作完成。', 'warn')
+  if (await discardChanges()) {
+    setUnsaved(false)
+    location.hash = anchor.hash
+  }
+}
 
 function footer() {
   return el('footer', {}, hint('CloudShop · 商家后台'), hint('Stapleport Collect  /  BSC USDT'))
@@ -56,7 +105,9 @@ function footer() {
 
 function topbar(setup = false) {
   const logoutButton = button('退出', 'logout', logout, 'compact quiet')
-  const refresh = button('刷新', 'refresh', () => perform(refresh, () => render(true)), 'compact quiet')
+  const refresh = button('刷新', 'refresh', () => perform(refresh, async () => {
+    if (!unsaved || await discardChanges()) return render(true)
+  }), 'compact quiet')
   return el(
     'header',
     { class: 'topbar' },
@@ -87,6 +138,7 @@ function navigation(current) {
 
 function clearPrivate() {
   version++
+  setUnsaved(false)
   closeQuick?.()
   closeQuick = undefined
   closeTelegram?.()
@@ -105,14 +157,13 @@ function login() {
   document.title = '商家登录 · CloudShop'
   const manual = () => {
     quick = false
-    demo = false
     app.replaceChildren(loginPage({ sync: () => render(true) }, expired))
   }
   if (!quick) return manual()
   const sync = (next) => {
     closeQuick?.()
     closeQuick = undefined
-    if (next === 'telegram' || next === 'overview') history.replaceState(null, '', '#' + next)
+    if (next === 'overview') history.replaceState(null, '', '#overview')
     return render(true)
   }
   closeQuick = quickLogin(app, { sync, manual, demo }, expired)
@@ -120,6 +171,7 @@ function login() {
 
 function logout(event) {
   return perform(event.currentTarget, async () => {
+    if (unsaved && !(await discardChanges())) return
     await api('/logout', {})
     clearPrivate()
     history.replaceState(null, '', location.pathname)
@@ -134,6 +186,7 @@ function go(path) {
 
 async function render(refresh, notice, receipt) {
   const ticket = ++version
+  setUnsaved(false)
   closeTelegram?.()
   closeTelegram = undefined
   feedback.replaceChildren()
@@ -149,8 +202,12 @@ async function render(refresh, notice, receipt) {
     logout,
     go,
     quick,
+    demo,
     receipt,
     params: new URLSearchParams(query),
+    markChanged(value) {
+      if (fresh()) setUnsaved(value)
+    },
     invalidate() {
       if (fresh()) stale = true
     },
@@ -216,7 +273,7 @@ async function render(refresh, notice, receipt) {
     if (!fresh()) return
     if (demo) {
       for (const group of view.querySelectorAll('fieldset')) {
-        if (!['order-search', 'ledger-search'].includes(group.form?.id)) group.disabled = true
+        if (!['order-search', 'ledger-search', 'report-search'].includes(group.form?.id)) group.disabled = true
       }
       for (const file of view.querySelectorAll('[type=file]')) file.disabled = true
     }
@@ -234,11 +291,15 @@ async function render(refresh, notice, receipt) {
 }
 
 onUnauthorized(login)
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', async () => {
   if (!dashboard || renderedHash === location.hash) return
   if (app.querySelector('[aria-busy=true]')) {
     history.replaceState(null, '', location.pathname + renderedHash)
     toast('请等待当前操作完成。', 'warn')
+    return
+  }
+  if (unsaved && !(await discardChanges())) {
+    history.pushState(null, '', location.pathname + location.search + renderedHash)
     return
   }
   render(false)
