@@ -462,7 +462,7 @@ for (const quick of [true, false]) {
       app.append(checksPanel(shop, quick))
       await find('#checks').fire()
       if (quick) {
-        assert.match(app.textContent, /定时任务.*ShopStore.*SQLite 与店铺密钥/)
+        assert.match(app.textContent, /等约 1 分钟.*检查运行状态.*定时任务.*ShopStore.*SQLite 与店铺密钥/)
         assert.doesNotMatch(app.textContent, /D1|Cron|SHOP_KEY/)
       } else {
         assert.match(app.textContent, /Cron.*D1 与部署密钥/)
