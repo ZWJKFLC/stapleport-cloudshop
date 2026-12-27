@@ -1,5 +1,6 @@
-import { amount, id, nowOf, one, Problem, requireThat, run, sql } from './basic.js'
+import { amount, id, nowOf, one, Problem, requireThat, run, sql, WEEK } from './basic.js'
 import { confirm } from './auth.js'
+import { deliverService } from './delivery.js'
 import { packedCode } from './catalog.js'
 import * as gateway from './payment/index.js'
 import { check, evidenceOK, initialSweep, terms, validUnits } from './settlement.js'
@@ -106,9 +107,10 @@ async function verify(ctx, row) {
   }
   if (!evidenceOK(row, result, true, now)) return review(ctx, row, 'receipt_conflict', { received })
   const supplier = row.origin === 'peer' || row.origin === 'dujiao'
+  const manual = row.origin === 'local' && await one(ctx.db, 'SELECT 1 FROM manual_orders WHERE order_id=?', row.id)
   await finish(ctx, row, {
     ...fresh,
-    state: supplier ? 'paid' : 'delivered',
+    state: supplier || manual ? 'paid' : 'delivered',
     received,
     verified: now,
     ...initialSweep(ctx, result),
@@ -202,6 +204,7 @@ async function purchase(ctx, row) {
 
 async function lock(ctx, row, manual) {
   const now = nowOf(ctx)
+  if (row.origin === 'local' && row.verified != null) return
   if (row.lock_until > now || row.state === 'expired' || row.state === 'delivered') return
   if (row.state === 'review') {
     if (!manual || (row.verified ? !(row.remote || row.origin === 'peer') : !row.address)) return
@@ -244,7 +247,7 @@ export async function advance(ctx, row, manual = false) {
       }
     }
     row = await byId(ctx, row.id)
-    if ((row.state !== 'paid' && row.state !== 'procuring') || row.due > nowOf(ctx)) return row
+    if (row.due === null || (row.state !== 'paid' && row.state !== 'procuring') || row.due > nowOf(ctx)) return row
   }
   return row
 }
@@ -252,6 +255,8 @@ export async function advance(ctx, row, manual = false) {
 export async function manualDelivery(ctx, row, data) {
   await confirm(ctx, data.key)
   requireThat(canDeliver(row), 409, 'conflict')
+  requireThat(row.created + WEEK > nowOf(ctx), 409, 'delivery_expired')
+  if (row.origin === 'local') return deliverService(ctx, row, data.content)
   const token = id()
   const r = await run(
     ctx.db,

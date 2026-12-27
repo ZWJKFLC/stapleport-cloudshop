@@ -1,10 +1,15 @@
+import { canClaim } from './loyalty.js'
 import { all, amount, nowOf, one, requireThat, run, safeId, seal, text, unseal, WEEK } from './basic.js'
 import { coupons, deliveredCodes, getShop, listProducts, rpcConfigured } from './catalog.js'
 import { suppliers } from './vendors.js'
 import { settlement, parseCursor } from './settlement.js'
 import { dealers } from './peer.js'
+import { BASKET, basketItems, isBasket } from './basket.js'
+import { orderOptions } from './delivery.js'
+import { promotionDetails } from './promotions.js'
 
 export function canDeliver(row) {
+  if (row.origin === 'local') return !isBasket(row) && row.state === 'paid' && row.verified != null && row.qty === 1
   return (
     row.state === 'review' &&
     row.verified !== null &&
@@ -38,6 +43,7 @@ export async function reply(ctx, row, data, merchant = false) {
     requireThat(out.meta.changes, 409, 'conflict')
     return
   }
+  if (merchant) requireThat(row.created + WEEK > nowOf(ctx), 409, 'ticket_expired')
   const role = merchant ? 'merchant' : 'buyer'
   const msg = await seal(ctx, 'message:' + row.id + ':' + role, text(data.body, 800, 1))
   await run(
@@ -50,17 +56,20 @@ export async function reply(ctx, row, data, merchant = false) {
   )
 }
 
-function summary(row) {
+function summary(ctx, row) {
   return {
     id: row.id,
     name: row.name,
-    quantity: row.qty,
+    quantity: row.units ?? row.qty,
     amount: amount(row.amount),
     received: amount(row.received, 18),
     state: row.state,
     createdAt: row.created,
     ticketStatus: row.ticket,
     source: row.origin,
+    ...(row.manual && { fulfillment: 'manual' }),
+    ...(canDeliver(row) && row.created + WEEK <= nowOf(ctx) && { deliveryExpired: true }),
+    ...(row.variant && { variant: row.variant }),
     settlement: settlement(row),
   }
 }
@@ -87,15 +96,21 @@ export async function buyerView(ctx, row) {
   const now = nowOf(ctx)
   requireThat(row.origin !== 'deposit' && row.created + WEEK > now, 404, 'not_found')
   const shop = await getShop(ctx)
-  const codes = row.state === 'delivered' ? await deliveredCodes(ctx, row.id, row.product, row.qty) : []
+  const items = isBasket(row) ? await basketItems(ctx, row, true) : null
+  const options = items ? { items } : await orderOptions(ctx, row, true)
+  const codes = items ? items.flatMap((line) => line.codes)
+    : row.state === 'delivered' && !options.fulfillment ? await deliveredCodes(ctx, row.id, row.product, row.qty) : []
   return {
     order: {
       id: row.id,
       name: row.name,
-      productId: row.product,
+      productId: items ? BASKET : row.product,
       quantity: row.qty,
       price: amount(row.price),
       discount: amount(row.discount),
+      ...options,
+      ...(await canClaim(ctx, row) ? { loyalty: true } : {}),
+      ...(row.discount || items ? await promotionDetails(ctx, row) : {}),
       state: row.state,
       createdAt: row.created,
       accessUntil: row.created + WEEK,
@@ -114,6 +129,7 @@ export async function buyerView(ctx, row) {
 const filters = new Map([
   ['all', '1'],
   ['review', `state='review'`],
+  ['manual', `origin='local' AND state='paid' AND verified IS NOT NULL`],
   ['tickets', `ticket IS NOT NULL`],
   ['pending', `state IN ('creating','pending','partial','confirming','paid','procuring')`],
 ])
@@ -134,12 +150,17 @@ export async function orders(ctx, params = new URLSearchParams()) {
   }
   const rows = await all(
     ctx.db,
-    `SELECT id,name,qty,amount,received,state,created,ticket,origin,verified,swept FROM orders
+    `SELECT id,name,qty,amount,received,state,created,ticket,origin,verified,swept,
+      CASE WHEN origin='local' AND product IS NULL THEN
+        (SELECT sum(qty) FROM cart_lines c WHERE c.order_id=orders.id) END AS units,
+      EXISTS (SELECT 1 FROM manual_orders m WHERE m.order_id=orders.id) AS manual,
+      (SELECT x.variant FROM order_options x WHERE x.order_id=orders.id) AS variant
+    FROM orders
     WHERE ${where.join(' AND ')} ORDER BY created DESC,id DESC LIMIT 61`,
     ...args,
   )
   return {
-    orders: rows.slice(0, 60).map(summary),
+    orders: rows.slice(0, 60).map((row) => summary(ctx, row)),
     next: rows.length > 60 ? rows[59].created + '.' + rows[59].id : null,
   }
 }
@@ -150,10 +171,15 @@ export async function byId(ctx, id) {
   return row
 }
 export async function detail(ctx, row) {
+  const items = isBasket(row) ? await basketItems(ctx, row) : null
   return {
     order: {
-      ...summary(row),
+      ...summary(ctx, row),
       ...paymentInfo(row),
+      ...(items ? { items, quantity: items.reduce((n, i) => n + i.quantity, 0) } : await orderOptions(ctx, row)),
+      price: amount(row.price),
+      discount: amount(row.discount),
+      ...(row.discount || items ? await promotionDetails(ctx, row) : {}),
       treasury: row.treasury,
       tx: row.tx,
       paymentMode: row.payment_mode,
@@ -162,20 +188,37 @@ export async function detail(ctx, row) {
       swept: amount(row.swept, 18),
       reason: row.reason ?? row.sweep_issue,
       ticket: await conversation(ctx, row),
+      ...(row.ticket && row.created + WEEK <= nowOf(ctx) && { ticketExpired: true }),
       remoteId: row.remote,
       cost: row.cost,
       currency: row.currency,
-      canDeliver: canDeliver(row),
+      canDeliver: canDeliver(row) && row.created + WEEK > nowOf(ctx),
       supplierId: row.supplier,
       dealerId: row.dealer,
     },
   }
 }
 
+export async function productInstructions(ctx, id) {
+  const row = await one(
+    ctx.db,
+    `SELECT p.updated AS version,x.instructions FROM products p
+     LEFT JOIN product_options x ON x.product=p.id WHERE p.id=?`,
+    safeId(id),
+  )
+  requireThat(row, 404, 'not_found')
+  return {
+    version: row.version,
+    instructions: row.instructions === null ? '' : await unseal(ctx, 'instructions:' + id, row.instructions),
+  }
+}
+
 export async function dashboard(ctx) {
   const totals = await one(
     ctx.db,
-    `SELECT CAST(sales AS TEXT) AS sales,CAST(unswept AS TEXT) AS us,dust,review,delivered,pending,tickets FROM totals WHERE id=1`,
+    `SELECT CAST(sales AS TEXT) AS sales,CAST(unswept AS TEXT) AS us,dust,review,delivered,pending,tickets,
+      (SELECT count(*) FROM orders WHERE origin='local' AND state='paid' AND verified IS NOT NULL) AS manual
+      FROM totals WHERE id=1`,
   )
   return {
     rpcConfigured: rpcConfigured(ctx),
@@ -189,6 +232,7 @@ export async function dashboard(ctx) {
       sales: amount(totals.sales),
       delivered: totals.delivered,
       pending: totals.pending,
+      manual: totals.manual,
       review: totals.review,
       openTickets: totals.tickets,
     },

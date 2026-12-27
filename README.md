@@ -2,21 +2,35 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)
 
-**自有域名或免费子域名 · 店主自己的 Telegram Bot · BSC USDT 收款 · 自动发卡**
+**自有域名或子域名 · BSC USDT 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
 
-A self-hosted digital goods store on Cloudflare Workers. [Quick start in English](docs/quick.md#english-quick-start)
+A self-hosted digital goods store on Cloudflare Workers. [Quick start in English](docs/quick.md#english-quick-start) · [What's in 0.2.0](#english-overview)
 
-销售有权分发的授权码、兑换码等数字商品。可从表格迁店、接入上游、管理订单、工单和分销。商品与付款页用独立浏览器打开，机器人提供店主私聊菜单。每个部署是一家店。
+每个部署是一家独立商店。可以销售有权分发的授权码、兑换码等数字商品，接入上游供货，或按买家需求人工交付。买家用独立浏览器选购、付款和查单，无需注册。店主在网页后台管理商品、订单、工单、员工和报表。
 
-## 两项配置开店
+[新店部署](docs/quick.md) · [原店升级](docs/migration.md#原店升级) · [从上架到交付](docs/retail.md) · [限时活动价](docs/retail.md#限时活动价) · [会员折扣](docs/retail.md#会员折扣) · [经营报表](docs/retail.md#经营报表) · [推广渠道](docs/retail.md#推广渠道与预计佣金) · [分类选购页](docs/retail.md#分类选购页)
 
-1. 在 [@BotFather](https://t.me/BotFather) 新建本店专用 Bot。点击上面的部署按钮，登录 Cloudflare、连接 GitHub，建议勾选私有仓库，给新 Worker 取名。只在自己的 Cloudflare 部署页填写下表两项 Worker Secret。
-2. 部署完成后打开本店 `/admin`。打开 [Durable Objects](https://dash.cloudflare.com/?to=/:account/workers/durable-objects) → 本店的 **ShopStore → Data Studio**。输入 `store`，选「使用此名称」→「探索」。从 `shop_activation` 复制 `activation_code`，返回后台认领一次，备份 `admin_` 管理钥匙。登录后可配对自己的 Bot，也可以先选货源。
+**CloudShop 0.2.0** · [开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [迁入独角库存](docs/migration.md#dujiao-next-八列-csv) · [向独角进货](docs/supply.md) · [给独角供货](docs/upstream.md)
+
+用自己的 Cloudflare 账号开店。新店只需准备 BSC 收款公开地址，机器人可稍后添加。演示只在网页上模拟，不创建订单或要求转账。
+
+**已有店铺先按[原店升级](docs/migration.md#原店升级)备份原程序、数据库、配置和密钥。** 新版首次校验原公开版 v1 库时自动升级至 v2，定时任务也可能先触发。保留原部署与存储绑定，切回旧程序无法还原数据库。
+
+## 部署新店
+
+点上方部署按钮，登录 Cloudflare 并连接 Git。使用新的 Worker 名称，建议创建私有仓库。Cloudflare 会创建存储，无需手建 D1、Cron 或生成管理密钥。
 
 | 部署字段 | 填写内容 |
 | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | BotFather 给出的完整 Bot Token，仅供本店 Worker 使用 |
-| `SHOP_TREASURY` | 自己控制的 BNB Smart Chain 收款公开地址，`0x` 开头，后接 40 个十六进制字符 |
+| `SHOP_TREASURY` | 自己控制的 BNB Smart Chain 收款公开地址，`0x` 后接 40 个十六进制字符。仅当授权本人钱包首次认领 0.2.0 快捷版新店时，填写 `eoa:0x…` |
+| `TELEGRAM_BOT_TOKEN` | 可选。暂不用机器人时，如表单要求填写，请填小写 `skip`。需要时用 [@BotFather](https://t.me/BotFather) 新建本店专用 Bot，把 Token 存入这个 Worker Secret |
+
+部署后打开本店网址，点「前往后台开店」或直接访问 `/admin`。根据首次部署时的地址认领。
+
+- **用收款钱包认领**。仅限首次建店时填了 `eoa:0x…` 的自持个人钱包（EOA）。在手机钱包内置浏览器或装有钱包扩展的桌面浏览器连接该地址，切到 BSC 主网（56），核对本店域名和用途后签署 SIWE 认领消息。签名可取得管理权，不发起交易或授权转账。
+- **用 Data Studio 认领**。在 [Durable Objects](https://dash.cloudflare.com/?to=/:account/workers/durable-objects) → 本店的 **ShopStore → Data Studio** 输入 `store`，选「使用此名称」→「探索」。从 `shop_activation` 复制 `activation_code`，返回后台粘贴。普通地址、旧店、演示店和重发认领码都用此方式。
+
+认领成功后，立即把 `admin_` 管理钥匙备份到密码管理器。以后用它登录。钱包认领仅限一次。备份确认后直接进入开店清单。可从「店铺设置」配对自己的 Bot。
 
 无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。只想看界面时，可以把两项都填成 `demo`，部署一间永久只读的演示店。正式开店需另建部署。
 
@@ -26,15 +40,17 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 1. **核对店铺**。快捷版首次访问会自动建好空店。登录后到「店铺设置」填写店名和售后方式，检查 BSC 收款地址。新店默认官方托管，也可以换成下方另外两种模式。
 2. **检查运行状态**。在「开店自检」检查链上读取和后台任务。新店等约一分钟后复查。核对无误后再对外分享商品。
-3. **确认货源**。自有商品可以导入每行一条的 TXT 或[从表格迁店](docs/migration.md)。也可以对接[供货店](docs/peer.md)或 [Dujiao-Next](docs/supply.md)。公开商品页为 `/p/商品ID`。售后信息、标题、说明和库存状态会公开，切勿把卡密写进商品资料。
-4. **买家付款**。仅接受 BSC 56 的 USDT，按订单给出的专属地址、金额和截止时间转账。每单至少 1 USDT。商品页展示的标价和优惠会在下单时再次核验。等待链上最终确认，保持页面可见可加快查单。关闭页面后还有定时任务继续处理。
-5. **核对交付和归集**。买家在原浏览器的「本机订单」内取码，凭证自下单起有效 7 天。及时保存交付内容，清除站点数据或更换浏览器会失去本机访问凭证。可在订单内联系商家。商家在「订单」核对到账和售后，在「资金归集」处理余款。单凭截图、交易哈希或订单号都不能取码。
+3. **添加商品**。在「商品库存」选择自动发卡或人工交付，也可从「供应商」导入货源。设置[规格、限购和库存展示](docs/retail.md#商品与规格)。[批量管理](docs/retail.md#批量管理)每次可为 1–50 款商品上下架、改分类或切换库存展示，批量调零售价仅限自有商品。公开商品页为 `/p/商品ID`，切勿把卡密写进商品资料。
+4. **买家付款**。多款自有卡密可加入[购物车](docs/retail.md#购物车与付款)合并付款。先按每款数量算阶梯价，再用一个优惠码或会员码，应付至少 1 USDT。仅接受 BSC 56 的 USDT，按订单给出的专属地址、金额和截止时间转账。等待链上最终确认，关闭页面后仍有定时任务继续处理。
+5. **核对交付和归集**。店主在「订单工单」核对收款、交付和售后，在「资金归集」核对转入钱包的金额。买家在「本机订单」查看交付内容。查单和人工交付期限均从下单起算 **7 天**。换设备前可[导出加密凭证](docs/retail.md#换设备查单与隐私)。单凭截图、交易哈希或订单号都不能取码。
+
+开卖后可在[经营报表](docs/retail.md#本店成本与毛利)设置本店单件成本，按收款方式查看付款及交付情况。毛利使用下单时的成本，缺成本和非 USDT 进价单独列出。预计佣金与链上费用分开核对。可在搜索展示里为同类商品写[选购说明](docs/retail.md#分类选购页)，按需发布[英文商品页](docs/retail.md#英文商品页)和[英文帮助文章](docs/retail.md#英文帮助文章)。
 
 ## 用自己的 Telegram 机器人快捷开店
 
-按[自建机器人步骤](docs/telegram.md)用 BotFather 为本店创建一个 Bot。将 `TELEGRAM_BOT_TOKEN` 仅存入店主自己的 Worker Secret。用管理钥匙登录本店 `/admin#telegram`，点「连接我的机器人」。10 分钟内在自己的 Bot 点 Start，回原后台核对账号 ID、输入 6 位配对码。绑定后私聊会显示开店菜单，也可手动发送 `/openstore`。
+按[自建机器人步骤](docs/telegram.md)用 BotFather 为本店创建一个 Bot。将 `TELEGRAM_BOT_TOKEN` 仅存入店主自己的 Worker Secret。用管理钥匙登录本店 `/admin#telegram`，点「连接我的机器人」。10 分钟内点「去私聊配对」，在专用链接打开的 Bot 对话里点 Start。回原后台核对账号 ID、输入 6 位配对码。绑定后私聊会显示开店菜单，也可手动发送 `/openstore`。
 
-机器人与网页共用店主自己的 Worker 和数据库。私聊可选货源，用 `/stock`、`/orders`、`/tickets` 看经营摘要。管理和买家支付仍在独立网页完成。不接机器人也能完整使用网页店。
+机器人与网页共用店主自己的 Worker 和数据库。私聊可选货源，用 `/stock`、`/orders`、`/tickets` 看经营摘要。还可订阅[订单、工单和库存提醒](docs/retail.md#员工与店主提醒)。管理和买家支付仍在独立网页完成。手动 D1 版可不配置机器人。
 
 ## 三种收款方案
 
@@ -44,19 +60,24 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | 自托管或第三方委托 | 店铺记单，使用自己配置的 `SHOP_RPC_URL` 查询 | 钱包、自有执行器或单独委托。查询网关没有签名能力 |
 | 官方托管，默认 | 在 Stapleport 订单服务登记、查单，店铺独立核对链上证据 | 符合预算和执行条件时由官方执行器代归集，也可手动处理 |
 
-每笔使用独立地址。下单后换地址或切换模式只影响之后的新单。有效期内最终恰好足额才自动交付，少付、超付、迟付、证据不一致进入复核。过期后才查单时会回查截止区块。归集前的款在订单地址上，不能计为已经转入收款钱包的净收入。一次手动归集最多选 10 条同一收款钱包的路径，签名人需有 BNB 支付网络费用。官方执行可能扣除垫付费用。详见[验款规则](docs/payment.md)和[核对归集](docs/sweep.md)。
+每笔使用独立地址。下单后换地址或切换模式只影响之后的新单。有效期内恰好足额到账并获链上最终确认后，店铺按商品类型发卡、启动采购或等待店主交付。少付、超付、迟付或证据不一致时请核对原订单。过期后才查单时会回查截止区块。归集前的款在订单地址上，不能计为已经转入收款钱包的净收入。一次手动归集最多选 10 条同一收款钱包的路径，签名人需有 BNB 支付网络费用。官方执行可能扣除垫付费用。详见[验款规则](docs/payment.md)和[核对归集](docs/sweep.md)。
 
 ## 选择供货方式
 
 | 来源 | 店主要准备什么 | 收到款后 |
 | --- | --- | --- |
-| 自有库存 | 未售、未占用、有权分发的专属卡密 | 按订单占用库存，足额后交付，每单 1–10 份 |
+| 自有库存 | 用 TXT 补货，或用[通用六列表格](docs/migration.md#通用六列表格)、[Dujiao-Next 八列 CSV](docs/migration.md#dujiao-next-八列-csv) 迁店，核对[卡密批次](docs/retail.md#卡密批次) | 下单时占用库存，核收后自动发放，每单合计最多 10 件 |
+| 人工交付 | 设剩余可接单量，可用单个问题或 1–5 个自定义字段收集需求 | 核收后，店主在[待人工交付](docs/retail.md#人工交付与售后)中查看回答并提交结果，每单 1 份 |
 | 另一家 CloudShop | 上游授权和 USDT 预存余额 | 按上游批发价原子扣减预存、取码、交付。只开放自有库存作批发 |
-| Dujiao-Next | 上游 API 授权和足额的原币种采购余额 | 对可自动交付的规格逐笔采购、查单、取码。无需把上游卡库复制过来 |
+| [从 Dujiao-Next 进货](docs/supply.md) | 上游 API 授权和足额的原币种采购余额 | 对可自动交付的规格逐笔采购、查单、取码。无需把上游卡库复制过来 |
 
-导入目录时可以逐个填写售价、设置统一售价，或选择本页多款商品「按成本批量加价」。按加价率和固定加价填入各规格的 USDT 售价，逐项核对再提交。非 USDT 货源需手填[换算比例](docs/supply.md#批量定价)。
+**[给 Dujiao-Next 供货](docs/upstream.md)**。为自有自动发卡商品设置最多两位小数的 USDT 分销供货价，在「分销授权」为每家下游单独开通「独角卡 · Dujiao-Next」。下游预存 USDT 后，每笔可采购同一规格 1–10 件。上架前先确认下游能轮询查单取码，本店不发送交付回调。
 
-供货商品每单一份。采购前核价并复核余额，调价或缺货会影响在售状态。跨站点库存不能保证提前锁定。上游已扣款但结果不明时暂停并核对，避免重复采购。收款地址只用于收钱，不能从该钱包自动充值上游。店主需自行准备采购余额。
+从 Dujiao-Next 迁入自有库存时，先在原店停售对应批次并普通导出，避免使用会改动卡密状态的出库操作。在「商品库存 → 从表格迁店 → 导入 Dujiao-Next CSV」核对可用且未关联订单的卡密，逐个规格填写商品名和 USDT 售价。原文件只在本机解析。旧商品链接可[逐条设置](docs/migration.md#旧商品链接)，或另用[五列 CSV 批量设置 301 跳转](docs/migration.md#批量迁移旧路径)。
+
+接入上游代售时，可以逐个填写售价、设置统一售价，或选择供货目录本页多款商品「按成本批量加价」。按加价率和固定加价填入各规格的 USDT 售价，逐项核对再提交。非 USDT 货源需手填[换算比例](docs/supply.md#批量定价)。
+
+人工交付和上游商品均需单独购买，每单一份。采购前核价并复核余额，调价或缺货会影响在售状态。跨站点库存不能保证提前锁定。上游已扣款但结果不明时暂停并核对，避免重复采购。收款地址只用于收钱，不能从该钱包自动充值上游。店主需自行准备采购余额。
 
 ## 安装方式与更新
 
@@ -64,17 +85,31 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | --- | --- | --- |
 | 存储与定时任务 | SQLite Durable Objects 与 Alarm | D1 与 Cron |
 | 密钥 | 独立的 ShopVault 随机生成，收款地址和 Bot Token 均不能解密库存 | 用 [shop-keys.html](shop-keys.html) 离线生成，另行备份 `SHOP_KEY` |
-| 入口 | [Cloudflare 部署按钮](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，源码部署为 `npm run deploy` | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
+| 入口 | [Cloudflare 部署按钮](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，[用 0.2.0 源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
 
-更新请使用原 Worker 和原存储。两种方案之间不会自动迁移数据。已有 D1 店请继续用 `wrangler.d1.jsonc`，不要把默认配置部署到已有店铺。部署按钮会在自己的 Git 账号中创建独立副本，之后从上游同步更新前需检查改动。
+更新请按[原店升级步骤](docs/migration.md#原店升级)操作。两种方案之间不会自动迁移数据。已有 D1 店请继续用 `wrangler.d1.jsonc`，不要把默认配置部署到已有店铺。部署按钮会在自己的 Git 账号中创建独立副本，之后从上游同步更新前需检查改动。
 
 ## 免费额度与运行边界
 
-- [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)、[SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) 和 [D1](https://developers.cloudflare.com/d1/platform/pricing/) 均有账号额度。源码部署将静态文件交给 Workers Assets，粘贴版由 Worker 同时提供脚本和样式。访问量、查单次数和数据库增长都会影响可用量。手动版可参考 [D1 本地测量、估算与告警](docs/capacity.md)。
+- [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)、[SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) 和 [D1](https://developers.cloudflare.com/d1/platform/pricing/) 均有账号额度。源码部署将静态文件交给 Workers Assets，粘贴版由 Worker 同时提供脚本和样式。访问量、查单次数和数据库增长都会影响可用量。两版可参考 [SQLite Durable Objects 和 D1 本地测量、估算与告警](docs/capacity.md)。
 - 每分钟的任务优先处理一笔到期工作，验款、采购、归集追踪和库存轮查共用调度。它是小店的兜底，流量集中时要检查积压。免费计划不覆盖链上费用、第三方资源、商品成本或自购域名。
-- 列表最多 200 款商品、50 个上游、200 个分销商和 500 个优惠码。目前支持单店主管理和可选的私聊摘要。没有会员体系、自动退款、跨币种自动换汇或 Telegram 内数字商品交易。
-- 公开页提供服务端 HTML、JSON-LD、站点地图、robots 和 `/llms.txt`。快捷版空店和演示店不提交商品列表，首次上架后商品链接才会出现。订单、取码、工单、商家后台禁缓存、禁索引。收录、引用和排名取决于外部平台。
+- 每店最多 200 款商品、50 个上游、200 个分销商和 500 个普通优惠码。店主可给[客服和库存员](docs/retail.md#员工与店主提醒)分配独立账号。买家凭会员码享受复购折扣。店铺不提供储值钱包、自动退款、跨币种自动换汇或 Telegram 内数字商品交易。
+- 「分销授权 → 推广渠道」最多可建 100 个渠道。买家在同一标签页打开推广链接后，来源最长保留 24 小时。店主可[导出渠道订单明细](docs/retail.md#推广渠道与预计佣金)。只有已核收并交付的零售单才按下单时的比例估算佣金，系统不会自动结算或转账。
+- 自有自动发卡和上游商品可按规格手写[英文商品页](docs/retail.md#英文商品页)及搜索标题、摘要。原文变更后，英文页暂停公开，复核后再发布。人工交付商品仅用原文页。
+- 可选三种店面配色，管理[帮助文章、店标与商品封面](docs/retail.md#帮助文章与图片)。在[搜索展示](docs/retail.md#店面外观与搜索展示)核对中英文规范网址、结构化数据、站点地图和 `/llms.txt`。订单、取码、工单、员工入口和商家后台禁缓存、禁索引。收录、引用和排名取决于外部平台。
 - 快捷版请保留 ShopStore、ShopVault 和原 Worker，手动版请保留 D1 备份、原 `SHOP_KEY`。两者都要备份订单资料及原程序。密钥与数据库绑定，丢失后可能无法恢复库存。切勿将真实卡密、签名密钥或买家凭证放入示例、日志或截图。
+
+## English overview
+
+[Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop 0.2.0 to your Cloudflare account. Prepare a BSC payout address. Telegram is optional. If the form requires a bot token, enter `skip` to add one later. [Choose how to claim your store](docs/quick.md#english-quick-start) before deploying.
+
+- Write [English product pages](docs/retail.md#英文商品页) and search snippets for each variant of an automatically delivered code or a supplier item. You can also publish [English announcements, buying guides and FAQs](docs/retail.md#英文帮助文章). Changes to the original copy hide the translation until you review and republish it.
+- Publish [category guides](docs/retail.md#分类选购页) for either storefront. Choose how much stock detail to show without affecting checkout.
+- Track [payment conversion and gross margin](docs/retail.md#本店成本与毛利) using unit costs saved at checkout. Missing costs and non-USDT supply orders are counted separately.
+- [Manual delivery](docs/retail.md#人工交付与售后) uses the original product page. Collect requirements with 1–5 custom fields and review answers after payment confirmation.
+- [Import a separate CSV](docs/migration.md#批量迁移旧路径) to redirect old public product paths to the matching items with HTTP 301.
+
+[Back up your v1 store](docs/migration.md#原店升级) before updating the original Worker. A scheduled run can trigger the v2 upgrade before your first visit. Rolling back the code leaves the database at v2.
 
 ## 源码与本地验证
 
@@ -88,9 +123,10 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | `npm run test:sqlite` | 在本地 SQLite Durable Object 中验证触发器、并发库存、回滚与交付 |
 | `npm run test:worker` | 部署构建结果在本地 workerd 和临时 D1 的完整 HTTP 验证 |
 | `npm run test:telegram` | 店主机器人在本地 workerd 和临时 D1 的配对、菜单、解绑，Telegram 使用模拟服务 |
+| `npm run test:capacity:do` | 测量 SQLite Durable Object 的单品、合单、报表和库存批次行数 |
 | `npm run test:capacity` | 测量 D1 读写、查询计划和历史数据增长 |
 | `npm run test:local` | 在隔离网络内启用 Wrangler 本地开发服务，检查资源与路由 |
 | `npm run test:standalone` | 验收单文件 Worker |
 | `npm run installer -- 新目录` | 生成离线安装页、单文件程序和 SHA-256 校验清单，不覆盖现有文件 |
 
-[控制台安装](docs/dashboard.md) · [自建店主机器人](docs/telegram.md) · [接口契约](docs/api.md) · [表格迁店](docs/migration.md) · [USDT 供货店](docs/peer.md) · [独角上游](docs/supply.md) · [收款](docs/payment.md) · [归集](docs/sweep.md) · [第三方组件许可](THIRD_PARTY_NOTICES.md)
+[控制台安装](docs/dashboard.md) · [店铺经营](docs/retail.md) · [自建店主机器人](docs/telegram.md) · [接口契约](docs/api.md) · [表格迁店与升级](docs/migration.md) · [USDT 供货店](docs/peer.md) · [从独角进货](docs/supply.md) · [给独角供货](docs/upstream.md) · [收款](docs/payment.md) · [归集](docs/sweep.md) · [第三方组件许可](THIRD_PARTY_NOTICES.md)

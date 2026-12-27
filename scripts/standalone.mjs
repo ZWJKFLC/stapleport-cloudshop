@@ -108,7 +108,7 @@ function standalone(worker, assets) {
 
 if (process.argv.length > 3) throw new Error('用法为 node scripts/standalone.mjs [新文件路径]')
 const target = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist/cloud-shop.mjs')
-const assets = ['/admin/app.js', '/admin/style.css', '/store/app.js', '/store/style.css', qrRoute].map(asset)
+const assets = ['/admin/app.js', '/admin/team-portal.js', '/admin/style.css', '/store/app.js', '/store/style.css', qrRoute].map(asset)
 const script = build(
   {
     stdin: {
@@ -118,7 +118,7 @@ const script = build(
     },
     banner: { js: '/*! @noble/hashes\n' + mit + '\n*/' },
   },
-  (path) => /^(src|migrations|node_modules\/@noble\/hashes)\/[\w/-]+\.js$/.test(path),
+  (path) => path === 'public/admin/legacy-path.js' || /^(src|migrations|node_modules\/@noble\/hashes)\/[\w/-]+\.js$/.test(path),
 )
 
 if (/(?:shop|admin)_[a-f\d]{64}/i.test(script)) throw new Error('文件中发现疑似密钥，已停止导出')

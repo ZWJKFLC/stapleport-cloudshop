@@ -1,3 +1,8 @@
+import { wholesaleQuantity } from './upstream.js'
+import { retailPriceAtCreation } from './sale.js'
+import { basketGuard, basketOrder } from './basket.js'
+import { promotionGuard } from './promotions.js'
+
 export const guards = [
   `CREATE TRIGGER IF NOT EXISTS count_created AFTER INSERT ON orders
    BEGIN UPDATE totals SET pending=pending+1 WHERE id=1; END`,
@@ -16,7 +21,6 @@ export const guards = [
    END`,
   ...[
     ['products', 200, 'id'],
-    ['coupons', 500, 'code'],
     ['dealers', 200, 'id'],
     ['suppliers', 50, 'id'],
   ].map(
@@ -26,17 +30,15 @@ export const guards = [
        AND NOT EXISTS(SELECT 1 FROM ${table} WHERE ${key}=NEW.${key});
      END`,
   ),
+  `CREATE TRIGGER IF NOT EXISTS limit_coupons BEFORE INSERT ON coupons WHEN NEW.code>='-'
+   BEGIN
+     SELECT RAISE(ABORT,'shop_limit') WHERE (SELECT COUNT(*) FROM coupons WHERE code>='-')>=500
+       AND NOT EXISTS(SELECT 1 FROM coupons WHERE code=NEW.code);
+   END`,
   `CREATE TRIGGER IF NOT EXISTS stock_created AFTER INSERT ON codes
    BEGIN
      UPDATE products SET stock=stock+(NEW.state='free'), sold=sold+(NEW.state='sent')
        WHERE id=NEW.product;
-   END`,
-  `CREATE TRIGGER IF NOT EXISTS stock_moved AFTER UPDATE OF state ON codes WHEN NEW.state<>OLD.state
-   BEGIN
-     SELECT RAISE(ABORT,'invalid_inventory') WHERE OLD.state='sent';
-     UPDATE products SET stock=stock+(NEW.state='free')-(OLD.state='free'),
-       held=held+(NEW.state='held')-(OLD.state='held'),sold=sold+(NEW.state='sent')
-       WHERE id=NEW.product AND origin='local';
    END`,
   `CREATE TRIGGER IF NOT EXISTS guard_order BEFORE INSERT ON orders
   BEGIN
@@ -44,19 +46,21 @@ export const guards = [
       SELECT 1 FROM shop WHERE id=1 AND open=1 AND treasury=NEW.treasury AND payment_mode=NEW.payment_mode);
     SELECT RAISE(ABORT,'inactive_dealer') WHERE NEW.origin='deposit' AND NOT EXISTS (
       SELECT 1 FROM dealers WHERE id=NEW.dealer AND active=1);
-    SELECT RAISE(ABORT,'stale_product') WHERE NEW.origin<>'deposit' AND NOT EXISTS (
-      SELECT 1 FROM products p WHERE p.id=NEW.product AND p.active=1 AND p.price=NEW.price
+    SELECT RAISE(ABORT,'stale_product') WHERE NEW.origin<>'deposit' AND NOT (${basketOrder}) AND NOT EXISTS (
+      SELECT 1 FROM products p WHERE p.id=NEW.product AND p.active=1 AND ${retailPriceAtCreation}=NEW.price
       AND p.origin=NEW.origin AND p.name=NEW.name AND p.supplier IS NEW.supplier
       AND p.upstream IS NEW.upstream AND p.sku IS NEW.sku AND p.cost IS NEW.cost AND p.currency IS NEW.currency);
     SELECT RAISE(ABORT,'quota') WHERE NEW.ip IS NOT NULL AND (
       (SELECT COUNT(*) FROM orders WHERE ip=NEW.ip AND created>=NEW.created-60000) >= 5 OR
       (SELECT COUNT(*) FROM orders WHERE ip=NEW.ip AND expires>NEW.created
         AND state IN ('creating','pending','partial','confirming')) >= 3);
-    SELECT RAISE(ABORT,'invalid_coupon') WHERE NEW.coupon IS NULL AND NEW.discount<>0;
-    UPDATE coupons SET used=used+1 WHERE code=NEW.coupon AND discount=NEW.discount AND active=1 AND used<cap;
-    SELECT RAISE(ABORT,'invalid_coupon') WHERE NEW.coupon IS NOT NULL AND changes()<>1;
+    SELECT RAISE(ABORT,'quantity_limit') WHERE NEW.qty>COALESCE((
+      SELECT quantity_limit FROM product_options WHERE product=NEW.product),10);
+    ${basketGuard}
+    ${promotionGuard}
   END`,
   `CREATE TRIGGER IF NOT EXISTS reserve_local AFTER INSERT ON orders WHEN NEW.origin='local'
+    AND NEW.product IS NOT NULL AND NOT EXISTS (SELECT 1 FROM manual_products WHERE product=NEW.product)
   BEGIN
     UPDATE codes SET state='held',owner=NEW.id WHERE seq IN
       (SELECT seq FROM codes WHERE product=NEW.product AND state='free' ORDER BY seq LIMIT NEW.qty);
@@ -77,6 +81,8 @@ export const guards = [
     UPDATE codes SET state='free',owner=NULL WHERE owner=NEW.id AND state='held';
     UPDATE products SET stock=stock+(stock_deficit=0),stock_deficit=max(0,stock_deficit-1),held=held-1
       WHERE id=NEW.product AND NEW.origin IN ('peer','dujiao');
+    UPDATE products SET stock=min(stock+1,999999),held=held-1
+      WHERE id=NEW.product AND EXISTS(SELECT 1 FROM manual_orders WHERE order_id=NEW.id);
     UPDATE coupons SET used=used-1 WHERE code=NEW.coupon;
   END`,
   `CREATE TRIGGER IF NOT EXISTS guard_receipt BEFORE UPDATE OF verified,state ON orders
@@ -114,14 +120,21 @@ export const guards = [
           +CAST(substr(OLD.swept,-12) AS INTEGER)-CAST(substr(NEW.swept,-12) AS INTEGER))%1000000000000
       WHERE id=1;
   END`,
-  `CREATE TRIGGER IF NOT EXISTS guard_delivery BEFORE UPDATE OF state ON orders
+  `CREATE TRIGGER IF NOT EXISTS guard_delivery AFTER UPDATE OF state ON orders
   WHEN NEW.state='delivered' AND OLD.state<>'delivered'
   BEGIN
     SELECT RAISE(ABORT,'not_confirmed') WHERE NEW.verified IS NULL OR NEW.block_hash IS NULL OR
       OLD.state IN ('expired','creating') OR
       (NEW.origin IN ('peer','dujiao') AND (OLD.verified IS NULL OR OLD.state NOT IN ('procuring','review')));
-    UPDATE codes SET state='sent' WHERE NEW.origin='local' AND owner=NEW.id AND product=NEW.product AND state='held';
-    SELECT RAISE(ABORT,'missing_stock') WHERE NEW.origin='local' AND changes()<>NEW.qty;
+    UPDATE codes SET state='sent' WHERE NEW.origin='local' AND owner=NEW.id
+      AND (NEW.product IS NULL OR product=NEW.product) AND state='held';
+    SELECT RAISE(ABORT,'missing_stock') WHERE NEW.origin='local' AND changes()<>
+      CASE WHEN NEW.product IS NULL THEN coalesce((SELECT sum(qty) FROM cart_lines WHERE order_id=NEW.id),-1)
+        ELSE NEW.qty END
+      AND NOT EXISTS (SELECT 1 FROM manual_orders WHERE order_id=NEW.id AND content IS NOT NULL
+        AND OLD.state='paid' AND OLD.verified IS NOT NULL);
+    UPDATE products SET held=held-1,sold=sold+1 WHERE id=NEW.product
+      AND EXISTS (SELECT 1 FROM manual_orders WHERE order_id=NEW.id);
     SELECT RAISE(ABORT,'missing_stock') WHERE NEW.origin IN ('peer','dujiao')
       AND NOT EXISTS (SELECT 1 FROM codes WHERE owner=NEW.id AND product=NEW.product AND state='sent');
     UPDATE products SET stock_deficit=min(stock_deficit,held-1),held=held-1
@@ -143,11 +156,12 @@ export const guards = [
   BEGIN
     SELECT RAISE(ABORT,'stale_product') WHERE NOT EXISTS(
       SELECT 1 FROM products p JOIN shop s ON s.id=1 WHERE p.id=NEW.product AND p.active=1
-      AND p.origin='local' AND p.wholesale=NEW.cost AND s.open=1);
+      AND p.origin='local' AND p.wholesale*${wholesaleQuantity('NEW.id')}=NEW.cost AND s.open=1);
     UPDATE dealers SET balance=balance-NEW.cost WHERE id=NEW.dealer AND active=1 AND balance>=NEW.cost;
     SELECT RAISE(ABORT,'insufficient_balance') WHERE changes()<>1;
-    UPDATE codes SET state='sent',owner=NEW.id WHERE seq=(
-      SELECT seq FROM codes WHERE product=NEW.product AND state='free' ORDER BY seq LIMIT 1);
-    SELECT RAISE(ABORT,'out_of_stock') WHERE changes()<>1;
+    UPDATE codes SET state='sent',owner=NEW.id WHERE seq IN (
+      SELECT seq FROM codes WHERE product=NEW.product AND state='free'
+      ORDER BY seq LIMIT ${wholesaleQuantity('NEW.id')});
+    SELECT RAISE(ABORT,'out_of_stock') WHERE changes()<>${wholesaleQuantity('NEW.id')};
   END`,
 ]

@@ -1,5 +1,4 @@
-import { tables } from '../migrations/0001.js'
-import { guards } from '../migrations/guards.js'
+import { createSchema, fromVersionOne, schemaVersion as version } from '../migrations/upgrade.js'
 import {
   adminKey,
   digest,
@@ -18,7 +17,6 @@ import {
 
 const COOKIE = '__Host-shop-session'
 const DURATION = 43200
-const version = 1
 const cookie = (token, age) => `${COOKIE}=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${age}`
 
 function token(request) {
@@ -39,6 +37,19 @@ export function missingDatabase(error) {
   return /no such table: (?:main\.)?(?:app_meta|shop|sessions|orders)\b/.test(error?.message)
 }
 
+async function checkSchema(ctx, meta, fingerprint) {
+  requireThat(meta && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
+  if (meta.version === 1) {
+    const rows = await ctx.db.batch([
+      ...fromVersionOne.map((query) => sql(ctx.db, query)),
+      sql(ctx.db, 'UPDATE app_meta SET version=? WHERE id=1 AND version=1 AND key_tag=?', version, fingerprint),
+      sql(ctx.db, 'SELECT * FROM app_meta WHERE id=1'),
+    ])
+    meta = rows.at(-1).results[0]
+  }
+  requireThat(meta?.version === version && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
+}
+
 export async function bootstrap(ctx) {
   const fingerprint = await tag(ctx, 'schema', 'v1')
   let meta
@@ -49,23 +60,20 @@ export async function bootstrap(ctx) {
   }
   if (!meta) {
     const rows = await ctx.db.batch([
-      ...[...tables, ...guards].map((q) => sql(ctx.db, q)),
+      ...createSchema.map((q) => sql(ctx.db, q)),
       sql(ctx.db, 'INSERT OR IGNORE INTO app_meta(id,version,key_tag) VALUES(1,?,?)', version, fingerprint),
       sql(ctx.db, 'SELECT * FROM app_meta WHERE id=1'),
     ])
     meta = rows.at(-1).results[0]
   }
-  requireThat(meta?.version === version && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
+  await checkSchema(ctx, meta, fingerprint)
 }
 
-export async function ready(ctx) {
+export async function ready(ctx, { upgrade = true } = {}) {
   shopSecret(ctx.env)
   const row = await one(ctx.db, 'SELECT version,key_tag FROM app_meta WHERE id=1')
-  requireThat(
-    row?.version === version && same(row.key_tag, await tag(ctx, 'schema', 'v1')),
-    503,
-    'key_mismatch',
-  )
+  if (!upgrade) requireThat(row?.version === version, 401, 'invalid_api_key')
+  await checkSchema(ctx, row, await tag(ctx, 'schema', 'v1'))
 }
 
 export async function login(ctx, { key }) {
@@ -97,11 +105,7 @@ export async function authorize(ctx, request) {
     throw err
   }
   requireThat(valid, 401, 'unauthorized')
-  requireThat(
-    valid.version === version && same(valid.key_tag, await tag(ctx, 'schema', 'v1')),
-    503,
-    'key_mismatch',
-  )
+  await checkSchema(ctx, valid, await tag(ctx, 'schema', 'v1'))
   ctx.session = hash
 }
 
