@@ -1,22 +1,11 @@
+@import './themes.css';
 @import './catalog.css';
 @import './checkout.css';
+@import './receipt.css';
+@import './sale.css';
+@import './manual-fields.css';
 
 :root {
-  color-scheme: dark;
-  --bg: #090f19;
-  --layer: #111b28;
-  --soft: #182638;
-  --field: #0b1420;
-  --line: #253548;
-  --edge: #344859;
-  --ink: #eff6fb;
-  --sub: #c2cfdc;
-  --muted: #97aabe;
-  --mint: #79efd2;
-  --deep: #06221f;
-  --orange: #ffbe94;
-  --green-line: rgb(121 239 210 / 27%);
-  --wash: rgb(121 239 210 / 7%);
   --round: 16px;
   --radius: 10px;
   --gap: 18px;
@@ -60,11 +49,13 @@ body {
 body,
 button,
 input,
+select,
 textarea {
   -webkit-font-smoothing: antialiased;
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -105,9 +96,10 @@ button {
   color: var(--deep);
 }
 input:not([type='checkbox']),
+select,
 textarea {
   border-radius: var(--radius);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   background: var(--field);
   padding: 10px 12px;
   color: var(--ink);
@@ -120,6 +112,7 @@ textarea::placeholder {
   color: var(--muted);
 }
 input:not([type='checkbox']):focus,
+select:focus,
 textarea:focus {
   outline: 0;
   border-color: var(--mint);
@@ -239,7 +232,7 @@ code {
 .orders-btn:hover,
 .orders-btn.current {
   background: var(--wash);
-  border-color: var(--green-line);
+  border-color: var(--mint);
   color: var(--mint);
 }
 .btn.primary {
@@ -253,7 +246,7 @@ code {
 }
 .btn.primary:not(:disabled):hover {
   color: var(--deep);
-  background: color-mix(in srgb, var(--mint), white 22%);
+  background: color-mix(in srgb, var(--mint), var(--hover-tint) 22%);
 }
 .btn.primary:not(:disabled):active {
   transform: translateY(1px);
@@ -288,7 +281,7 @@ code {
   column-gap: 22px;
   padding: 8px 0;
   min-height: 64px;
-  background: rgb(9 15 25 / 92%);
+  background: var(--topbar);
   backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
@@ -401,8 +394,8 @@ footer .contact {
 }
 .warning {
   color: var(--orange);
-  background: rgb(255 166 113 / 8%);
-  border: 1px solid rgb(255 166 113 / 23%);
+  background: rgb(var(--warning-rgb) / 8%);
+  border: 1px solid rgb(var(--warning-rgb) / 23%);
 }
 .warning .ico,
 .notice .ico {

@@ -1,24 +1,30 @@
 import {
   h,
   t,
+  homePath,
   box,
   icon,
   link,
   empty,
   note,
   textBlock,
-  price,
   message,
   warning,
   back,
   contact,
+  receiptNotice,
   retry,
   dateText,
 } from './ui.js'
-import { maximum, subtotal, inTelegram } from './model.js'
+import { maximum, localQuote, inTelegram, validAnswer } from './model.js'
+import { failure, requestQuote } from './api.js'
 import { placeOrder, unfinished } from './receipts.js'
-import { cover } from './art.js'
-import { stockLabel, notice } from './catalog.js'
+import { productArt } from './art.js'
+import { stockBadge, deliveryLabel, notice } from './catalog.js'
+import { variants, tierList, totals, checkoutMessage } from './product-options.js'
+import { addButton } from './basket-controls.js'
+import { productPrice, saleDetails } from './sale.js'
+import { manualFields } from './manual-fields.js'
 
 function checkout(product) {
   const max = maximum(product)
@@ -55,53 +61,107 @@ function checkout(product) {
     autocomplete: 'off',
     spellcheck: 'false',
     maxlength: 24,
-    placeholder: t('选填', 'Optional'),
+    placeholder: t('或会员码', 'or member code'),
+    'aria-label': t('优惠码或会员码（选填）', 'Coupon or member code (optional)'),
     autocapitalize: 'characters',
   })
-  const summary = box('row subtotal')
+  const answer = product.prompt
+    ? h('textarea', {
+        id: 'answer',
+        required: true,
+        maxlength: 240,
+        autocomplete: 'off',
+        spellcheck: 'false',
+        dir: 'auto',
+        'aria-describedby': 'answer-hint',
+      })
+    : null
+  const summary = h('div', { class: 'product-totals', 'aria-live': 'polite', 'aria-atomic': 'true' })
   const feedback = box('feedback')
+  const fields = product.fields?.length ? manualFields(product.fields, update) : null
+  const addFeedback = box('feedback')
+  const add = addButton(product, quantity, addFeedback)
   const buy = h('button', { type: 'submit', class: 'btn primary full', 'data-testid': 'web-code-buy' })
   const confirm = h('input', { type: 'checkbox' })
+  const limit = h('p', { class: 'note', id: 'quantity-limit' })
+  quantity.setAttribute('aria-describedby', 'quantity-limit')
+  let verified = null
   let busy = false
   let stale = false
+
+  function clearAnswers() {
+    fields?.clear()
+    if (answer) answer.value = ''
+  }
+  if (fields || answer) window.addEventListener('pagehide', clearAnswers, { once: true })
+
   function update() {
     const n = quantity.valueAsNumber
-    const valid = Number.isInteger(n) && n >= 1 && n <= max
-    const total = valid ? subtotal(product.price, n) : null
-    const discount = coupon.value.trim() !== ''
-    summary.replaceChildren(
-      h('span', {}, discount ? t('优惠前小计', 'Before discount') : t('商品小计', 'Subtotal')),
-      total ? price(total) : '—',
-    )
+    const code = coupon.value.trim().toUpperCase()
+    const local = localQuote(product, n)
+    if (verified && (n !== verified.quantity || code !== verified.coupon)) verified = null
+    const needsQuote = !!code && !verified
+    const quote = verified?.quote ?? local
+    summary.replaceChildren(...totals(product, n, quote, needsQuote))
+    quantity.setAttribute('aria-invalid', String(!local))
+    limit.textContent = local
+      ? t(`本单最多 ${max} 件`, `Up to ${max} per order`)
+      : t(`请输入 1 至 ${max} 的整数`, `Enter a whole number from 1 to ${max}`)
     decrease.disabled = busy || n <= 1 || !Number.isFinite(n)
     increase.disabled = busy || n >= max || !Number.isFinite(n)
     quantity.disabled = busy || max === 1
     coupon.disabled = busy
+    if (answer) answer.disabled = busy
+    const answers = fields?.read(busy)
     confirm.disabled = busy
-    buy.disabled = busy || stale || !total || (!!previous?.id && !confirm.checked)
+    const ready = answers !== null && (!answer || validAnswer(answer.value)) && (!previous?.id || confirm.checked)
+    buy.disabled = busy || stale || !quote || (!needsQuote && !ready)
+    if (add) add.disabled = busy || stale || !local
+    buy.formNoValidate = needsQuote
     const action = previous?.id
       ? t('另建一笔订单', 'Create another order')
       : previous
         ? t('找回或继续下单', 'Recover or continue')
         : t('创建订单', 'Create order')
-    buy.replaceChildren(busy ? t('正在核对订单…', 'Checking order…') : action, icon('arrow'))
+    const label = needsQuote
+      ? t('核算优惠', 'Check discount')
+      : verified
+        ? t(`确认 ${quote.amount} USDT 并下单`, `Confirm ${quote.amount} USDT and order`)
+        : action
+    const progress = needsQuote ? t('正在核算优惠…', 'Checking discount…') : t('正在核对订单…', 'Checking order…')
+    buy.replaceChildren(busy ? progress : label, icon('arrow'))
+    return { code, n, quote, needsQuote, answers }
+  }
+  function resetQuote() {
+    verified = null
+    addFeedback.replaceChildren()
+    if (!stale) feedback.replaceChildren()
+    update()
   }
   decrease.addEventListener('click', () => {
     quantity.stepDown()
-    update()
+    resetQuote()
   })
   increase.addEventListener('click', () => {
     quantity.stepUp()
+    resetQuote()
+  })
+  quantity.addEventListener('input', resetQuote)
+  coupon.addEventListener('input', resetQuote)
+  buy.addEventListener('click', (event) => {
+    if (verified && event.detail > 1) event.preventDefault()
+  })
+  confirm.addEventListener('change', update)
+  answer?.addEventListener('input', () => {
+    const valid = validAnswer(answer.value)
+    answer.setAttribute('aria-invalid', String(!valid))
     update()
   })
-  quantity.addEventListener('input', update)
-  coupon.addEventListener('input', update)
-  confirm.addEventListener('change', update)
 
   async function submit(event) {
     event.preventDefault()
-    if (buy.disabled || busy) return
-    const code = coupon.value.trim().toUpperCase()
+    const { code, n, quote, needsQuote, answers } = update()
+    if (buy.disabled) return
     if (code && !/^[A-Z0-9_-]{3,24}$/.test(code)) {
       feedback.replaceChildren(
         warning(
@@ -117,24 +177,37 @@ function checkout(product) {
     busy = true
     update()
     feedback.replaceChildren()
+    addFeedback.replaceChildren()
     try {
-      const order = await placeOrder(
-        {
-          productId: product.id,
-          quantity: quantity.valueAsNumber,
-          price: product.price,
-          coupon: code,
-        },
-        previous?.id,
-      )
+      const input = { productId: product.id, price: product.price, quantity: n }
+      if (code) input.coupon = code
+      if (needsQuote) {
+        const result = await requestQuote(input, fields ? product.version : undefined)
+        if (result.unitPrice !== quote.unitPrice) throw failure('price_changed')
+        verified = { quantity: n, coupon: code, quote: result }
+        busy = false
+        update()
+        return
+      }
+      input.expectedAmount = quote.amount
+      if (answer) input.answer = answer.value.trim()
+      if (answers) input.answers = answers
+      if (Number.isSafeInteger(product.version)) input.version = product.version
+      const order = await placeOrder(input, previous?.id)
+      clearAnswers()
       location.assign('/order/' + order.id)
     } catch (error) {
-      stale = ['not_found', 'price_changed', 'out_of_stock', 'shop_paused', 'telegram_blocked'].includes(
-        error.code,
-      )
-      feedback.replaceChildren(warning(message(error)))
-      if (stale) feedback.append(retry())
-      else if (!['invalid_coupon', 'bad_request'].includes(error.code)) {
+      verified = null
+      const noStock = error.code === 'out_of_stock'
+      stale =
+        (noStock && n === 1) ||
+        ['not_found', 'price_changed', 'quantity_limit', 'shop_paused', 'telegram_blocked'].includes(error.code)
+      const reason = fields && error.code === 'invalid_answer'
+        ? t('请核对交付需求中的必填项、字数和选项。', 'Check the required fields, lengths and choices for delivery.')
+        : checkoutMessage(error, n, product.sale)
+      feedback.replaceChildren(warning(reason))
+      if (stale || noStock) feedback.append(retry())
+      else if (!needsQuote && !['invalid_coupon', 'invalid_answer', 'bad_request'].includes(error.code)) {
         feedback.append(link('/orders', 'back', t('先核对本机订单', 'Check existing orders'), icon('arrow')))
       }
       busy = false
@@ -180,37 +253,37 @@ function checkout(product) {
     prior,
     box(
       'row',
-      h('label', { for: 'quantity' }, t('数量', 'Quantity')),
+      box('', h('label', { for: 'quantity' }, t('数量', 'Quantity')), limit),
       box('stepper', decrease, quantity, increase),
     ),
+    fields?.node,
+    answer &&
+      box(
+        'product-answer',
+        h('label', { for: 'answer', dir: 'auto' }, product.prompt),
+        answer,
+        h(
+          'p',
+          { class: 'note', id: 'answer-hint' },
+          t(
+            '必填，最多 240 字。仅填写交付需求，请勿提供密码、私钥、助记词、验证码或会员码。',
+            'Required, up to 240 characters. Only describe your request. Never share passwords, keys, seed phrases, verification codes or member codes.',
+          ),
+        ),
+      ),
     box('row coupon', h('label', { for: 'coupon' }, icon('ticket'), t('优惠码', 'Coupon')), coupon),
     summary,
     note(
       t(
-        '无需登录，下单不会扣款。请在付款页核对优惠和应付金额。',
-        'No login required. Creating an order does not charge you. Check the discount and final total before paying.',
+        '无需登录，下单不会扣款。使用优惠码时，先核算再确认下单。',
+        'No login required. Creating an order does not charge you. With a coupon, review the total before ordering.',
       ),
     ),
     feedback,
     buy,
-    box(
-      'receipt-note',
-      icon('safe'),
-      box(
-        '',
-        h(
-          'strong',
-          {},
-          t('下单后 7 天内可在原浏览器取码', 'Retrieve codes here for 7 days from order creation'),
-        ),
-        note(
-          t(
-            '请勿使用无痕模式或清除网站数据。付款前请保存商家售后方式。',
-            'Avoid private browsing and clearing site data. Save the support contact before paying.',
-          ),
-        ),
-      ),
-    ),
+    add,
+    add && addFeedback,
+    receiptNotice(product.fulfillment === 'manual'),
   )
 }
 
@@ -227,32 +300,45 @@ export function productPage({ shop, products }, id) {
   const unavailable = !shop.open || !maximum(product) || blocked
   return box(
     'detail',
-    back('/', t('返回店铺', 'Back to store')),
+    back(homePath, t('返回店铺', 'Back to store')),
     box(
       'split',
       box(
         'stack summary',
-        box('art-frame', cover(product.id)),
+        productArt(product),
         box(
           'row',
           textBlock('span', 'category', product.category || t('数字商品', 'Digital item')),
-          h('span', { class: maximum(product) ? 'stock' : 'muted' }, stockLabel(product)),
+          stockBadge(product, maximum(product) ? 'stock' : 'muted'),
         ),
         textBlock('h1', '', product.name),
+        variants(product, products),
         product.description && textBlock('p', 'multiline description', product.description),
         notice(shop),
         contact(shop.support),
       ),
       box(
         'sheet stack purchase',
-        h('h2', {}, t('购买信息', 'Purchase details')),
-        box('unit', price(product.price), h('span', {}, t(' / 件', ' each'))),
+        box(
+          'row',
+          h('h2', {}, t('购买信息', 'Purchase details')),
+          h('span', { class: 'product-delivery' }, deliveryLabel(product)),
+        ),
+        box('unit', productPrice(product.price), h('span', {}, t(' / 件', ' each'))),
+        saleDetails(product.sale),
+        tierList(product),
+        homePath === '/en/' && note('Your cart, orders and support requests use the original product name.'),
         box('network', icon('stack'), 'BNB Smart Chain · BEP-20'),
         note(
-          t(
-            '有效期内精确足额支付 USDT，链上最终确认后即发货或启动采购，无需等待归集。',
-            'Pay the exact USDT total within the payment window. Delivery or procurement starts at on-chain finality, without waiting for funds to be swept.',
-          ),
+          product.fulfillment === 'manual'
+            ? t(
+                '请在截止前支付准确的 USDT 金额。链上最终确认后，商家会人工处理，请稍后回到订单页查看交付内容。',
+                'Pay the exact USDT amount before the deadline. The merchant handles delivery after on-chain finality. Return to your order for the result.',
+              )
+            : t(
+                '有效期内精确足额支付 USDT，链上最终确认后即发货或启动采购，无需等待归集。',
+                'Pay the exact USDT total within the payment window. Delivery or procurement starts at on-chain finality, without waiting for funds to be swept.',
+              ),
         ),
         unavailable
           ? box(

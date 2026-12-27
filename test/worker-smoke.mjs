@@ -1,3 +1,4 @@
+import { submitBasket } from './basket-fixture.js'
 import assert from 'node:assert/strict'
 import { bundle, runtime } from './runtime.js'
 import { merchant, local, proof, purchase, error } from './shop-fixture.js'
@@ -72,6 +73,12 @@ try {
   assert.equal((await worker.dash()).products.find((p) => p.id === migrated.id).stock, 26)
   assert.ok((await worker.data('/api/shop')).products.every((p) => p.id !== migrated.id))
   console.log('PASS workerd/D1 · 25-code migration, safe resume, new products private until approved')
+  const basket = await submitBasket(worker, product.id)
+  assert.equal(basket.row.state, 'creating')
+  const held = await worker.db.prepare("SELECT count(*) AS n FROM codes WHERE owner=? AND state='held'")
+    .bind(basket.row.id).first()
+  assert.equal(held.n, 3)
+  console.log('PASS workerd/D1 · multi-product checkout, tiers and one shared coupon reservation')
   assert.deepEqual(worker.unexpected, [])
   console.log(
     'PASS Wrangler bundle + workerd/D1 · first login, 25-code batch, duplicate, 10 holds, coupon, retry, ticket, supplier, cron, SSR',

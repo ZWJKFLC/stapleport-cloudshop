@@ -92,6 +92,11 @@ try {
   ]) {
     assert.equal((await fetchPath(path)).status, 404, path)
   }
+  const team = await fetchPath('/team')
+  assert.equal(team.status, 200)
+  assert.match(team.headers.get('x-robots-tag'), /noindex/)
+  assert((await team.text()).includes('src="/admin/team-portal.js"'))
+  await asset('/admin/team-portal.js')
   await asset('/admin/app.js')
   await asset('/admin/style.css')
   await asset('/store/style.css')

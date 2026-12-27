@@ -1,17 +1,52 @@
+import { validBasketId } from './model.js'
+
 const key = 'cloudshop:language'
-let english = false
-try {
-  english = (history.state?.locale ?? localStorage.getItem(key)) === 'en'
-} catch {}
-export const t = (zh, en) => (english ? en : zh)
-export const locale = t('zh-CN', 'en')
+
+export function catalogRoute(path) {
+  if (typeof path !== 'string') return null
+  const match = /^(\/en)?\/(?:p\/([a-z0-9_]{1,64}))?$/.exec(path)
+  if (!match) return null
+  const english = !!match[1]
+  const id = match[2]
+  const canonical = !id || validBasketId(id)
+  if (english && !canonical) return null
+  return { english, id, canonical }
+}
+
+function savedLanguage() {
+  try {
+    if ((globalThis.history?.state?.locale ?? localStorage.getItem(key)) === 'en') return 'en'
+  } catch {}
+  return 'zh-CN'
+}
+
+function rememberLanguage(value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {}
+}
+
+export let locale = savedLanguage()
+export let homePath = '/'
+export const productPath = (id) => homePath + 'p/' + id
+export const t = (zh, en) => (locale === 'en' ? en : zh)
+
+export function selectLanguage(route, bilingual) {
+  homePath = route?.english ? '/en/' : '/'
+  const translated = route?.canonical && bilingual
+  if (!translated && !route?.english) {
+    locale = savedLanguage()
+    return
+  }
+  locale = route.english ? 'en' : 'zh-CN'
+  rememberLanguage(locale)
+  if (translated) return (route.english ? '/' : '/en/') + (route.id ? 'p/' + route.id : '')
+}
 
 export function toggleLanguage() {
-  const locale = t('en', 'zh-CN')
-  try {
-    localStorage.setItem(key, locale)
-  } catch {}
-  history.replaceState({ ...history.state, locale }, '')
+  const next = t('en', 'zh-CN')
+  rememberLanguage(next)
+  history.replaceState({ ...history.state, locale: next }, '')
   location.reload()
 }
 
@@ -38,6 +73,7 @@ export function h(tag, attrs, ...children) {
 }
 
 const paths = {
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4.5 2.6c-1 .55-1.5 1.15-1.5 2.4m0 3v.1',
   orders: 'M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6M9 12h4',
   bag: 'M5 8h14l1 13H4L5 8ZM8 9V7a4 4 0 0 1 8 0v2',
   globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-5.5 5-5.5 15 0 20 5.5-5 5.5-15 0-20Z',
@@ -155,15 +191,38 @@ export function contact(support) {
     : null
 }
 
+export function receiptNotice(manual = false) {
+  return box(
+    'receipt-note',
+    icon('safe'),
+    box(
+      '',
+      h(
+        'strong',
+        {},
+        manual
+          ? t('下单后 7 天内可在原浏览器查看交付内容', 'Check delivery here for 7 days from order creation')
+          : t('下单后 7 天内可在原浏览器取码', 'Retrieve codes here for 7 days from order creation'),
+      ),
+      note(
+        t(
+          '请勿使用无痕模式或清除网站数据。付款前请保存商家售后方式。',
+          'Avoid private browsing and clearing site data. Save the support contact before paying.',
+        ),
+      ),
+    ),
+  )
+}
+
 export function message(error) {
   const text = {
     missing: t(
-      '本机没有可用的取码凭证。请使用原浏览器，或保留订单号和付款记录联系商家核实。',
-      'Use the original browser or contact the merchant with the order ID and payment record.',
+      '本机没有可用的查单凭证。请使用原浏览器或导入已备份的加密凭证。若凭证已丢失或过期，请凭订单号和付款记录联系商家。',
+      'No valid order receipt on this device. Use the original browser or import your encrypted receipt. If it is lost or expired, contact the merchant with your order ID and payment record.',
     ),
     storage: t(
-      '浏览器无法保存取码凭证。请允许本站存储数据，再到本机订单核对。',
-      'Allow site storage, then check Orders on this browser.',
+      '浏览器无法保存查单凭证。请允许本站存储数据，再到本机订单核对。',
+      'Unable to save your order receipt. Allow site storage, then check Orders on this browser.',
     ),
     out_of_stock: t('商品已售罄，请刷新查看库存。', 'Sold out. Refresh to check availability.'),
     price_changed: t(
@@ -191,6 +250,10 @@ export function message(error) {
       'View only in Telegram. Orders and payments are available on the standalone website.',
     ),
     not_found: t('暂未找到对应记录。', 'No matching record was found.'),
+    translation: t(
+      '无法核对英文商品信息，请重新载入页面。',
+      'We couldn’t verify the English listing. Reload this page to try again.',
+    ),
     mismatch: t(
       '订单信息不匹配。请暂停操作，联系商家核实。',
       'The order details do not match. Stop and contact the merchant.',
