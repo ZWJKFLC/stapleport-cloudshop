@@ -1,4 +1,4 @@
-import { modeNames, money, validId } from './values.js'
+import { modeNames, money } from './values.js'
 import {
   badge,
   banner,
@@ -19,6 +19,7 @@ import {
   titleBar,
 } from './ui.js'
 import { orderRows } from './orders.js'
+import { inventoryTarget, launchChecklist, stockState } from './launch.js'
 
 function stat(iconName, text, count, path, warn = false) {
   return el(
@@ -30,23 +31,41 @@ function stat(iconName, text, count, path, warn = false) {
   )
 }
 
+function inventoryAction(item) {
+  if (item.fulfillment === 'manual') return '调整接单量'
+  return item.source === 'local' ? '补充库存' : '查看货源'
+}
+
 export function inventorySummary(products) {
-  const active = products.filter((p) => p.active)
-  const blocked = active.filter((p) => p.source !== 'local' && p.stockIssue)
-  const usable = active.filter((p) => p.source === 'local' || !p.stockIssue)
-  const low = usable.filter((p) => p.stock !== null && p.stock <= 5).sort((a, b) => a.stock - b.stock)
-  const available = usable.filter((item) => item.stock !== 0).length
-  return { available, total: active.length, scarce: [...blocked, ...low] }
+  const blocked = []
+  const low = []
+  let available = 0
+  let total = 0
+  for (const item of products) {
+    if (!item.active) continue
+    total++
+    const state = stockState(item)
+    if (state === 'available') available++
+    if (state === 'blocked') blocked.push(item)
+    else if (item.stock !== null && item.stock <= 5) low.push(item)
+  }
+  low.sort((a, b) => a.stock - b.stock)
+  return { available, total, scarce: [...blocked, ...low] }
 }
 
 export function overview(ctx) {
   const { shop, stats, products, orders } = ctx.data
   const { available, total, scarce } = inventorySummary(products)
+  const launch = launchChecklist(ctx)
   const sales = div(
     'sales',
     row(icon('coins'), '累计销售额', badge('USDT', 'mint')),
     el('strong', { class: 'display-number' }, money(stats.sales, '')),
-    hint('按已核收订单的优惠后金额统计，未扣成本及费用。'),
+    div(
+      'tight',
+      hint('按已核收零售订单的优惠后金额统计，未扣成本及费用。'),
+      link('查看经营报表', '#reports', 'right', 'text-link'),
+    ),
   )
   const counts = div(
     'metrics',
@@ -68,11 +87,11 @@ export function overview(ctx) {
                 'a',
                 {
                   class: 'record spread',
-                  href: '#products/' + validId(item.id) + (item.source === 'local' ? '/stock' : ''),
+                  href: inventoryTarget(item),
                 },
-                div('tight', label(item.name), hint(item.source === 'local' ? '补充库存' : '查看货源')),
+                div('tight', label(item.name), hint(inventoryAction(item))),
                 badge(
-                  item.source !== 'local' && item.stockIssue
+                  stockState(item) === 'blocked'
                     ? '上游异常'
                     : item.stock
                       ? '剩 ' + item.stock + ' 件'
@@ -88,7 +107,7 @@ export function overview(ctx) {
             'box',
             '尚未上架商品',
             '从自有库存或供应商目录开始。',
-            link('添加商品', '#products/new', 'plus'),
+            !launch && link('添加商品', '#products/new', 'plus'),
           ),
   )
   return stack(
@@ -102,7 +121,15 @@ export function overview(ctx) {
     ),
     !shop.open &&
       banner(row('店铺已暂停，当前无法新购。', link('前往设置', '#settings', 'arrow', 'text-link'))),
+    launch,
     div('scoreboard', sales, counts),
+    stats.manual > 0 &&
+      banner(
+        row(
+          stats.manual + ' 笔订单已核收，待人工交付。',
+          link('处理订单', '#orders?filter=manual', 'arrow', 'text-link'),
+        ),
+      ),
     el(
       'a',
       { class: 'settlement-summary spread', href: '#sweep' },

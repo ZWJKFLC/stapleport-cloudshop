@@ -127,7 +127,7 @@ async function view(t, ...responses) {
   return { ...env, routes, close }
 }
 
-test('claim uses the named ShopStore in Data Studio and requires backup before Telegram setup', async (t) => {
+test('claim uses the named ShopStore in Data Studio and requires backup before the launch checklist', async (t) => {
   const { app, find, button, calls, copied, routes } = await view(t, claim, activated, loggedIn)
   assert.match(
     app.textContent,
@@ -156,6 +156,8 @@ test('claim uses the named ShopStore in Data Studio and requires backup before T
   const saved = find('[name=backedUp]')
   const output = find('[name=key]')
   const next = find('[type=submit]')
+  assert.equal(next.textContent, '登录并查看开店清单')
+  assert.match(app.textContent, /稍后可在「店铺设置」连接 Telegram 机器人/)
   assert.equal(output.getAttribute('readonly'), '')
   assert.equal(output.getAttribute('value'), undefined)
   assert.equal(output.value, key)
@@ -178,7 +180,7 @@ test('claim uses the named ShopStore in Data Studio and requires backup before T
   assert.equal(next.disabled, false)
   await find('#activation-backup').fire()
   assert.equal(output.value, '')
-  assert.deepEqual(routes, ['telegram'])
+  assert.deepEqual(routes, ['overview'])
   assert.deepEqual(calls, [
     ['/api/admin/activation', 'GET', undefined],
     ['/api/admin/activate', 'POST', { code }],
@@ -229,7 +231,7 @@ test('a reissued code works without refreshing and login failure keeps the saved
   assert.equal(find('[name=key]').value, key)
   assert.deepEqual(routes, [])
   await find('#activation-backup').fire()
-  assert.deepEqual(routes, ['telegram'])
+  assert.deepEqual(routes, ['overview'])
   assert.equal(calls.filter(([path]) => path.endsWith('/activate')).length, 1)
 })
 
@@ -345,15 +347,20 @@ test('the unmarked admin shell keeps the manual deployment login without queryin
   assert.deepEqual(calls, [['/api/admin/dashboard', 'GET', undefined]])
 })
 
-test('the marked shell logs in after backup and only puts the Telegram route into history', async (t) => {
-  const shop = { name: 'CloudShop', paymentMode: 'hosted', open: true }
+test('the marked shell opens the launch checklist after backup and loads Telegram only on request', async (t) => {
   const { app, calls, find, navigation } = await admin(
     t,
     true,
     claim,
     activated,
     loggedIn,
-    { shop, products: [], stats: { openTickets: 0 } },
+    {
+      shop: { name: 'CloudShop', treasury: '0x' + '1'.repeat(40), paymentMode: 'hosted', open: true },
+      products: [],
+      suppliers: [],
+      stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
+      orders: [],
+    },
     { telegram: { configured: true, stage: 'idle' } },
   )
   find('[name=key]').value = code
@@ -363,7 +370,7 @@ test('the marked shell logs in after backup and only puts the Telegram route int
   await saved.fire('change')
   await find('#activation-backup').fire()
   await setImmediate()
-  assert.deepEqual(navigation, [[null, '', '#telegram']])
+  assert.deepEqual(navigation, [[null, '', '#overview']])
   assert.deepEqual(
     calls.map(([path]) => path),
     [
@@ -372,9 +379,14 @@ test('the marked shell logs in after backup and only puts the Telegram route int
       '/api/admin/activate',
       '/api/admin/login',
       '/api/admin/dashboard',
-      '/api/admin/telegram',
     ],
   )
+  assert.match(app.textContent, /开店清单.*上架首款商品/)
+  assert.doesNotMatch(app.textContent, /连接我的机器人|admin_b2|claim_a1/)
+  location.hash = '#telegram'
+  window.dispatchEvent(new Event('hashchange'))
+  await setImmediate()
+  assert.deepEqual(calls.at(-1), ['/api/admin/telegram', 'GET', undefined])
   assert.match(app.textContent, /跳过，先选货源.*连接我的机器人/)
   assert.doesNotMatch(app.textContent, /admin_b2|claim_a1/)
   window.dispatchEvent(new Event('pagehide'))
@@ -393,7 +405,7 @@ test('an explicitly marked demo opens the overview and avoids prompting for real
   find('[name=key]').value = code
   await find('#login').fire()
   assert.ok(button('登录只读演示'))
-  assert.doesNotMatch(app.textContent, /登录并设置 Telegram|更改收款地址/)
+  assert.doesNotMatch(app.textContent, /开店清单|Telegram|更改收款地址/)
   const saved = find('[name=backedUp]')
   saved.checked = true
   await saved.fire('change')

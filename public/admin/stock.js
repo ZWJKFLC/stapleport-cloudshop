@@ -117,7 +117,7 @@ export function stockOf(target, mandatory = false) {
   return validateCodes(input.value, mandatory)
 }
 
-export async function saveWithStock(ctx, target, { stock, create, id, name, share, active, title }) {
+export async function saveWithStock(ctx, target, { stock, create, id, share, active, title }) {
   const progress = target.querySelector('progress')
   const status = target.querySelector('[role=status]')
   const total = stock.codes.length
@@ -146,7 +146,7 @@ export async function saveWithStock(ctx, target, { stock, create, id, name, shar
       ? '新增 ' + result.added + ' 条库存' + (skipped ? '，跳过重复 ' + skipped + ' 条' : '')
       : ''
     if (share && active) {
-      await ctx.sync('products', '', { title, detail, id: result.id, name })
+      await ctx.sync('products', '', { title, detail, id: result.id })
     } else await ctx.sync('products', [title, detail].filter(Boolean).join(' · '))
   } catch (error) {
     if (error?.code === 'unauthorized' || !target.isConnected) throw error
@@ -173,22 +173,45 @@ export async function saveWithStock(ctx, target, { stock, create, id, name, shar
   }
 }
 
-export function receiptPanel(info) {
-  const href = '/p/' + validId(info.id)
+export function receiptPanel(info, { shop, products }) {
+  const id = validId(info.id)
+  const item = products.find((product) => product.id === id && product.source === 'local')
+  if (!item) return banner('商品已保存，请刷新列表核对商品状态。')
+  const manual = item.fulfillment === 'manual'
+  const available = (manual && item.stock === null) || (Number.isSafeInteger(item.stock) && item.stock > 0)
+  const edit = '#products/' + id
+  const actions = row()
+  let note
+  let href
+  if (!available) {
+    note = manual ? '剩余可接单量为零，买家暂时无法下单。' : '暂无可售卡密，补货后才能接单。'
+    actions.append(manual
+      ? link('调整接单量', edit, 'edit', 'button primary')
+      : link('导入卡密', edit + '/stock', 'upload', 'button primary'))
+  } else if (!item.active) {
+    note = '商品已下架，上架后才能接单。'
+    actions.append(link('核对商品资料', edit, 'edit', 'button primary'))
+  } else if (!shop?.open) {
+    note = '店铺已暂停接单，恢复营业后再分享商品。'
+    actions.append(link('设置营业状态', '#settings', 'settings', 'button primary'))
+  } else {
+    href = '/p/' + id
+    actions.append(storefront('查看商品', href, 'button primary'))
+    if (!manual) actions.append(link('继续补货', edit + '/stock', 'upload'))
+  }
+  const saved = info.opened ? '店铺已开通，商品已保存' : '商品已保存'
   const container = panel(
     heading(
-      row(icon('checkRing'), info.title),
+      row(icon('checkRing'), href ? info.title : saved),
       button('收起', 'close', () => container.remove(), 'quiet compact'),
     ),
     stack(
-      label(info.name),
+      label(item.name),
       info.detail && hint(info.detail),
-      copyLine('商品直链', location.origin + href, 'share-link'),
+      note && hint(note),
+      href && copyLine('商品直链', location.origin + href, 'share-link'),
     ),
-    row(
-      storefront('查看商品', href, 'button primary'),
-      link('继续补货', '#products/' + info.id + '/stock', 'upload'),
-    ),
+    actions,
   )
   container.classList.add('receipt-panel')
   return container

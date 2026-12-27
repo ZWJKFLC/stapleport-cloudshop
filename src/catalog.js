@@ -1,6 +1,5 @@
 import {
   all,
-  amount,
   flag,
   id,
   integer,
@@ -18,14 +17,25 @@ import {
   unseal,
 } from './basic.js'
 import { payoutAddress, validateRpcUrl } from './payment/index.js'
-import { confirm, missingDatabase } from './auth.js'
+import { mediaFields } from './media.js'
+import { confirm, missingDatabase, ready } from './auth.js'
+import { cleanCode, stockBatch } from './inventory.js'
+import { listProducts, productRow, productSettings } from './retail.js'
+export { listProducts }
+export { couponCode, coupon, coupons } from './promotions.js'
 
 export async function getShop(ctx, admin = false) {
+  const read = () => one(ctx.db, `SELECT s.*,a.theme,img.version AS media_version,img.alt AS media_alt
+    FROM shop s LEFT JOIN shop_media img ON img.target='logo' AND img.enabled=1
+    LEFT JOIN shop_appearance a ON a.id=1 WHERE s.id=1`)
   let row
   try {
-    row = await one(ctx.db, 'SELECT * FROM shop WHERE id=1')
+    row = await read()
   } catch (err) {
-    if (!missingDatabase(err)) throw err
+    if (missingDatabase(err)) return null
+    if (!/no such table: (?:main\.)?shop_(?:media|appearance)\b/.test(err?.message)) throw err
+    await ready(ctx)
+    row = await read()
   }
   if (!row) return null
   const { name, headline, notice, support, open, treasury } = row
@@ -35,8 +45,23 @@ export async function getShop(ctx, admin = false) {
     notice,
     support,
     open: !!open,
+    ...(row.theme && row.theme !== 'night' ? { theme: row.theme } : {}),
+    ...mediaFields(ctx, row, true),
     ...(admin ? { treasury, paymentMode: row.payment_mode } : {}),
   }
+}
+
+export async function appearance(ctx, data) {
+  if (!data) return one(ctx.db, 'SELECT theme,version FROM shop_appearance WHERE id=1')
+  requireThat(['night', 'paper', 'plum'].includes(data.theme))
+  const version = integer(data.version, 0, Number.MAX_SAFE_INTEGER - 1)
+  const result = await run(
+    ctx.db,
+    'UPDATE shop_appearance SET theme=?, version=version+1 WHERE id=1 AND version=?',
+    data.theme, version,
+  )
+  requireThat(result.meta.changes > 0, 409, 'conflict')
+  return { ok: true, version: version + 1 }
 }
 
 export async function opened(ctx) {
@@ -45,51 +70,9 @@ export async function opened(ctx) {
   return shop
 }
 
-export async function listProducts(ctx, admin = false, productId = null) {
-  const columns = admin ? '*' : 'id,name,category,description,price,stock,origin,stock_issue'
-  const rows =
-    productId === null
-      ? await all(
-          ctx.db,
-          `SELECT ${columns} FROM products ${admin ? '' : 'WHERE active=1'} ORDER BY created DESC,id DESC LIMIT 200`,
-        )
-      : await all(ctx.db, `SELECT ${columns} FROM products WHERE id=? AND active=1`, safeId(productId))
-  return rows.map((p) => ({
-    id: p.id,
-    name: p.name,
-    category: p.category,
-    description: p.description,
-    price: amount(p.price),
-    stock: !admin && p.stock_issue ? 0 : p.stock,
-    maxQuantity: p.origin === 'local' ? 10 : 1,
-    ...(admin
-      ? {
-          active: !!p.active,
-          source: p.origin,
-          updatedAt: p.updated,
-          ...(p.migration_sku ? { migrationSku: p.migration_sku } : {}),
-          ...(p.supplier
-            ? {
-                upstreamId: p.upstream,
-                skuId: p.sku,
-                stockCheckedAt: p.stock_checked ?? null,
-                stockIssue: p.stock_issue ?? null,
-              }
-            : {}),
-          supplierId: p.supplier,
-          cost: p.cost,
-          currency: p.currency,
-          wholesale: p.wholesale === null ? null : amount(p.wholesale),
-          held: p.held,
-          sold: p.sold,
-        }
-      : {}),
-  }))
-}
-
-export async function storefront(ctx, productId = null) {
+export async function storefront(ctx, productId = null, translations = false) {
   const shop = await getShop(ctx)
-  return { shop, products: shop ? await listProducts(ctx, false, productId) : [] }
+  return { shop, products: shop ? await listProducts(ctx, false, productId, translations) : [] }
 }
 
 export function checkedAddress(value) {
@@ -170,8 +153,7 @@ export async function changeTreasury(ctx, data) {
 }
 
 export async function packedCode(ctx, product, code) {
-  const clean = text(code, 500, 1)
-  requireThat(!/[\r\n\t\u0080-\u009f\u2028-\u2029]/.test(clean))
+  const clean = cleanCode(code)
   const fp = await tag(ctx, 'stock', clean)
   return [fp, await seal(ctx, 'stock:' + product + ':' + fp, clean)]
 }
@@ -183,15 +165,21 @@ export async function deliveredCodes(ctx, owner, product, qty) {
     owner,
     product,
   )
+  return decodeCodes(ctx, rows, product, qty)
+}
+
+export function decodeCodes(ctx, rows, product, qty) {
   requireThat(rows.length === qty, 503, 'unavailable')
   return Promise.all(rows.map((c) => unseal(ctx, 'stock:' + product + ':' + c.fingerprint, c.sealed)))
 }
 
 async function writeStock(ctx, product, codes, before, expected = null) {
   requireThat(Array.isArray(codes) && codes.length <= 25)
+  const fingerprints = []
   const writes = await Promise.all(
     [...new Set(codes)].map(async (code) => {
       const [fp, encrypted] = await packedCode(ctx, product, code)
+      fingerprints.push(fp)
       if (expected !== null)
         return sql(
           ctx.db,
@@ -213,8 +201,9 @@ async function writeStock(ctx, product, codes, before, expected = null) {
       )
     }),
   )
-  const result = await ctx.db.batch([...before, ...writes])
+  const result = await stockBatch(ctx, product, before, writes, fingerprints)
   if (expected !== null) requireThat(result[0].results.length === 1, 409, 'conflict')
+  else if (before.length) requireThat(result[0].meta.changes > 0, 409, 'conflict')
   const added = result.slice(before.length).filter((r) => r.meta.changes > 0).length
   return { ok: true, id: product, added }
 }
@@ -266,8 +255,8 @@ export async function migrateStock(ctx, data) {
 }
 
 export async function replenish(ctx, { id: pid, codes }) {
-  const p = await one(ctx.db, `SELECT id FROM products WHERE id=? AND origin='local'`, safeId(pid))
-  requireThat(p && codes?.length)
+  const p = await productRow(ctx, pid)
+  requireThat(p?.origin === 'local' && p.prompt == null && codes?.length)
   return writeStock(ctx, pid, codes, [])
 }
 
@@ -284,55 +273,38 @@ export async function product(ctx, data, setup = null) {
   const codes = data.codes ?? []
   if (data.id != null) {
     const pid = safeId(data.id)
-    const p = await one(ctx.db, `SELECT origin FROM products WHERE id=?`, pid)
+    const p = await productRow(ctx, pid)
     requireThat(p, 404, 'not_found')
     requireThat(p.origin === 'local' || (wholesale === null && !codes.length))
+    if (data.version !== undefined) {
+      requireThat(integer(data.version, 0, Number.MAX_SAFE_INTEGER) === p.updated, 409, 'conflict')
+    }
+    const settings = await productSettings(ctx, pid, data, p)
     const change = sql(
       ctx.db,
-      `UPDATE products SET name=?,category=?,description=?,price=?,active=?,wholesale=?,updated=max(updated+1,?)
-      WHERE id=?`,
+      `UPDATE products SET name=?,category=?,description=?,price=?,active=?,wholesale=?,
+      updated=CASE WHEN updated=? THEN max(updated+1,?) ELSE updated END
+      ${settings.adjust ? ',stock=?' : ''} WHERE id=?${settings.adjust ? ' AND stock IS ?' : ''}`,
       ...fields,
       wholesale,
+      p.updated,
       now,
-      pid,
+      ...(settings.adjust ? [settings.capacity, pid, p.stock] : [pid]),
     )
-    return writeStock(ctx, pid, codes, [change])
+    return writeStock(ctx, pid, codes, [change, ...settings.statements])
   }
   const pid = id('p_')
+  const settings = await productSettings(ctx, pid, data, null)
   const create = sql(
     ctx.db,
-    `INSERT INTO products(id,name,category,description,price,active,wholesale,origin,created,updated)
-    VALUES(?,?,?,?,?,?,?,'local',?,?)`,
+    `INSERT INTO products(id,name,category,description,price,active,wholesale,origin,created,updated,stock)
+    VALUES(?,?,?,?,?,?,?,'local',?,?,?)`,
     pid,
     ...fields,
     wholesale,
     now,
     now,
+    settings.capacity,
   )
-  return writeStock(ctx, pid, codes, setup ? [setup, create] : [create])
-}
-
-export function couponCode(raw) {
-  const s = text(raw, 24).toUpperCase()
-  requireThat(/^[A-Z0-9_-]{3,24}$/.test(s), 400, 'invalid_coupon')
-  return s
-}
-export async function coupon(ctx, { code, discount, limit, active }) {
-  const result = await run(
-    ctx.db,
-    `INSERT INTO coupons(code,discount,cap,active) VALUES(?,?,?,?)
-     ON CONFLICT(code) DO UPDATE SET discount=excluded.discount,cap=excluded.cap,active=excluded.active
-     WHERE coupons.used<=excluded.cap`,
-    couponCode(code),
-    micro(discount, 1),
-    integer(limit, 1, 999999),
-    flag(active, true),
-  )
-  requireThat(result.meta.changes > 0, 409, 'conflict')
-  return { ok: true }
-}
-export async function coupons(ctx) {
-  return (await all(ctx.db, 'SELECT code,discount,cap,used,active FROM coupons ORDER BY code LIMIT 500')).map(
-    (c) => ({ code: c.code, discount: amount(c.discount), limit: c.cap, used: c.used, active: !!c.active }),
-  )
+  return writeStock(ctx, pid, codes, [...(setup ? [setup] : []), create, ...settings.statements])
 }

@@ -2,7 +2,7 @@
 
 CloudShop 是下游店，向已授权的供应商买入商品。买家用 BSC USDT 向本店付款。采购扣的是商户在上游站点的余额，两笔交易分别核对。上游账户的币种可能是 CNY 或 USD。仅有 EVM 收款地址无法取得上游商品权限、采购额度或自动充值授权。
 
-本页只说明 `dujiao` 接口。自有卡密和 CloudShop 同类店铺的 `peer` 供货有独立流程，见[商家接口](api.md#商家)。[旧独角数卡已停更](https://github.com/assimon/dujiaoka)。新接口依据 [Dujiao-Next 站点对接说明](https://dujiao-next.com/api/integration-guide)、[Open API](https://dujiao-next.com/api/integration-open-api) 和 [v1.6.2 源码](https://github.com/dujiao-next/dujiao-next/releases/tag/v1.6.2)。[上游适配器](https://github.com/dujiao-next/dujiao-next/blob/v1.6.2/internal/upstream/adapter.go#L147-L179)只注册 Dujiao-Next 协议。其他供货系统需要提供兼容接口或另行适配。
+如果要把本店自有卡密卖给独角，见[作为独角上游](upstream.md)。本页说明从独角进货的 `dujiao` 接口。自有卡密和 CloudShop 同类店铺的 `peer` 供货有独立流程，见[商家接口](api.md#商家)和[店间供货](peer.md)。[旧独角数卡已停更](https://github.com/assimon/dujiaoka)。新接口依据 [Dujiao-Next 站点对接说明](https://dujiao-next.com/api/integration-guide)、[Open API](https://dujiao-next.com/api/integration-open-api) 和 [v1.6.2 源码](https://github.com/dujiao-next/dujiao-next/releases/tag/v1.6.2)。[上游适配器](https://github.com/dujiao-next/dujiao-next/blob/v1.6.2/internal/upstream/adapter.go#L147-L179)只注册 Dujiao-Next 协议。其他供货系统需要提供兼容接口或另行适配。
 
 ## 商户接入
 
@@ -11,6 +11,8 @@ CloudShop 是下游店，向已授权的供应商买入商品。买家用 BSC US
 3. 拉取目录，核对币种、余额、商品和规格。仅导入已启用、正价、无需填写额外表单的自动交付 SKU，每单固定 1 份。只同步商品资料与库存数量，卡密留在供应商处。缺货时禁止新购。上游的无限库存标记只代表对方的库存声明。
 4. 核对原币种采购成本，输入本店 USDT 零售价和售后说明，或批量定价后复核。同步发生改价或币种变化时重新确认。上游账户余额与商品价格没有自动换算。库存、价格与余额都是读取时的快照，上游采购接口不提供预占或最高扣款价。
 5. 买家付款经本店核验后发起一次采购。上游扣款成功仍需等待交付。本店用上游订单 ID 查询，不配置公开回调。只有收到对应的自动交付内容才向原订单提供取码。订单异常先查上游记录，避免再次扣款。
+
+上游规格在本店各有独立商品 ID。规格组只影响店面选项，采购始终使用已确认的上游商品和 SKU。导入商品不进入购物车，不设置阶梯价，也不能改为本店人工交付。零售优惠由本店承担，不改变上游采购成本。
 
 ## 批量定价
 
@@ -41,7 +43,7 @@ CloudShop 是下游店，向已授权的供应商买入商品。买家用 BSC US
 
 - 调用方必须在发送采购前持久化唯一订单并原子取得发送权，多个 Worker、后台刷新和买家刷新共用同一记录。已提交或无法判断是否已发送时禁止再次自动调用 `purchase`。上游会复用同一凭证和下游单号对应的未取消订单，但[已取消订单允许原单号重下](https://github.com/dujiao-next/dujiao-next/blob/v1.6.2/internal/modules/upstreamapi/transport/http/upstream_order.go#L52-L85)。
 - 只读目录、报价失败抛出 `SupplyError`。仅在 `retryable=true` 时退避重试读取。已知远端订单的瞬时查单失败保留 ID，继续低频查询原单。本模块不循环重试。每次上游请求默认限时 8 秒，含读取响应体。余额、目录、详情、下单、查单分别限制为 32、1024、256、64、96 KiB。
-- 下单失败一律转复核。`payment_failed` 可能随 HTTP 200 和 `ok:false` 返回。`purchase_uncertain` 可能是连接中断、上游仍在处理、无有效单号或无可信响应。用原凭证对应的账户、原单号和金额核对扣款与履约，禁止更换单号盲重发、直接从本地库存补码或自动退款。订单状态未知时先与上游核查。
+- 下单失败一律转复核。`payment_failed` 可能随 HTTP 200 和 `ok:false` 返回。`purchase_uncertain` 可能是连接中断、上游仍在处理、无有效单号或无可信响应。用原凭证对应的账户、原单号和金额核对扣款与履约，禁止更换单号盲重发、直接从本地库存补码或自动退款。订单状态未知时先与上游核查。确认采购未交付且原零售订单已核收、仍允许补发时，店主可在原单用管理钥匙补发一条卡密。请让买家使用原凭证[恢复订单](api.md#取货和恢复)，下单满 7 天后不能通过原单补发或取码。
 - 使用[官方签名规则](https://github.com/dujiao-next/dujiao-next/blob/v1.6.2/internal/upstream/signer.go)，按方法、去查询参数的路径、Unix 秒时间和原始请求体摘要计算 HMAC-SHA256。时钟偏差上限 60 秒。MD5 仅作旧协议要求的正文摘要，使用 [Workers Web Crypto](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/) 或本地 Node 内置模块。密钥留在服务端，错误只返回固定枚举，绝不透传任意上游错误文本。
 - 拒绝 IP 字面量、内网保留名称和重定向。生产环境须使用 [Workers 全局 fetch 的公网地址限制](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections)。单靠域名语法无法保证 DNS 指向公网。本地测试只能用拦截请求的离线替身，不要把本地 Node 或自定义网络绑定当成等效隔离。
 

@@ -1,0 +1,102 @@
+.redirect-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space);
+}
+.redirect-destination {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--input);
+}
+.redirect-destination:empty {
+  display: none;
+}
+.redirect-entry {
+  display: grid;
+  gap: 7px;
+}
+.redirect-url {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.redirect-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-self: start;
+  max-width: 100%;
+  color: var(--mint);
+}
+.redirect-preview:hover {
+  color: var(--hover);
+  text-decoration: underline;
+}
+.redirect-preview .icon {
+  width: 15px;
+  height: 15px;
+}
+.redirect-destination .row {
+  margin-top: 6px;
+}
+.redirect-filters .search {
+  flex: 1 0 min(240px, 100%);
+  max-width: 375px;
+}
+.redirect-upload {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--input);
+  cursor: pointer;
+}
+.redirect-upload .icon {
+  color: var(--mint);
+}
+.redirect-upload:hover,
+.redirect-upload:focus-within {
+  border-color: var(--mint);
+}
+.redirect-results:empty {
+  display: none;
+}
+.redirect-changes {
+  max-height: min(46vh, 480px);
+  overflow-y: auto;
+  padding-inline-end: 6px;
+}
+.redirect-change,
+.redirect-targets {
+  display: grid;
+  align-items: start;
+  gap: 10px;
+  font-size: 14px;
+}
+.redirect-change {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+}
+@media (max-width: 720px) {
+  .redirect-fields,
+  .redirect-change {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .redirect-filters .search {
+    flex: 0 0 100%;
+    max-width: none;
+  }
+  .redirect-upload {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .redirect-upload .button {
+    grid-column: 1 / -1;
+  }
+}

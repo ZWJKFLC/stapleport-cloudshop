@@ -169,8 +169,31 @@ await testStore(real, async (api) => {
   )
 })
 
+for (const fields of [{ SHOP_TREASURY: treasury }, { SHOP_TREASURY: treasury, TELEGRAM_BOT_TOKEN: 'skip' }]) {
+  await testStore(fields, async (api) => {
+    const page = await (await api.request('/')).text()
+    assert.match(page, /data-quick="1"/)
+    assert.doesNotMatch(page, /data-demo|admin_[0-9a-f]{64}|claim_[0-9a-f]{64}/)
+    const key = await claim(api)
+    assert.equal((await api.dash()).shop.treasury, treasury)
+    const first = await api.admin('product', local({ active: false }))
+    assert.equal(first.added, 1)
+    await error(api.request('/api/admin/telegram/connect', {}, 'admin'), 409, 'telegram_missing')
+    assert.deepEqual(api.requests, [])
+    await api.change(real)
+    await api.admin('login', { key })
+    const updated = await api.dash()
+    assert.equal(updated.shop.treasury, treasury)
+    assert.equal(updated.products.find(({ id }) => id === first.id).stock, 1)
+    assert.equal((await api.admin('telegram')).telegram.configured, true)
+    assert.deepEqual(api.requests, [])
+  })
+}
+console.log('PASS address-only store · optional bot, same keys after adding a token, no network')
+
 await testStore(other, async (api) => {
   assert.match(await (await api.request('/admin')).text(), /data-demo="1"/)
+  assert.match(await (await api.request('/')).text(), /data-demo="1"/)
   await claim(api)
   assert.equal((await api.dash()).shop.open, false)
   await error(api.request('/api/admin/product', local(), 'admin'), 403, 'demo_only')

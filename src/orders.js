@@ -1,76 +1,123 @@
+import { answersInput, manualAnswer } from './manual-fields.js'
+import { salePrice } from './sale.js'
+import { referralStatement, validReferral } from './referrals.js'
+import { checkoutCode } from './loyalty.js'
 import {
   amount,
   digest,
   id,
   integer,
   micro,
+  MAX_PRICE,
   nowOf,
   one,
   requireThat,
   run,
   safeId,
+  seal,
+  sql,
+  text,
+  unseal,
   tag,
   UNIT,
   WEEK,
 } from './basic.js'
 import { couponCode, opened } from './catalog.js'
+import { BASKET, basketInput, quoteBasket, sameBasket } from './basket.js'
+import { productRow, limitFor } from './retail.js'
+import { quotePromotion } from './promotions.js'
 import { preflight, reference } from './vendors.js'
 import { advance } from './process.js'
 import { byId, paymentInfo } from './views.js'
 
-function match(row, terms) {
+async function match(ctx, row, terms) {
   if (!row) return
   requireThat(
-    row.product === terms.product &&
+    (terms.items ? sameBasket(row, terms) : row.product === terms.product) &&
       row.qty === terms.quantity &&
       row.price === terms.price &&
-      row.coupon === terms.coupon,
+      row.coupon === terms.coupon &&
+      (terms.expected == null || row.amount === terms.expected),
     409,
     'conflict',
   )
   requireThat(row.created > terms.now - WEEK, 404, 'not_found')
+  if (row.origin === 'local' && !terms.items) {
+    const saved = await one(ctx.db, `SELECT m.answer,m.fields,x.revision FROM manual_orders m
+      JOIN order_options x ON x.order_id=m.order_id WHERE m.order_id=?`, row.id)
+    const answer = saved?.answer ? await unseal(ctx, 'answer:' + row.id, saved.answer) : ''
+    if (saved?.fields)
+      requireThat(terms.version === saved.revision && answer === JSON.stringify(terms.answers), 409, 'conflict')
+    else requireThat(!terms.answers && answer === terms.answer, 409, 'conflict')
+  } else requireThat(!terms.answers && !terms.answer, 409, 'conflict')
   return row
 }
 
 async function existing(ctx, hash) {
   return one(ctx.db, 'SELECT * FROM orders WHERE proof=?', hash)
 }
-async function discountFor(ctx, terms) {
-  if (!terms.coupon) return 0
-  const row = await one(
-    ctx.db,
-    'SELECT discount FROM coupons WHERE code=? AND active=1 AND used<cap',
-    terms.coupon,
-  )
-  requireThat(row && terms.price * terms.quantity - row.discount >= UNIT, 409, 'invalid_coupon')
-  return row.discount
+async function orderTerms(ctx, data) {
+  const basket = data.productId === BASKET || data.items !== undefined
+  const details = basket ? basketInput(data) : {
+    product: safeId(data.productId),
+    price: micro(data.price),
+    quantity: integer(data.quantity, 1, 10),
+  }
+  return {
+    ...details,
+    referral: validReferral(data.referral) ? data.referral : null,
+    coupon: data.coupon ? await checkoutCode(ctx, couponCode(data.coupon)) : null,
+    now: nowOf(ctx),
+    expected: data.expectedAmount == null ? null : micro(data.expectedAmount, UNIT, MAX_PRICE * 10),
+    version: data.version == null ? null : integer(data.version, 0, Number.MAX_SAFE_INTEGER),
+    answers: answersInput(data, basket),
+    answer: text(data.answer, 240),
+  }
+}
+
+async function calculate(ctx, terms) {
+  const shop = await opened(ctx)
+  if (terms.items) return quoteBasket(ctx, terms, shop)
+  const p = await productRow(ctx, terms.product, true)
+  requireThat(p, 404, 'not_found')
+  p.price = salePrice(p, terms.now)
+  requireThat(p.price === terms.price && (terms.version == null || p.updated === terms.version), 409, 'price_changed')
+  requireThat(p.origin === 'local' || terms.quantity === 1)
+  requireThat(terms.quantity <= limitFor(p), 409, 'quantity_limit')
+  requireThat(p.stock === null || p.stock >= terms.quantity, 409, 'out_of_stock')
+  const quote = await quotePromotion(ctx, p, terms.quantity, terms.coupon)
+  requireThat(terms.expected === null || terms.expected === quote.amount, 409, 'price_changed')
+  return { p, shop, quote }
+}
+
+export async function orderQuote(ctx, data) {
+  const { p, quote, items } = await calculate(ctx, await orderTerms(ctx, data))
+  requireThat(!p.stock_issue, 409, 'out_of_stock')
+  const prices = Object.fromEntries(Object.entries(quote).map(([key, n]) => [key, amount(n)]))
+  return items ? { ...prices, items } : prices
 }
 
 async function reserve(ctx, hash, terms, ip) {
-  const shop = await opened(ctx)
-  const p = await one(ctx.db, 'SELECT * FROM products WHERE id=? AND active=1', terms.product)
-  requireThat(p, 404, 'not_found')
-  requireThat(p.price === terms.price, 409, 'price_changed')
-  requireThat(p.origin === 'local' || terms.quantity === 1)
-  requireThat(p.stock === null || p.stock >= terms.quantity, 409, 'out_of_stock')
-  const discount = await discountFor(ctx, terms)
+  const { shop, p, quote, choices } = await calculate(ctx, terms)
+  const response = manualAnswer(p, terms)
   const generation = p.origin === 'local' ? null : await preflight(ctx, p)
   const order = id('o_')
   const now = nowOf(ctx)
-  const due = p.price * terms.quantity - discount
-  await run(
+  const answer = response ? await seal(ctx, 'answer:' + order, response) : null
+  const create = sql(
     ctx.db,
     `INSERT INTO orders(id,proof,product,name,amount,price,qty,discount,coupon,origin,
-    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated,reference)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+    WHERE ? IS NOT NULL OR EXISTS(SELECT 1 FROM products WHERE id=? AND updated=?)`,
     order,
     hash,
     p.id,
     p.name,
-    due,
+    quote.amount,
     p.price,
     terms.quantity,
-    discount,
+    quote.discount,
     terms.coupon,
     p.origin,
     p.supplier,
@@ -87,25 +134,29 @@ async function reserve(ctx, hash, terms, ip) {
     ip,
     now,
     now,
+    choices ?? null,
+    choices ?? null,
+    p.id,
+    p.updated,
   )
+  const writes = [create]
+  if (answer) writes.push(sql(ctx.db, 'UPDATE manual_orders SET answer=? WHERE order_id=?', answer, order))
+  if (terms.referral) writes.push(referralStatement(ctx, order, terms.referral))
+  const result = writes.length > 1 ? (await ctx.db.batch(writes))[0] : await create.run()
+  requireThat(result.meta.changes > 0, 409, p.origin === 'local' ? 'price_changed' : 'conflict')
   return byId(ctx, order)
 }
 
 export async function createOrder(ctx, request, hash, data) {
-  const terms = {
-    product: safeId(data.productId),
-    price: micro(data.price),
-    quantity: integer(data.quantity, 1, 10),
-    coupon: data.coupon ? couponCode(data.coupon) : null,
-    now: nowOf(ctx),
-  }
-  let row = match(await existing(ctx, hash), terms)
+  const terms = await orderTerms(ctx, data)
+  requireThat((!terms.items && !terms.coupon?.startsWith('!')) || terms.expected !== null)
+  let row = await match(ctx, await existing(ctx, hash), terms)
   if (!row) {
     const ip = await tag(ctx, 'buyer-ip', request.headers.get('cf-connecting-ip') || 'local')
     try {
       row = await reserve(ctx, hash, terms, ip)
     } catch (err) {
-      row = match(await existing(ctx, hash), terms)
+      row = await match(ctx, await existing(ctx, hash), terms)
       if (!row) throw err
     }
   }

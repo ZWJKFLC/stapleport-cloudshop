@@ -8,9 +8,11 @@ export function onUnauthorized(handler) {
 export async function api(path, body) {
   const writing = body !== undefined
   const fallback = writing ? 'uncertain' : 'unavailable'
+  if (typeof path !== 'string') throw new Problem('bad_request')
+  const articleEnglish = writing ? path === '/article-english'
+    : /^\/article-english\/(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
   if (
-    typeof path !== 'string' ||
-    !/^\/[a-z0-9_]+(?:\/[a-z0-9_]+)*(?:\?[^#\\\s]*)?$/.test(path) ||
+    (!articleEnglish && !/^\/[a-z0-9_]+(?:\/[a-z0-9_-]+)*(?:\?[^#\\\s]*)?$/.test(path)) ||
     (writing && path.includes('?'))
   ) {
     throw new Problem('bad_request')

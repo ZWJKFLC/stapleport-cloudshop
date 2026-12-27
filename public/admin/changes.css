@@ -1,0 +1,39 @@
+.change-filters {
+  flex-wrap: wrap;
+}
+.change-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.change-list:empty {
+  display: none;
+}
+.change-row {
+  display: grid;
+  grid-template-columns: 7em minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  font-size: 14px;
+}
+.change-row .badge {
+  justify-self: start;
+}
+.change-row .mono {
+  font-size: 12px;
+  color: var(--muted);
+  user-select: all;
+}
+@media (max-width: 720px) {
+  .change-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+  }
+  .change-row > .tight {
+    grid-column: 1 / -1;
+  }
+  .change-row time {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

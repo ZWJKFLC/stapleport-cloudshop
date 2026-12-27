@@ -55,6 +55,12 @@ export async function callBot(ctx, method, data = {}) {
     throw new Problem(502, 'telegram_unavailable')
   }
   requireThat(![401, 404].includes(response.status), 422, 'telegram_token')
+  if (response.status === 429 || body?.error_code === 429) {
+    const error = new Problem(502, 'telegram_unavailable')
+    const seconds = body?.parameters?.retry_after
+    if (Number.isSafeInteger(seconds) && seconds > 0) error.retryAfter = Math.min(seconds, 604800)
+    throw error
+  }
   requireThat(response.ok && body?.ok === true && body.result != null, 502, 'telegram_unavailable')
   return body.result
 }

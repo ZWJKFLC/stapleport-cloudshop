@@ -1,8 +1,9 @@
+import { submitBasket } from './basket-fixture.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import { guards } from '../migrations/guards.js'
+import { createSchema } from '../migrations/upgrade.js'
 import { id } from '../src/basic.js'
 import { client, error, local, merchant, proof, purchase } from './shop-fixture.js'
 
@@ -15,12 +16,12 @@ const config = JSON.parse(readFileSync(resolve(root, 'wrangler.jsonc'), 'utf8'))
 async function inspect(db) {
   const count = db.prepare('SELECT count(*) AS n FROM sqlite_master WHERE type=?')
   const order = await db.prepare('SELECT id FROM orders').first('id')
-  const held = await db.prepare('SELECT seq FROM codes WHERE owner=? ORDER BY seq LIMIT 2').bind(order).all()
+  const held = await db.prepare("SELECT seq FROM codes WHERE state='free' ORDER BY seq LIMIT 2").all()
   const pair = held.results.map((row) => row.seq)
   const batch = await db.batch([
-    db.prepare("UPDATE codes SET state='free',owner=NULL WHERE seq IN (?,?)").bind(...pair),
+    db.prepare("UPDATE codes SET state='held',owner='blocked_'||seq WHERE seq IN (?,?)").bind(...pair),
     db.prepare('SELECT changes() AS n'),
-    db.prepare("UPDATE codes SET state='held',owner=? WHERE seq IN (?,?) AND changes()=2").bind(order, ...pair),
+    db.prepare("UPDATE codes SET state='free',owner=NULL WHERE seq IN (?,?) AND changes()=2").bind(...pair),
     db.prepare('UPDATE products SET active=0 WHERE id=?').bind('absent'),
     db.prepare('UPDATE products SET active=0 WHERE changes()=1'),
   ])
@@ -56,7 +57,7 @@ const script = buildSync({
 
       export class TestShop {
         constructor(state, env) {
-          this.env = { DB: sqlite(state.storage), SHOP_KEY: env.SHOP_KEY }
+          this.env = { DB: state ? sqlite(state.storage) : env.DB, SHOP_KEY: env.SHOP_KEY }
           this.now = Date.now()
           this.issued = 0
           this.options = {
@@ -88,8 +89,15 @@ const script = buildSync({
         }
       }
 
+      let d1
       export default {
-        fetch(request, env) { return env.STORE.getByName('shop').fetch(request) },
+        fetch(request, env) {
+          if (new URL(request.url).hostname === 'd1.example') {
+            d1 ??= new TestShop(null, env)
+            return d1.fetch(request)
+          }
+          return env.STORE.getByName('shop').fetch(request)
+        },
       }
     `,
   },
@@ -108,6 +116,7 @@ const mf = new Miniflare(
         modules: true,
         compatibilityDate: config.compatibility_date,
         compatibilityFlags: config.compatibility_flags,
+        d1Databases: { DB: 'd1-' + id() },
         durableObjects: { STORE: { className: 'TestShop', useSQLite: true } },
         bindings,
         outboundService: () => new Response(null, { status: 503 }),
@@ -116,10 +125,105 @@ const mf = new Miniflare(
   }),
 )
 
+async function memberLifecycle(client, product, buyer) {
+  const levels = [
+    { name: 'First', minimum: '1', percent: '5' },
+    { name: 'Second', minimum: '10', percent: '10' },
+  ]
+  await client.admin('loyalty', { version: 0, active: true, levels })
+  const member = await client.data('/api/order/loyalty', {}, buyer)
+  assert.equal(member.name, 'First')
+  assert.match(member.code, /^VIP-[A-F0-9]{20}$/)
+  const { id: referral } = await client.admin('referrals', { name: 'books', percent: '3', active: true })
+  const body = purchase(product, { coupon: member.code, expectedAmount: '4.9875', referral })
+  const quote = await client.data('/api/quote', body)
+  assert.equal(quote.amount, body.expectedAmount)
+  const next = proof()
+  const pending = await client.order(next, body)
+  assert.equal(pending.state, 'pending')
+  await client.data('/test/tick')
+  assert.equal((await client.lookup(next)).state, 'delivered')
+  const card = await client.data('/api/order/loyalty', {}, next)
+  assert.deepEqual(card, { code: member.code, name: 'Second', percent: '10' })
+  assert.equal((await client.admin('loyalty')).repeatOrders, 1)
+  const [source] = (await client.admin('referrals')).sources
+  assert.deepEqual([source.orders, source.delivered, source.amount, source.estimate], [1, 1, '4.9875', '0.149625'])
+  const rule = { path: '/buy/18', productId: product, enabled: true, version: 0 }
+  assert.deepEqual(await client.admin('redirects', rule), { ok: true, version: 1 })
+  assert.equal((await client.admin('redirects')).rules[0].productId, product)
+  const moved = await client.request('/buy/18?source=old')
+  assert.equal(moved.status, 301)
+  assert.equal(moved.headers.get('location'), '/p/' + product)
+  const plan = { rules: [
+    { ...rule, enabled: false, version: 1 },
+    ...Array.from({ length: 399 }, (_, i) => ({ ...rule, path: '/products/' + '迁'.repeat(93) + i })),
+  ] }
+  assert.deepEqual(await client.admin('redirects/bulk', plan), { ok: true, updated: 400 })
+  await error(client.request('/api/admin/redirects/bulk', plan, 'admin'), 409, 'conflict')
+  assert.equal((await client.request('/buy/18')).status, 404)
+  assert.equal((await client.request(plan.rules[1].path)).headers.get('location'), '/p/' + product)
+  const restore = { rules: (await client.admin('redirects')).rules.map((r) => ({ ...r, enabled: true })) }
+  assert.deepEqual(await client.admin('redirects/bulk', restore), { ok: true, updated: 400 })
+  assert.equal((await client.request('/buy/18')).status, 301)
+  const { version } = (await client.dash()).products.find((p) => p.id === product)
+  const sale = { price: '2.000001', startsAt: 0, endsAt: 253402300799999 }
+  await client.admin('sale', { productId: product, sale, version })
+  const current = (await client.data('/api/shop')).products.find((p) => p.id === product)
+  assert.equal(current.price, sale.price)
+  assert.equal(current.sale.regularPrice, '5.25')
+  const offer = purchase(product, { price: sale.price, version: current.version })
+  await error(client.request('/api/orders', purchase(product), proof()), 409, 'price_changed')
+  const cost = (await client.admin('costs')).items.find((p) => p.id === product)
+  const planCost = { items: [{ id: product, productVersion: cost.productVersion, version: 0, unitCost: '1.123456' }] }
+  assert.deepEqual(await client.admin('costs', planCost), { ok: true, updated: 1 })
+  await error(client.request('/api/admin/costs', planCost, 'admin'), 409, 'conflict')
+  const timed = await client.order(proof(), offer)
+  assert.equal(timed.amount, sale.price)
+  await client.data('/test/tick')
+  const margins = await client.admin('reports')
+  assert.equal(margins.profit.cost, '1.123456')
+  assert.equal(margins.profit.covered, 1)
+  assert.equal(margins.profit.missing, margins.totals.delivered - 1)
+  const items = (await client.dash()).products.map(({ id, version }) => ({ id, version, price: '3.141593' }))
+  const edit = { action: 'price', items }
+  assert.deepEqual(await client.admin('products/bulk', edit), { ok: true, updated: items.length })
+  await error(client.request('/api/admin/products/bulk', edit, 'admin'), 409, 'conflict')
+  assert((await client.dash()).products.every((p) => p.price === '3.141593' && !p.tiers && !p.sale))
+  const translated = {
+    id: product, version: 0, productVersion: (await client.dash()).products.find((p) => p.id === product).version,
+    name: 'Orchard', description: 'A field guide.', category: 'Book', variant: '',
+    seoTitle: '', seoDescription: '', enabled: true,
+  }
+  assert.deepEqual(await client.admin('english', translated), { ok: true, version: 1 })
+  await error(client.request('/api/admin/english', translated, 'admin'), 409, 'conflict')
+  const published = await client.request('/en/p/' + product)
+  assert.equal(published.status, 200)
+  assert.match(await published.text(), /Orchard/)
+  await client.admin('categories', {
+    slug: 'books', category: '授权码', title: '挑选软件', description: '检查系统版本',
+    enTitle: 'Books', enDescription: 'Verify version.', rank: 1, published: true, version: 0,
+  })
+  const { entries } = await client.admin('changes')
+  assert(entries.every((e) => e.at > 0))
+  for (const event of ['open', 'product', 'login', 'price', 'loyalty', 'cost', 'referral'])
+    assert(entries.some((e) => e.event === event), event)
+  assert(!entries.some((e) => e.event === 'unpublish'))
+  const { counts } = await client.admin('discovery')
+  assert.equal(counts.english, 1)
+  assert.equal(counts.categories, 2)
+  assert.equal((await client.request('/en/c/books')).status, 200)
+  await client.admin('product', local({ id: product, price: '3.141593', codes: [], description: 'Revised' }))
+  assert.equal((await client.request('/en/p/' + product)).status, 404)
+  assert.equal((await client.admin('english')).items[0].stale, true)
+  assert.equal((await client.request('/en/c/books')).status, 404)
+  assert.equal((await client.request('/c/books')).status, 200)
+}
+
 try {
   const send = async (req) =>
     mf.dispatchFetch(req.url, {
       method: req.method,
+      redirect: 'manual',
       headers: Object.fromEntries(req.headers),
       body: req.body ? await req.arrayBuffer() : undefined,
     })
@@ -141,7 +245,7 @@ try {
   await error(shop.request('/api/orders', purchase(product.id), buyer), 409, 'conflict')
 
   const sql = await shop.data('/test/sql')
-  assert.equal(sql.triggers, guards.length)
+  assert.equal(sql.triggers, createSchema.filter((q) => q.startsWith('CREATE TRIGGER')).length)
   assert.equal(sql.missing, null)
   assert.deepEqual(sql.changes, [4, 0, 4, 0, 0])
   assert.equal(sql.direct, 2)
@@ -163,6 +267,23 @@ try {
   assert.equal(dash.stats.openTickets, 0)
   const { stock, held, sold } = dash.products[0]
   assert.deepEqual([stock, held, sold], [15, 0, 10])
+  const basket = await submitBasket(shop, product.id)
+  assert.deepEqual(await shop.data('/test/tick'), { handled: true, issued: 2 })
+  const combined = await shop.lookup(basket.buyer)
+  assert.equal(combined.state, 'delivered')
+  assert.deepEqual(combined.items[0].codes, codes.slice(10, 12))
+  assert.equal(combined.items[1].instructions, 'SECOND-GUIDE')
+  assert.deepEqual(combined.codes, [...codes.slice(10, 12), 'SECOND-KEY'])
+  await memberLifecycle(shop, product.id, basket.buyer)
+  const d1 = await client(send, bindings, 'https://d1.example')
+  const sku = await d1.open(merchant({ firstProduct: local({ codes: ['d1-one', 'd1-two', 'd1-three'] }) }))
+  const paid = proof()
+  await d1.order(paid, purchase(sku.id))
+  await d1.data('/test/tick')
+  assert.equal((await d1.lookup(paid)).state, 'delivered')
+  await memberLifecycle(d1, sku.id, paid)
+  console.log('PASS workerd/D1 + SQLite DO · membership, checkout, delivery, referrals, redirects, bilingual pages and categories, timed sales and atomic price updates')
+  console.log('PASS workerd/SQLite DO · multi-product checkout, shared coupon and grouped delivery')
   console.log('PASS workerd/SQLite DO · migrations, triggers, changes, rollback, checkout, retry and delivery')
 } finally {
   await mf.dispose()

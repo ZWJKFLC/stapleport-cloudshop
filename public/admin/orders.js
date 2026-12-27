@@ -1,4 +1,5 @@
 import { api } from './api.js'
+import { buyerRequirements } from './manual-fields.js'
 import {
   adminKey,
   idPattern,
@@ -115,6 +116,13 @@ function ticketBadge(status) {
   return status && badge(tickets.get(status) || '工单', status === 'open' ? 'amber' : '')
 }
 
+function orderBadge(order) {
+  if (order.deliveryExpired) return badge('查单已到期', 'amber')
+  return order.fulfillment === 'manual' && order.state === 'paid'
+    ? badge('待人工交付', 'amber')
+    : stateBadge(order.state)
+}
+
 export function orderRows(orders, suffix = '') {
   if (!orders.length) return empty('receipt', '暂无订单', '有符合条件的订单后会显示在这里。')
   return div(
@@ -125,7 +133,8 @@ export function orderRows(orders, suffix = '') {
         { class: 'order-item', href: '#orders/' + validId(order.id) + suffix },
         div(
           'tight',
-          label(order.name + (order.source === 'deposit' ? '' : ' × ' + order.quantity)),
+          label(order.name + (order.variant ? ' · ' + order.variant : '') +
+            (order.source === 'deposit' ? '' : ' × ' + order.quantity)),
           hint(code(order.id)),
         ),
         div(
@@ -134,7 +143,7 @@ export function orderRows(orders, suffix = '') {
           hint(timestamp(order.createdAt)),
           order.settlement && hint(settlements.get(order.settlement) ?? '归集待核实'),
         ),
-        row(stateBadge(order.state), ticketBadge(order.ticketStatus)),
+        row(orderBadge(order), ticketBadge(order.ticketStatus)),
         icon('right'),
       ),
     ),
@@ -144,6 +153,7 @@ export function orderRows(orders, suffix = '') {
 const filters = new Map([
   ['all', '全部订单'],
   ['pending', '处理中'],
+  ['manual', '待人工交付'],
   ['review', '待复核'],
   ['tickets', '工单'],
 ])
@@ -215,6 +225,7 @@ export async function ordersPage(ctx, id) {
 function orderDetail(ctx, order, back) {
   const path = '/orders/' + validId(order.id)
   const deposit = order.source === 'deposit'
+  const manual = order.fulfillment === 'manual'
   const upstream = order.source === 'peer' || order.source === 'dujiao'
   const refresh = act('补查状态', 'refresh', async () => {
     await api(path + '/refresh', {})
@@ -222,7 +233,7 @@ function orderDetail(ctx, order, back) {
   })
   return stack(
     row(link('返回订单', back, 'back', 'button compact quiet')),
-    titleBar(order.name, code(order.id), row(stateBadge(order.state), refresh)),
+    titleBar(order.name, code(order.id), row(orderBadge(order), refresh)),
     order.reason &&
       banner(
         reasons.get(order.reason) || '请核对原订单的付款与交付记录。',
@@ -234,6 +245,9 @@ function orderDetail(ctx, order, back) {
         panel(
           heading('收款记录', badge('BSC · USDT')),
           facts(
+            !deposit && summary(order.items ? '原价合计' : '商品单价', money(order.price)),
+            order.tierDiscount && order.tierDiscount !== '0' && summary('阶梯优惠', money(order.tierDiscount)),
+            order.couponDiscount && order.couponDiscount !== '0' && summary('优惠码减免', money(order.couponDiscount)),
             summary('应付', money(order.amount)),
             summary('已核实', money(order.received)),
             summary('收款方案', modeNames.get(order.paymentMode) || '—'),
@@ -262,20 +276,62 @@ function orderDetail(ctx, order, back) {
       ),
       stack(
         panel(
-          heading(deposit ? '预存记录' : '交付记录', badge(sourceLabel(order.source))),
+          heading(deposit ? '预存记录' : '交付记录', badge(manual ? '人工交付' : sourceLabel(order.source))),
           facts(
+            order.variant && summary('规格', order.variant),
             !deposit && summary('数量', order.quantity),
+            manual && summary('买家查单截止', timestamp(order.createdAt + 7 * 86400000)),
             deposit && summary('分销商 ID', code(order.dealerId)),
             deposit && summary('计入余额', order.state === 'delivered' ? money(order.amount) : '待确认'),
             upstream && summary('供应商 ID', code(order.supplierId)),
             upstream && summary('上游成本', money(order.cost, order.currency)),
             upstream && summary('上游单号', code(order.remoteId || '—')),
           ),
-          order.canDeliver === true && manualDelivery(ctx, order, path),
+          order.items && stack(
+            heading('合单商品', badge(order.items.length + ' 款')),
+            facts(...order.items.map((item) => summary(
+              item.name + (item.variant ? ' · ' + item.variant : '') + ' × ' + item.quantity,
+              money(item.amount),
+            ))),
+            hint('各项为阶梯优惠后的小计，整单优惠码减免另计。'),
+          ),
+          manual && buyerRequirements(order),
+          order.deliveryExpired && banner('买家查单权限已到期，无法再从订单页取回交付内容。请核对原订单并另行处理售后。', 'warn'),
+          order.canDeliver === true &&
+            (manual ? sendService(ctx, order, path) : manualDelivery(ctx, order, path)),
         ),
-        !deposit && ticketPanel(ctx, order.ticket, path),
+        !deposit && ticketPanel(ctx, order.ticket, path, order.ticketExpired),
       ),
     ),
+  )
+}
+
+function sendService(ctx, order, path) {
+  return form(
+    'service-delivery',
+    async (target) => {
+      const content = required(read(target, 'content'))
+      const key = adminKey(read(target, 'key'))
+      control(target, 'key').value = ''
+      if (!(await decision(
+        '确认交付这笔订单？',
+        stack(order.name, code(order.id), hint('请核对买家需求和交付内容。发送后买家可在查单页查看，无法撤回。')),
+        '确认交付',
+      ))) return
+      await api(path + '/deliver', { content, key })
+      control(target, 'content').value = ''
+      await ctx.sync(undefined, '已向买家交付')
+    },
+    field('交付内容', 'content', {
+      rows: 6,
+      required: true,
+      maxlength: 2000,
+      autocomplete: 'off',
+      spellcheck: false,
+      placeholder: '填写服务结果或使用方法。请勿索取密码、私钥或验证码。',
+    }),
+    keyField(),
+    submit('交付给买家', 'send'),
   )
 }
 
@@ -308,13 +364,14 @@ function manualDelivery(ctx, order, path) {
   )
 }
 
-function ticketPanel(ctx, ticket, path) {
+function ticketPanel(ctx, ticket, path, expired) {
   if (!ticket) return panel(heading('售后工单'), empty('support', '暂无工单', '买家可从原订单联系你。'))
   const close = act(
     '关闭工单',
     'check',
     async () => {
-      if (!(await decision('关闭工单？', '买家可在原订单内再次追问。', '确认关闭'))) return
+      const consequence = expired ? '买家查单已到期，关单前请核实处理结果。' : '买家可在原订单内再次追问。'
+      if (!(await decision('关闭工单？', consequence, '确认关闭'))) return
       await api(path + '/ticket', { close: true })
       await ctx.sync(undefined, '工单已关闭')
     },
@@ -347,6 +404,9 @@ function ticketPanel(ctx, ticket, path) {
   return panel(
     heading('售后工单', ticketBadge(ticket.status)),
     thread,
-    ticket.status !== 'closed' ? reply : hint('买家再次追问后可继续处理。'),
+    expired ? stack(
+      hint('买家查单权限已到期，无法从本页回复。请另行跟进售后。'),
+      ticket.status !== 'closed' && close,
+    ) : ticket.status !== 'closed' ? reply : hint('买家再次追问后可继续处理。'),
   )
 }

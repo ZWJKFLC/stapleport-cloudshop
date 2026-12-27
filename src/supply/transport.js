@@ -58,8 +58,7 @@ async function bodyDigest(body) {
   }
 }
 
-async function signedHeaders(key, secret, method, path, body) {
-  const timestamp = String(Math.floor(Date.now() / 1000))
+async function signatureFor(secret, method, path, timestamp, body, signature) {
   const hash = await bodyDigest(encoder.encode(body))
   const message = [method, path.split('?')[0], timestamp, hash].join('\n')
   const signingKey = await crypto.subtle.importKey(
@@ -67,9 +66,21 @@ async function signedHeaders(key, secret, method, path, body) {
     encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
-    ['sign'],
+    signature ? ['verify'] : ['sign'],
   )
-  const signature = await crypto.subtle.sign('HMAC', signingKey, encoder.encode(message))
+  if (signature) return crypto.subtle.verify('HMAC', signingKey, signature, encoder.encode(message))
+  return crypto.subtle.sign('HMAC', signingKey, encoder.encode(message))
+}
+
+export function verifySignature(secret, method, path, timestamp, body, signature) {
+  if (!/^[0-9a-f]{64}$/.test(signature)) return false
+  const bytes = Uint8Array.from(signature.match(/../g), (s) => parseInt(s, 16))
+  return signatureFor(secret, method, path, timestamp, body, bytes)
+}
+
+async function signedHeaders(key, secret, method, path, body) {
+  const timestamp = String(Math.floor(Date.now() / 1000))
+  const signature = await signatureFor(secret, method, path, timestamp, body)
   return {
     'Dujiao-Next-Api-Key': key,
     'Dujiao-Next-Timestamp': timestamp,

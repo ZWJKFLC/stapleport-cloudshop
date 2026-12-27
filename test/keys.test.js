@@ -12,9 +12,9 @@ import { setupSource } from '../public/admin/shop.js'
 const html = readFileSync(new URL('../shop-keys.html', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const fixture = 'shop_' + '0123456789abcdef'.repeat(4)
 
-test('the public deployment prompts only for the merchant bot and EVM payout address', () => {
+test('the public deployment prompts for a payout address and an optional bot', () => {
   const secrets = readFileSync(new URL('../.dev.vars.example', import.meta.url), 'utf8')
-  const fields = ['TELEGRAM_BOT_TOKEN', 'SHOP_TREASURY']
+  const fields = ['SHOP_TREASURY', 'TELEGRAM_BOT_TOKEN']
   assert.deepEqual(secrets.trim().split(/\r?\n/), fields.map((k) => k + '='))
   const { bindings } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).cloudflare
   assert.deepEqual(Object.keys(bindings), fields)
@@ -413,6 +413,13 @@ test('the generated installer keeps the same offline choices, pins the embedded 
   assert.ok(installer.includes(Buffer.from(program).toString('base64')))
   assert.equal(readFileSync(join(output, 'SHA256SUMS'), 'utf8'),
     digest(installer, 'hex') + '  CloudShop.html\n' + digest(program, 'hex') + '  cloud-shop.mjs\n')
+  for (const wizard of [html, installer]) {
+    assert.match(wizard, /手动 D1 版和快捷版都可以稍后连接 Telegram/)
+    assert.match(wizard, /skip[\s\S]+0\.2\.0[\s\S]+0x…[\s\S]+Data Studio[\s\S]+eoa:0x…/)
+    assert.match(wizard, /去私聊配对[\s\S]+Start/)
+  }
+  assert.ok(installer.includes('内置 0.2.0 手动 D1 版'))
+  assert.ok(installer.includes('部署独立模板 ↗'))
   verifyPolicy(installer)
   await checkMerchantLinks(installer)
 })

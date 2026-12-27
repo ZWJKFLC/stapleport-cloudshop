@@ -202,9 +202,9 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
       <article>
         <div class="ks-heading"><span class="ks-number">02</span><h2>部署到 Cloudflare</h2></div>
         <ol>
-          <li>手动版使用上方生成的 <code>SHOP_KEY</code>，配合 D1 数据库和每分钟触发器。保留原库与原钥匙升级。</li>
-          <li>新店也可以选择 <b>Deploy to Cloudflare</b> 快捷版。登录 Cloudflare，连接 GitHub，只在 Cloudflare 填写 <code>TELEGRAM_BOT_TOKEN</code> 和 <code>SHOP_TREASURY</code>。快捷版会自动生成店铺密钥，无需上方生成的钥匙。</li>
-          <li>快捷版首次打开本店 <code>/admin</code> 后，按页面指引在自己的 Cloudflare 的 ShopStore 中取一次认领码，备份后台给出的管理钥匙。</li>
+          <li>手动 D1 版使用上方生成的 <code>SHOP_KEY</code>，配合 D1 数据库和每分钟触发器。升级时保留原库和原钥匙。</li>
+          <li><b>Deploy to Cloudflare</b> 快捷版会自动生成店铺密钥。新店先登录自己的 Cloudflare 并连接 GitHub，将自己的 BSC 收款公开地址填入 <code>SHOP_TREASURY</code>。<code>TELEGRAM_BOT_TOKEN</code> 填本店专用令牌。只开网页店且表单要求填写时填 <code>skip</code>。</li>
+          <li>快捷版 <b>0.2.0</b> 使用普通 <code>0x…</code> 地址时从 ShopStore 的 Data Studio 取一次认领码。新店也可填 <code>eoa:0x…</code>，仅授权本人自持钱包签名认领。打开本店 <code>/admin</code> 后按指引认领并备份管理钥匙。</li>
         </ol>
         <details>
           <summary>从公开 GitHub 仓库部署</summary>
@@ -230,13 +230,13 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
           <a class="ks-open" id="openSupplier" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true" aria-describedby="destination safety">对接供应商<span aria-hidden="true">↗</span></a>
         </div>
         <p id="safety" class="ks-access">点击才会打开新窗口。再次核对地址栏，确认是自己的店铺后再用 <code>admin_</code> 管理钥匙登录。也可手动访问店铺的 <code>/admin</code>。</p>
-        <p>网页开店无需 Telegram。首次开店可同时上架自有库存，或先开店再连接供应商。开店后点「开店自检」核对收款与定时任务。已有店铺从上方两个入口进入概览。</p>
+        <p>手动 D1 版和快捷版都可以稍后连接 Telegram。开店后先上架自有库存或连接供应商，再点「开店自检」核对收款与定时任务。</p>
         <details class="ks-telegram">
           <summary>用自己的 Telegram 机器人开店（可选）</summary>
           <p>机器人和店铺共用你自己的 Worker。先在上方填好店铺域名。</p>
           <ol>
             <li>在 Telegram 私聊 <b>@BotFather</b>，发送 <code>/newbot</code>，为本店新建专用机器人。</li>
-            <li>在本店 Worker 的 <b>Variables and Secrets</b> 添加 <b>Secret</b>，名称填 <code>TELEGRAM_BOT_TOKEN</code>，粘贴令牌并部署。令牌仅限自己的 Worker，不要粘贴到本页或发给 SP。</li>
+            <li>如尚未设置，在本店 Worker 的 <b>Variables and Secrets</b> 添加 <b>Secret</b>，名称填 <code>TELEGRAM_BOT_TOKEN</code>，粘贴令牌并部署。令牌仅限自己的 Worker，不要粘贴到本页或发给 SP。</li>
             <li>点下方按钮，核对域名后登录本店后台。点「连接我的机器人」，由本店注册 Webhook。</li>
             <li><b>10 分钟内</b>，点「去私聊配对」，在自己的机器人里点 <b>Start</b>。返回后台，必要时点「刷新状态」。核对 Telegram 用户 ID 后输入 <b>6 位配对码</b>，确认绑定。</li>
           </ol>

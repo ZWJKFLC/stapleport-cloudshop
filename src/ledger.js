@@ -27,7 +27,8 @@ function lines(result, kind, sign) {
 export async function dealerLedger(ctx, id, params = new URLSearchParams()) {
   const dealer = safeId(id)
   requireThat(params.getAll('q').length <= 1 && params.getAll('cursor').length <= 1)
-  const q = params.has('q') ? safeId(params.get('q')) : null
+  const q = params.get('q')
+  if (q !== null) requireThat(/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/.test(q))
   const cursor = params.has('cursor') ? parseCursor(params.get('cursor')) : []
   const [account, credits, debits] = await ctx.db.batch([
     sql(ctx.db, 'SELECT CAST(balance AS TEXT) AS balance FROM dealers WHERE id=?', dealer),

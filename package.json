@@ -1,7 +1,7 @@
 {
   "name": "stapleport-cloud-shop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT checkout, local stock, suppliers and support.",
   "engines": {
@@ -20,24 +20,26 @@
     "test:telegram": "node test/telegram-worker.mjs",
     "test:quick": "node test/quick-worker.mjs",
     "test:capacity": "node test/capacity.mjs",
+    "test:capacity:do": "node test/capacity-do.mjs",
     "test:standalone": "node test/standalone.mjs",
     "standalone": "node scripts/standalone.mjs",
     "installer": "node scripts/installer.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
-    "qrcode-generator": "2.0.4"
+    "qrcode-generator": "2.0.4",
+    "viem": "2.58.15"
   },
   "devDependencies": {
     "wrangler": "4.177.0"
   },
   "cloudflare": {
     "bindings": {
-      "TELEGRAM_BOT_TOKEN": {
-        "description": "本店专用 Telegram Bot Token，在 @BotFather 新建机器人取得。Token for your own new Telegram bot. Keep it private."
-      },
       "SHOP_TREASURY": {
-        "description": "本人控制的 BSC 收款公开地址（0x 加 40 位十六进制）。Your BNB Smart Chain payout address, never a private key or seed phrase."
+        "description": "BSC 收款公开地址 0x…，仅授权本人钱包首次认领时填 eoa:0x… 。BSC address or eoa:0x… to let this wallet claim admin access once. Never enter a private key or seed."
+      },
+      "TELEGRAM_BOT_TOKEN": {
+        "description": "暂不用机器人请填 skip。或填本店专用 BotFather 令牌。Enter skip for web only, or your own Telegram bot token."
       }
     }
   }

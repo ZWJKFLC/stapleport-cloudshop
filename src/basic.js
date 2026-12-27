@@ -124,12 +124,11 @@ export const json = (data, status = 200, headers = {}) =>
       'cross-origin-resource-policy': 'same-origin',
     },
   })
-export async function bodyOf(request, max = 66000) {
-  requireThat(/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''), 415)
+export async function readText(request, max) {
   requireThat(Number(request.headers.get('content-length')) <= max, 413)
   const reader = request.body?.getReader()
-  requireThat(reader)
-  const decoder = new TextDecoder('utf-8', { fatal: true })
+  if (!reader) return ''
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   let bytes = 0,
     out = ''
   try {
@@ -143,11 +142,25 @@ export async function bodyOf(request, max = 66000) {
       }
       out += decoder.decode(value, { stream: true })
     }
-    const data = JSON.parse(out + decoder.decode())
+    return out + decoder.decode()
+  } catch (err) {
+    if (err instanceof Problem) throw err
+    throw new Problem(400, 'bad_request')
+  }
+}
+
+export function jsonObject(raw) {
+  try {
+    const data = JSON.parse(raw)
     requireThat(data && typeof data === 'object' && !Array.isArray(data))
     return data
   } catch (err) {
     if (err instanceof Problem) throw err
     throw new Problem(400, 'bad_request')
   }
+}
+
+export async function bodyOf(request, max = 66000) {
+  requireThat(/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''), 415)
+  return jsonObject((await readText(request, max)).replace(/^\ufeff/, ''))
 }

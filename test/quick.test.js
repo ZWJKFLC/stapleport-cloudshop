@@ -20,9 +20,14 @@ function fixture(t, extra) {
   return { env, db, quick: true }
 }
 
-test('new stores require a dedicated token and a valid payout address, or two explicit demo markers', () => {
+test('new stores require a valid payout address, with an optional bot or two explicit demo markers', () => {
   const env = { TELEGRAM_BOT_TOKEN: fakeTelegram().token, SHOP_TREASURY: treasury }
   assert.deepEqual(quickSettings(env), { demo: false, treasury })
+  assert.deepEqual(quickSettings({ SHOP_TREASURY: treasury }), { demo: false, treasury })
+  assert.deepEqual(quickSettings({ SHOP_TREASURY: treasury, TELEGRAM_BOT_TOKEN: '' }), { demo: false, treasury })
+  assert.deepEqual(quickSettings({ SHOP_TREASURY: 'eoa:' + treasury }), { demo: false, treasury, wallet: true })
+  assert.throws(() => quickSettings({ SHOP_TREASURY: 'demo' }), { code: 'invalid_address' })
+  assert.throws(() => quickSettings({ TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN }), { code: 'setup_required' })
   assert.deepEqual(quickSettings({ TELEGRAM_BOT_TOKEN: 'demo', SHOP_TREASURY: 'demo' }), { demo: true })
   for (const token of ['demo', 'wrong', '12:bad']) {
     assert.throws(() => quickSettings({ ...env, TELEGRAM_BOT_TOKEN: token }), { code: 'telegram_token' })

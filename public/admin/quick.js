@@ -20,6 +20,7 @@ import {
   submit,
 } from './ui.js'
 import { keyPattern, message, Problem } from './values.js'
+import { claimWithWallet } from './wallet-claim.js'
 
 const claimPattern = /^claim_[0-9a-f]{64}$/
 const lookup = 'SELECT activation_code FROM shop_activation WHERE id=1;'
@@ -32,11 +33,11 @@ const guidance = new Map([
   ],
   [
     'telegram_token',
-    '请在本店 Worker 的密钥中核对 TELEGRAM_BOT_TOKEN，填入 @BotFather 为本店签发的完整令牌并重新部署。',
+    '请在本店 Worker 的密钥中核对 TELEGRAM_BOT_TOKEN，填入 @BotFather 为本店签发的完整令牌。暂不用机器人可填 skip，再部署。',
   ],
   [
     'setup_required',
-    '请检查本店 Worker 的 ShopStore 绑定和 SQLite 存储，并核对 TELEGRAM_BOT_TOKEN 与 SHOP_TREASURY。部署后重试。',
+    '请核对本店 Worker 的 SHOP_TREASURY 收款地址、ShopStore 绑定和 SQLite 存储。部署后重试。',
   ],
   [
     'key_mismatch',
@@ -51,6 +52,22 @@ const guidance = new Map([
     '目前无法认领。请刷新核对店铺状态。已认领的店铺可用管理钥匙登录，丢失钥匙可在 Data Studio 重发认领码。',
   ],
   ['invalid_key', '管理钥匙不匹配，请用认领这家店时保存的 admin_ 钥匙。'],
+  ['wallet_origin', '请从本店的 HTTPS 网址打开 /admin，再认领店铺。'],
+  ['wallet_missing', '未检测到钱包。请在有钱包的浏览器中打开本店，或改用下方 Data Studio 认领码。'],
+  ['wallet_network', '请在钱包中切换至 BSC 主网（链 ID 56）后重试。'],
+  ['wallet_cancelled', '已取消连接或签名。你可以重试，或使用下方的 Data Studio 认领码。'],
+  ['wallet_unauthorized', '钱包未授权连接。请在钱包中选择本店的收款地址并允许连接。'],
+  ['wallet_disconnected', '钱包已断开，请重新连接后再试。'],
+  ['wallet_unsupported', '钱包不支持此签名方式。请改用下方的 Data Studio 认领码。'],
+  ['wallet_pending', '钱包中还有待处理的请求。请先确认或取消该请求。'],
+  ['wallet_timeout', '等待钱包响应超时。请检查钱包中的请求，或改用 Data Studio 认领码。'],
+  ['wallet_mismatch', '当前钱包与本店不匹配。请使用部署时指定的收款地址，或改用 Data Studio 认领码。'],
+  ['wallet_changed', '钱包或地址已变化，本次认领已停止。请核对收款地址后重试。'],
+  ['wallet_expired', '认领请求已过期。请重新点击「用收款钱包认领」。'],
+  ['wallet_challenge', '未能获取完整的认领消息，尚未签名。请检查网络后重试。'],
+  ['wallet_message', '认领消息与本店不符，已停止签名。请核对域名和设备时间。'],
+  ['wallet_signature', '未收到有效的钱包签名。请使用个人钱包，或改用 Data Studio 认领码。'],
+  ['wallet_failed', '钱包请求未完成。请检查钱包连接，或改用下方的 Data Studio 认领码。'],
 ])
 
 function explain(error) {
@@ -167,13 +184,13 @@ export function quickLogin(app, ctx, expired) {
     }
     if (closed) return
     secret.input.value = ''
-    await ctx.sync(backup ? (demo ? 'overview' : 'telegram') : undefined)
+    await ctx.sync(backup ? 'overview' : undefined)
   }
 
   function showBackup(key) {
     secret = privateField('管理钥匙', '', true)
     secret.input.value = key
-    const next = submit(demo ? '登录只读演示' : '登录并设置 Telegram', 'arrow')
+    const next = submit(demo ? '登录只读演示' : '登录并查看开店清单', 'arrow')
     next.disabled = true
     const saved = el('input', { type: 'checkbox', name: 'backedUp', required: true })
     saved.addEventListener('change', () => (next.disabled = !saved.checked))
@@ -196,7 +213,11 @@ export function quickLogin(app, ctx, expired) {
     panel.replaceChildren(
       heading('保存管理钥匙', '认领成功，一次性认领码已失效。', 'checkRing'),
       backup,
-      div('safety', icon('shield'), hint(demo ? '请勿转发或截图。' : '请勿转发或截图。机器人设置可以跳过。')),
+      div(
+        'safety',
+        icon('shield'),
+        hint(demo ? '请勿转发或截图。' : '请勿转发或截图。稍后可在「店铺设置」连接 Telegram 机器人。'),
+      ),
     )
     panel.querySelector('h1').focus()
   }
@@ -211,49 +232,62 @@ export function quickLogin(app, ctx, expired) {
         target,
         '请输入 claim_ 开头的一次性认领码或 admin_ 开头的管理钥匙，后面应有 64 位小写十六进制字符。',
       )
+    return receiveKey(target, api('/activate', { code }))
+  }
+
+  async function receiveKey(target, request) {
     let result
     try {
-      result = await api('/activate', { code })
+      result = await request
       if (typeof result.key !== 'string' || !keyPattern.test(result.key)) throw new Problem('uncertain')
     } catch (error) {
       if (!closed)
         fieldError(
           target,
-          error.code === 'uncertain'
+          error?.code === 'uncertain'
             ? '未收到完整的认领结果。请先刷新核对状态。若原码已失效且未保存管理钥匙，请在 Data Studio 重发认领码。'
-            : explain(error),
+            : error?.code === 'invalid_address'
+              ? message(error)
+              : explain(error),
         )
       return
     }
-    if (!closed) showBackup(result.key)
+    if (!closed && target.isConnected) {
+      secret.input.value = ''
+      showBackup(result.key)
+    }
   }
 
-  function showLogin(claim) {
+  function showLogin(claim, wallet) {
     secret = privateField(
       claim ? '一次性认领码或管理钥匙' : '管理钥匙或认领码',
       claim ? 'claim_… 或 admin_…' : 'admin_… 或 claim_…',
     )
     const { input } = secret
     const action = submit('进入商家后台', 'arrow')
+    const loginForm = form('login', submitLogin, secret.field, action)
+    let walletForm
     function update() {
       const value = input.value.trim()
       const claiming = value.startsWith('claim_') || (claim && !value.startsWith('admin_'))
       action.lastChild.textContent = claiming ? '认领店铺' : '进入商家后台'
     }
     async function submitLogin(target) {
-      await authenticate(target)
-      if (secret?.input === input) update()
+      if (closed || secret?.input !== input || walletForm?.getAttribute('aria-busy') === 'true') return
+      const lock = walletForm?.querySelector('fieldset')
+      if (lock) lock.disabled = true
+      try {
+        await authenticate(target)
+        if (secret?.input === input) update()
+      } finally {
+        if (lock) lock.disabled = false
+      }
     }
     input.addEventListener('input', update)
     update()
-    panel.replaceChildren(
-      claim
-        ? heading('认领你的店铺', '首次登录，请先获取一次性认领码。')
-        : heading('商家登录', '请使用认领时保存的 admin_ 管理钥匙。'),
-      ...(demo ? [banner(message({ code: 'demo_only' }), 'neutral')] : []),
-      ...(expired ? [banner('登录已过期，请重新验证管理钥匙。')] : []),
+    let methods = [
       ...(claim ? [instructions()] : []),
-      form('login', submitLogin, secret.field, action),
+      loginForm,
       fold(
         '丢失认领码或管理钥匙？',
         hint('仅限店主操作。重发会立即作废旧认领码，管理钥匙保持不变。请勿将查询结果发给他人。'),
@@ -261,6 +295,50 @@ export function quickLogin(app, ctx, expired) {
         query(renew),
         hint('把返回的 claim_ 认领码粘贴到上方输入框，重新取得原管理钥匙。'),
       ),
+    ]
+    if (wallet) {
+      const fallback = fold('改用 Data Studio 认领码或管理钥匙', ...methods)
+      fallback.setAttribute('id', 'manual-claim')
+      const connect = submit('用收款钱包认领', 'wallet')
+      connect.setAttribute('id', 'wallet-claim')
+      const status = el('small', { role: 'status', class: 'muted' })
+      const current = () => !closed && secret?.input === input && walletForm.isConnected
+      async function submitWallet(target) {
+        if (!current() || loginForm.getAttribute('aria-busy') === 'true') return
+        secret.hide()
+        fallback.inert = true
+        loginForm.querySelector('fieldset').disabled = true
+        try {
+          await receiveKey(
+            target,
+            claimWithWallet(current, (text) => (status.textContent = text)),
+          )
+        } finally {
+          fallback.inert = false
+          loginForm.querySelector('fieldset').disabled = false
+          status.textContent = ''
+        }
+      }
+      walletForm = form(
+        'wallet-claim-form',
+        submitWallet,
+        hint('在 BSC 主网（链 ID 56）签署认领消息即可取得管理钥匙。不会发起交易或授权转账。'),
+        connect,
+        status,
+        hint('仅支持个人钱包（EOA），暂不支持多签、合约钱包或交易所地址。'),
+      )
+      methods = [walletForm, fallback]
+    }
+    panel.replaceChildren(
+      claim
+        ? heading(
+            '认领你的店铺',
+            wallet ? '请使用部署时指定的收款钱包。' : '首次登录，请先获取一次性认领码。',
+          )
+        : heading('商家登录', '请使用认领时保存的 admin_ 管理钥匙。'),
+      ...(demo ? [banner(message({ code: 'demo_only' }), 'neutral')] : []),
+      ...(expired ? [banner('登录已过期，请重新验证管理钥匙。')] : []),
+      ...methods,
       div('safety', icon('shield'), hint('核对本店域名。请勿输入 Bot Token、钱包私钥或助记词。')),
     )
   }
@@ -268,14 +346,14 @@ export function quickLogin(app, ctx, expired) {
   async function load() {
     panel.replaceChildren(skeleton())
     try {
-      const { stage } = await api('/activation')
+      const { stage, wallet } = await api('/activation')
       if (closed) return
       if (stage === 'manual') {
         close()
         return ctx.manual()
       }
       if (stage !== 'claim' && stage !== 'active') throw new Problem('unavailable')
-      showLogin(stage === 'claim')
+      showLogin(stage === 'claim', stage === 'claim' && wallet === true && !demo)
     } catch (error) {
       if (!closed)
         panel.replaceChildren(

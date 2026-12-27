@@ -1,0 +1,24 @@
+.sale-current {
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 550;
+}
+.sale-link {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space);
+}
+.sale-link .muted {
+  flex: 1 1 18rem;
+}
+#sale input[type='datetime-local'] {
+  max-width: 100%;
+  padding-inline: 9px;
+}
+@media (max-width: 560px) {
+  #sale input[type='datetime-local']::-webkit-datetime-edit {
+    font-size: 14px;
+  }
+  #sale .row .button {
+    flex: 1 1 auto;
+  }
+}

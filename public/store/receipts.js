@@ -1,15 +1,29 @@
 import { failure, now, requestOrder } from './api.js'
-import { WEEK, validId, validProof, TERMINAL, STATES, inTelegram } from './model.js'
+import {
+  BASKET,
+  WEEK,
+  validBasketItems,
+  validFieldValue,
+  validId,
+  validProof,
+  TERMINAL,
+  STATES,
+  inTelegram,
+} from './model.js'
+import { readReceiptFile } from './receipt-file.js'
 
 const prefix = 'cloudshop:buyer:v1:'
 const keyOf = (receipt) => prefix + (receipt.id ? 'order:' + receipt.id : 'draft:' + receipt.productId)
 const rejected = new Set([
   'bad_request',
+  'basket_unavailable',
+  'invalid_answer',
   'invalid_coupon',
   'not_found',
   'shop_paused',
   'out_of_stock',
   'price_changed',
+  'quantity_limit',
   'telegram_blocked',
 ])
 const pending = new Map()
@@ -110,9 +124,27 @@ function makeDraft(productId) {
   return draft
 }
 
-export async function loadOrder(receipt, action = 'read', body) {
+export async function restoreReceipt(file, passphrase, expectedId) {
+  const receipt = await readReceiptFile(file, passphrase, expectedId)
+  const order = await requestOrder(receipt)
+  if (order.accessUntil <= now()) throw failure('file_expired')
+  if (order.createdAt !== receipt.createdAt || order.accessUntil !== receipt.accessUntil)
+    throw failure('mismatch')
+  const record = { ...receipt, state: order.state }
+  try {
+    save(record)
+  } catch (error) {
+    if (error.code !== 'storage') throw error
+    return { stored: false, receipt: record, order }
+  }
+  clearDraft({ ...receipt, id: null })
+  return { stored: true, id: order.id }
+}
+
+export async function loadOrder(receipt, action = 'read', body, persist = true) {
   const order = await requestOrder(receipt, action, body)
   if (order.accessUntil <= now()) throw failure('missing')
+  if (!persist) return order
   const { id, productId, createdAt, accessUntil, state } = order
   const record = { id, productId, createdAt, accessUntil, state, proof: receipt.proof }
   if (!receipt.id) {
@@ -148,6 +180,7 @@ async function submit(body, acknowledged) {
       throw error
     }
     if (error.code === 'storage' || error.code === 'rate_limited') throw error
+    if (productId === BASKET && error.code === 'mismatch') throw error
     try {
       return await loadOrder(draft)
     } catch {
@@ -156,12 +189,39 @@ async function submit(body, acknowledged) {
   }
 }
 
-export function placeOrder({ productId, price, quantity, coupon }, acknowledged = null) {
+export function placeOrder(
+  { productId, price, quantity, coupon, expectedAmount, answer, answers, version, items },
+  acknowledged = null,
+) {
   if (inTelegram()) throw failure('telegram_blocked')
   if (!validId(productId)) throw failure('bad_request')
   if (pending.has(productId)) return pending.get(productId)
-  const input = { productId, price, quantity }
+  const input = { productId }
+  if (answers !== undefined) {
+    if (productId === BASKET || answer !== undefined || !Number.isSafeInteger(version) || version < 0 ||
+        !Array.isArray(answers) || !answers.length || answers.length > 5)
+      throw failure('invalid_answer')
+    input.answers = [...answers]
+    if (!input.answers.every(validFieldValue)) throw failure('invalid_answer')
+  }
+  if (productId === BASKET) {
+    if (
+      !validBasketItems(items) ||
+      typeof expectedAmount !== 'string' ||
+      !/^[1-9]\d{0,7}(?:\.\d{1,6})?$/.test(expectedAmount)
+    )
+      throw failure('bad_request')
+    input.items = items.map(({ productId, quantity, price, version }) => ({
+      productId, quantity, price, version,
+    }))
+  } else {
+    input.price = price
+    input.quantity = quantity
+    if (typeof answer === 'string' && answer.trim()) input.answer = answer.trim()
+    if (Number.isSafeInteger(version)) input.version = version
+  }
   if (coupon) input.coupon = coupon
+  if (typeof expectedAmount === 'string') input.expectedAmount = expectedAmount
   const locks = globalThis.navigator?.locks
   const task = locks
     ? locks.request(prefix + productId, () => submit(input, acknowledged))

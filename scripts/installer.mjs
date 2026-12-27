@@ -101,7 +101,7 @@ let html = (template.slice(0, start) + markup + login)
   .replace('数字商店开店向导', '开一家数字商店')
   .replace(
     '在本机生成密钥，将店铺部署到自己的 Cloudflare 账号，再登录开店。',
-    '全程用浏览器操作。程序已内置，生成密钥和复制代码都在本机完成。',
+    '内置 0.2.0 手动 D1 版，无需 Git 或 Telegram。生成密钥和复制程序都在本机完成。',
   )
   .replace('</style>', () => styles + '</style>')
   .replace('</script>', () => `\n;(${installView.toString()})("${fingerprint}")\n</script>`)

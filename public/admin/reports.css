@@ -1,0 +1,230 @@
+@import './margin.css';
+
+.sales .text-link {
+  justify-self: start;
+  position: relative;
+}
+.report-download {
+  justify-items: end;
+}
+.report-download .muted {
+  font-size: 12px;
+}
+.report-search {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(146px, 1fr)) minmax(145px, 1.4fr) minmax(155px, 1fr) minmax(120px, 1fr) auto;
+}
+.report-search .button {
+  min-height: 44px;
+}
+.report-search input[type='date'] {
+  padding-inline: 9px;
+  min-inline-size: 0;
+}
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.report-metric {
+  background: var(--input);
+  padding: 15px;
+  align-content: start;
+}
+.report-metric:first-child {
+  background: var(--green);
+  color: var(--mint);
+}
+.report-metric strong {
+  font-size: clamp(20px, 2.2vw, 28px);
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+.report-metric .muted:last-child {
+  font-size: 12px;
+}
+.report-readout {
+  align-items: baseline;
+  min-height: 32px;
+}
+.report-readout strong {
+  color: var(--mint);
+  font-size: 20px;
+}
+.report-bars {
+  display: flex;
+  justify-content: space-evenly;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(to top, transparent 0 39px, var(--border) 39px 40px);
+}
+.report-bars button {
+  background: transparent;
+  color: var(--art-face);
+  border: 0;
+  padding: 0;
+  flex: 1;
+  height: 160px;
+  display: flex;
+  justify-content: center;
+  align-items: end;
+  cursor: pointer;
+}
+.report-bars button[aria-pressed='true'] {
+  color: var(--mint);
+  background: linear-gradient(transparent, var(--green));
+}
+.report-bars svg {
+  height: 92%;
+  width: 74%;
+  max-width: 48px;
+}
+.report-axis {
+  margin-top: 4px;
+}
+.report-product,
+.report-coupon,
+.report-order {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  padding-block: 14px;
+  font-size: 14px;
+}
+.report-product:first-child,
+.report-coupon:first-child,
+.report-order:first-child {
+  padding-top: 0;
+}
+.report-product:last-child,
+.report-coupon:last-child,
+.report-order:last-child {
+  padding-bottom: 0;
+}
+.report-product {
+  grid-template-columns: minmax(0, 2fr) 1fr 1fr minmax(0, 1.3fr);
+}
+.report-coupon {
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) auto;
+}
+.report-coupon > :nth-child(n+2) {
+  text-align: right;
+}
+.report-coupon > .row {
+  justify-content: end;
+}
+.report-coupon .button {
+  min-height: 36px;
+  padding-inline: 7px;
+}
+.report-product > :not(:first-child),
+.report-order > :nth-child(n+3) {
+  text-align: right;
+}
+.report-product .muted,
+.report-coupon .muted,
+.report-order .muted {
+  font-size: 12px;
+}
+.report-order {
+  grid-template-columns: minmax(0, 1.7fr) auto repeat(3, minmax(0, 1fr));
+}
+.report-order > :first-child .muted:last-child {
+  font-family: var(--mono);
+}
+.report-order > .report-cart {
+  grid-column: 1 / -1;
+  background: var(--input);
+  border-radius: 10px;
+  padding: 12px;
+  text-align: left;
+  font-size: 13px;
+}
+.report-cart .spread {
+  gap: 4px 12px;
+}
+.report-order:hover strong,
+a.report-product:hover strong {
+  color: var(--mint);
+}
+@media (max-width: 1190px) {
+  .report-search {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1080px) {
+  .report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .report-download {
+    justify-items: start;
+  }
+  .report-search {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .report-order,
+  .report-coupon {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .report-order > :first-child,
+  .report-coupon > :first-child {
+    grid-column: span 2;
+  }
+  .report-coupon > :last-child {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+  }
+  .report-order > .row {
+    justify-content: end;
+  }
+  .report-order > :nth-child(n+3),
+  .report-coupon > .tight:nth-child(n+2) {
+    align-self: end;
+    text-align: left;
+  }
+  .report-order > :nth-child(n+3) .muted,
+  .report-coupon .muted {
+    font-size: 11px;
+  }
+}
+@media (max-width: 560px) {
+  .report-search,
+  .report-order,
+  .report-coupon,
+  .report-product {
+    gap: 8px;
+  }
+  .report-search input[type='date'],
+  .report-search select {
+    font-size: 14px;
+    padding-inline: 5px;
+  }
+  .report-metric {
+    padding: 12px;
+  }
+  .report-product {
+    font-size: 12px;
+    grid-template-columns: minmax(0, 1.5fr) minmax(56px, 1fr) minmax(44px, 0.8fr) minmax(80px, 1.45fr);
+  }
+  .report-product.muted,
+  .report-product .muted,
+  .report-axis .muted {
+    font-size: 11px;
+  }
+  .report-readout > :first-child {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 380px) {
+  .report-coupon .button .icon {
+    display: none;
+  }
+}

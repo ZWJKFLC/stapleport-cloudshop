@@ -26,6 +26,25 @@ import {
   titleBar,
 } from './ui.js'
 
+const dujiao = '独角卡 · Dujiao-Next'
+const protocol = (dealer) => dealer.kind === 'dujiao' ? dujiao : 'CloudShop'
+const dujiaoGuide = () => div(
+  'tight',
+  hint('在独角后台填本店 HTTPS 根地址、API Key 和 API Secret。下游轮询查单，无需回调。'),
+  hint('供货和预存按 USDT 结算。请在独角核对本地汇率和加价，手动设置每笔 1–10 件。'),
+  hint('仅展示已上架、供货价精确到分的自有自动发卡商品。调价后下游需重新绑定。'),
+)
+
+function checkCredentials(kind, result) {
+  const correct = kind === 'dujiao'
+    ? result.kind === 'dujiao' && /^dj_[a-f0-9]{32}$/.test(result.key) && /^djs_[a-f0-9]{64}$/.test(result.secret)
+    : result.kind == null && result.id === result.key && /^dealer_[a-f0-9]{64}$/.test(result.secret)
+  if (
+    !correct || typeof result.key !== 'string' || typeof result.secret !== 'string' ||
+    typeof result.id !== 'string' || !/^d_[a-f0-9]{32}$/.test(result.id)
+  ) throw new Problem('uncertain')
+}
+
 function revealCredentials(name, result) {
   return new Promise((resolve) => {
     const hidden = (text, value) => {
@@ -67,12 +86,13 @@ function revealCredentials(name, result) {
       'dialog',
       { id: 'credentials', 'aria-label': '分销对接凭据' },
       stack(
-        heading('分销对接凭据'),
+        heading('分销对接凭据', badge(protocol(result))),
         row(label(name), code(validId(result.id))),
         banner('凭据仅显示一次。请妥善保存，仅通过安全渠道交给这位分销商。'),
         copyLine('CloudShop 站点根地址', location.origin),
         hidden('API Key', result.key),
         hidden('API Secret', result.secret),
+        result.kind === 'dujiao' && dujiaoGuide(),
         button('已保存，关闭凭据', 'check', () => dialog.close(), 'primary'),
       ),
     )
@@ -117,8 +137,13 @@ function dealerRow(ctx, dealer) {
     'record stack',
     div(
       'spread',
-      row(label(dealer.name), badge(dealer.active ? '授权中' : '已暂停', dealer.active ? 'mint' : '')),
-      row(link('对账流水', '#' + route(dealer.id), 'receipt', 'button compact'), toggle),
+      row(label(dealer.name), badge(protocol(dealer)), badge(dealer.active ? '授权中' : '已暂停', dealer.active ? 'mint' : '')),
+      row(
+        dealer.kind === 'dujiao' && !ctx.demo &&
+          link('预存单', '#dealers?deposit=' + validId(dealer.id), 'wallet', 'button compact'),
+        link('对账流水', '#' + route(dealer.id), 'receipt', 'button compact'),
+        toggle,
+      ),
     ),
     div('tight', hint(code(dealer.id)), label('采购余额 ' + money(dealer.balance))),
   )
@@ -127,8 +152,10 @@ function dealerRow(ctx, dealer) {
 const route = (id, params = '') => 'dealers?dealer=' + validId(id) + (String(params) ? '&' + params : '')
 const ledgerKind = (entry) => (entry.kind === 'deposit' ? '预存入账' : '供货扣款')
 
-function safeSearch(query) {
-  if (!idPattern.test(query) || /^(?:admin_|shop_|wc_|dealer_|[a-f0-9]{64}$|d_[a-f0-9]{32}$)/.test(query)) {
+function safeSearch(query, kind) {
+  const pattern = kind === 'dujiao' ? /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/ : idPattern
+  const reserved = /^(?:admin_|shop_|wc_|staff_|dealer_|djs?_|[a-f0-9]{64}$|d_[a-f0-9]{32}$)/i
+  if (!pattern.test(query) || reserved.test(query)) {
     throw new Problem('not_found')
   }
   return query
@@ -139,7 +166,7 @@ function delta(entry) {
   if (
     (!credit && entry.kind !== 'wholesale') ||
     typeof entry.amount !== 'string' ||
-    !/^[+-](?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/.test(entry.amount) ||
+    !/^(?:[+-](?:0|[1-9]\d{0,6})(?:\.\d{1,6})?|-10000000(?:\.0{1,6})?)$/.test(entry.amount) ||
     entry.amount[0] !== (credit ? '+' : '-')
   )
     throw new Problem('unavailable')
@@ -225,7 +252,7 @@ async function ledgerPage(ctx, dealer) {
   if (!dealer) throw new Problem('not_found')
   const params = new URLSearchParams()
   const query = ctx.params.get('q')
-  if (query) params.set('q', safeSearch(query))
+  if (query) params.set('q', safeSearch(query, dealer.kind))
   const first = '#' + route(dealer.id, params)
   const cursor = ctx.params.get('cursor')
   if (cursor) {
@@ -238,7 +265,7 @@ async function ledgerPage(ctx, dealer) {
     'ledger-search',
     (target) => {
       const value = read(target, 'q')
-      ctx.go(route(dealer.id, value ? new URLSearchParams({ q: safeSearch(value) }) : ''))
+      ctx.go(route(dealer.id, value ? new URLSearchParams({ q: safeSearch(value, dealer.kind) }) : ''))
     },
     div(
       'search-form',
@@ -274,6 +301,7 @@ async function ledgerPage(ctx, dealer) {
     )
   const title = row(
     label(dealer.name),
+    badge(protocol(dealer)),
     badge(dealer.active ? '授权中' : '已暂停', dealer.active ? 'mint' : ''),
   )
   const exportButton =
@@ -301,29 +329,40 @@ async function ledgerPage(ctx, dealer) {
   )
 }
 
-export function dealersPage(ctx) {
+export function dealersPage(ctx, section) {
+  if (section === 'referrals') return import('./referrals.js').then(({ referralsPage }) => referralsPage(ctx))
   const { dealers, products } = ctx.data
+  if (ctx.params.has('deposit')) {
+    const dealer = dealers.find((item) => item.id === ctx.params.get('deposit'))
+    if (dealer?.kind !== 'dujiao' || ctx.demo) throw new Problem('not_found')
+    return import('./dujiao-dealer.js').then(({ depositPage }) => depositPage(ctx, dealer))
+  }
   if (ctx.params.has('dealer'))
     return ledgerPage(
       ctx,
       dealers.find((item) => item.id === ctx.params.get('dealer')),
     )
-  const eligible = products.filter((item) => item.source === 'local' && item.wholesale)
+  const eligible = products.filter((item) => item.source === 'local' && item.fulfillment !== 'manual' && item.wholesale)
+  const guide = dujiaoGuide()
+  guide.hidden = true
   const editor = form(
     'dealer',
     async (target) => {
       const name = required(read(target, 'name'))
+      const kind = read(target, 'kind')
+      if (!['peer', 'dujiao'].includes(kind)) throw new Problem('bad_request')
       if (
         !(await decision(
           '授权新分销商？',
-          stack(label(name), hint('对方可查看已开放的自有商品，并从预存余额按供货价采购。')),
+          stack(row(label(name), badge(protocol({ kind }))), hint('对方可查看已开放的自有商品，并从预存余额按供货价采购。')),
           '生成凭据',
         ))
       )
         return
       let result
       try {
-        result = await api('/dealer', { name })
+        result = await api('/dealer', kind === 'dujiao' ? { name, kind } : { name })
+        checkCredentials(kind, result)
       } catch (error) {
         if (error.code !== 'uncertain') throw error
         ctx.invalidate()
@@ -339,11 +378,20 @@ export function dealersPage(ctx) {
       await ctx.sync('dealers', '分销授权已创建')
     },
     field('分销商名称', 'name', { required: true, maxlength: 48 }),
+    field('下游系统', 'kind', {
+      value: 'peer',
+      choices: [['peer', 'CloudShop'], ['dujiao', dujiao]],
+      onchange: (event) => { guide.hidden = event.target.value !== 'dujiao' },
+    }),
+    guide,
     hint('只为已核实身份的合作方生成凭据，生成后仅显示一次。'),
     submit('生成对接凭据', 'key'),
   )
   return stack(
-    titleBar('分销授权', '向下游商店开放自有库存。上游代售商品不参与分销。'),
+    titleBar(
+      '分销授权', '向下游商店开放自有库存。上游代售商品不参与分销。',
+      link('推广渠道', '#dealers/referrals', 'chart', 'button'),
+    ),
     div(
       'split',
       stack(
@@ -365,7 +413,7 @@ export function dealersPage(ctx) {
                   el(
                     'a',
                     { class: 'record spread', href: '#products/' + validId(item.id) },
-                    row(item.name, !item.active && badge('下架')),
+                    row(item.name, !item.active && badge('下架'), /\.\d{2}\d*[1-9]/.test(item.wholesale) && badge('独角不可见')),
                     label(money(item.wholesale)),
                   ),
                 ),

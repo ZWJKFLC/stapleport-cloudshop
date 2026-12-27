@@ -10,6 +10,8 @@ import {
   requireThat,
   run,
   safeId,
+  seal,
+  sql,
   same,
   tag,
   text,
@@ -17,7 +19,19 @@ import {
 import { deliveredCodes, opened } from './catalog.js'
 
 export async function createDealer(ctx, data) {
+  requireThat(data.kind === undefined || data.kind === 'peer' || data.kind === 'dujiao')
   const key = id('d_')
+  if (data.kind === 'dujiao') {
+    const apiKey = id('dj_')
+    const secret = 'djs_' + id() + id()
+    await ctx.db.batch([
+      sql(ctx.db, "INSERT INTO dealers(id,name,tag,created) VALUES(?,?,'dujiao',?)",
+        key, text(data.name, 48, 1), nowOf(ctx)),
+      sql(ctx.db, 'INSERT INTO dujiao_dealers(dealer,key_tag,sealed) VALUES(?,?,?)',
+        key, await tag(ctx, 'dujiao:key', apiKey), await seal(ctx, 'dujiao:' + key, secret)),
+    ])
+    return { ok: true, id: key, kind: 'dujiao', key: apiKey, secret }
+  }
   const secret = 'dealer_' + id() + id()
   await run(
     ctx.db,
@@ -30,13 +44,23 @@ export async function createDealer(ctx, data) {
   return { ok: true, id: key, key, secret }
 }
 export async function dealers(ctx) {
-  const rows = await all(ctx.db, `SELECT id,name,active,balance FROM dealers ORDER BY created DESC LIMIT 200`)
-  return rows.map((d) => ({ ...d, active: !!d.active, balance: amount(d.balance) }))
+  const rows = await all(ctx.db, `SELECT id,name,active,balance,tag='dujiao' AS dujiao
+    FROM dealers ORDER BY created DESC LIMIT 200`)
+  return rows.map(({ dujiao, ...d }) => ({
+    ...d, active: !!d.active, balance: amount(d.balance), ...(dujiao && { kind: 'dujiao' }),
+  }))
 }
 export async function dealerStatus(ctx, key, data) {
   const out = await run(ctx.db, `UPDATE dealers SET active=? WHERE id=?`, flag(data.active), safeId(key))
   requireThat(out.meta.changes, 404, 'not_found')
   return { ok: true }
+}
+export async function dealerDeposit(ctx, key, data, deposit) {
+  requireThat(data.action === 'topup' || data.action === 'status')
+  const dealer = await one(ctx.db, "SELECT id,name,active FROM dealers WHERE id=? AND tag='dujiao'", safeId(key))
+  requireThat(dealer, 404, 'not_found')
+  requireThat(dealer.active || data.action === 'status', 409, 'conflict')
+  return { ok: true, ...await deposit(ctx, dealer, data) }
 }
 export function peerCredentials(key, secret) {
   return /^d_[a-f0-9]{32}$/.test(key) && /^dealer_[a-f0-9]{64}$/.test(secret)

@@ -1,5 +1,6 @@
+import { botChange } from '../../migrations/changes.js'
 import { confirm } from '../auth.js'
-import { id, nowOf, one, Problem, requireThat, same } from '../basic.js'
+import { id, nowOf, one, Problem, requireThat, run, same } from '../basic.js'
 import {
   botProfile,
   callBot,
@@ -12,11 +13,18 @@ import {
 } from './api.js'
 import { merchantMenu } from './commands.js'
 import { current, exclusive, matches, pairCode, pairTag, status } from './state.js'
+import { alertPreferences, telegramAlerts } from './alerts.js'
 
 const ok = (telegram) => ({ ok: true, telegram })
 const requireResult = (row) => {
   requireThat(row, 409, 'telegram_busy')
   return row
+}
+
+async function ownerStatus(ctx, row) {
+  const info = await status(ctx, row)
+  if (info.stage === 'bound' && !ctx.demo) info.alerts = await alertPreferences(ctx, row).catch(() => null)
+  return info
 }
 
 async function connect(ctx) {
@@ -89,6 +97,7 @@ async function approve(ctx, { code, candidateId }) {
   requireThat(row.candidate_id, 409, 'telegram_wait')
   requireThat(row.candidate_id === candidateId, 409, 'telegram_expired')
   const valid = same(await pairCode(ctx, row, candidateId), code)
+  if (valid) await run(ctx.db, botChange)
   const changed = valid
     ? 'owner_id=candidate_id,candidate_id=NULL,pair_message=NULL,expires=0,attempts=0'
     : 'attempts=attempts+1,expires=CASE WHEN attempts>=4 THEN ? ELSE expires END'
@@ -107,7 +116,7 @@ async function approve(ctx, { code, candidateId }) {
   )
   requireThat(saved.attempts < 5, 409, 'telegram_expired')
   requireThat(valid, 403, 'telegram_code')
-  return ok({ ...(await status(ctx, saved)), menuReady: await openMenu(ctx, row) })
+  return ok({ ...(await ownerStatus(ctx, saved)), menuReady: await openMenu(ctx, row) })
 }
 
 async function removeHook(ctx, row) {
@@ -127,6 +136,7 @@ async function removeHook(ctx, row) {
 async function disconnect(ctx, { key }) {
   await confirm(ctx, key)
   return exclusive(ctx, async (row) => {
+    if (row.owner_id) await run(ctx.db, botChange)
     const saved = requireResult(
       await one(
         ctx.db,
@@ -141,7 +151,8 @@ async function disconnect(ctx, { key }) {
 }
 
 export async function telegramSettings(ctx, path, data) {
-  if (path === '/telegram' && data === undefined) return ok(await status(ctx, await current(ctx)))
+  if (path === '/telegram' && data === undefined) return ok(await ownerStatus(ctx, await current(ctx)))
+  if (path === '/telegram/alerts') return telegramAlerts(ctx, data)
   if (data) {
     if (path === '/telegram/connect') return connect(ctx)
     if (path === '/telegram/confirm') return approve(ctx, data)

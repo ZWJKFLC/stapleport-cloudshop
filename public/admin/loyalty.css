@@ -1,0 +1,59 @@
+.loyalty-levels {
+  container-type: inline-size;
+}
+.loyalty-level {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.loyalty-level > .spread {
+  font-size: 14px;
+  color: var(--mint);
+}
+.loyalty-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.loyalty-fields input[name^='percent'] {
+  padding-right: 33px;
+}
+.loyalty-fields input:read-only {
+  background: var(--raised);
+}
+.loyalty-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--input);
+  border-radius: 11px;
+  padding: 14px 0;
+}
+.loyalty-stats > div {
+  padding-inline: 16px;
+}
+.loyalty-stats > div + div {
+  border-left: 1px solid var(--border);
+}
+.loyalty-stats dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.loyalty-stats dd {
+  font-size: 23px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+@container (300px < width <= 470px) {
+  .loyalty-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(105px, 0.55fr);
+  }
+  .loyalty-fields .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@container (width > 470px) {
+  .loyalty-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 1.2fr) minmax(108px, 0.65fr);
+  }
+}

@@ -74,7 +74,7 @@ test('public pages restore exact prices and stock from CSP-safe data and SEO lis
     const data = JSON.parse(doc.getElementById('store-data').textContent)
     assert.deepEqual(Object.keys(data.shop).sort(), ['headline', 'name', 'notice', 'open', 'support'])
     for (const p of data.products)
-      assert.deepEqual(Object.keys(p).sort(), ['emptyDescription', 'id', 'maxQuantity', 'stock'])
+      assert.deepEqual(Object.keys(p).sort(), ['basket', 'emptyDescription', 'id', 'maxQuantity', 'stock', 'version'])
     for (const privateText of [
       hostile,
       hidden.id,

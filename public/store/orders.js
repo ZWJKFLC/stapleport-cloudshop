@@ -14,11 +14,15 @@ import {
   link,
   back,
   dateText,
+  copyButton,
 } from './ui.js'
-import { paymentSection, orderSummary, stateLabel } from './payment.js'
+import { instructions, paymentSection, orderSummary, stateLabel } from './payment.js'
 import { receipts, findReceipt, loadOrder } from './receipts.js'
-import { paymentView, safeMessage, TERMINAL, pollDelay, remainingTime } from './model.js'
-import { now } from './api.js'
+import { receiptPanel } from './receipt-panel.js'
+import { loyaltyPanel } from './loyalty.js'
+import { BASKET, paymentView, safeMessage, TERMINAL, pollDelay, remainingTime, validOrderAnswers, validProof } from './model.js'
+import { failure, now } from './api.js'
+import { answerList } from './manual-fields.js'
 
 export function orderList(shop, products) {
   const page = box(
@@ -27,19 +31,29 @@ export function orderList(shop, products) {
     h('h1', {}, t('本机订单', 'Orders on this browser')),
     note(
       t(
-        '仅显示本浏览器保存的 7 天内订单。打开订单可核对最新进度、取码和提交售后。',
-        'Orders from the past 7 days in this browser. Open one to check its latest status, retrieve codes or get support.',
+        '这里显示本浏览器保存的 7 天内订单。打开订单可核对进度、查看交付内容和提交售后。',
+        'Open an order saved here in the last 7 days to check its status, view delivery or get support.',
       ),
     ),
   )
-  let records
+  let records = []
+  let blocked = false
   try {
     records = receipts()
   } catch (error) {
+    blocked = true
     page.append(warning(message(error)), retry())
+  }
+  page.append(receiptPanel(records, undefined, (result) => {
+    page.replaceWith(orderPage(result.order.id, shop, result))
+    window.scrollTo(0, 0)
+  }))
+  if (blocked) {
+    if (shop?.support) page.append(contact(shop.support))
     return page
   }
   const names = new Map(products.map((item) => [item.id, item.name]))
+  names.set(BASKET, t('合并订单', 'Combined order'))
   function row(record) {
     return link(
       '/order/' + record.id,
@@ -83,15 +97,17 @@ export function orderList(shop, products) {
         feedback.replaceChildren(skeleton())
         try {
           const order = await loadOrder(record)
+          Object.assign(record, { id: order.id, createdAt: order.createdAt, accessUntil: order.accessUntil })
           request.replaceWith(row(order))
         } catch (error) {
           feedback.replaceChildren(warning(message(error)))
           if (error.code === 'not_found' && names.has(record.productId)) {
+            const basket = record.productId === BASKET
             feedback.append(
               link(
-                '/p/' + record.productId,
+                basket ? '/basket' : '/p/' + record.productId,
                 'back',
-                t('返回商品页核对', 'Check the product page'),
+                basket ? t('返回购物车核对', 'Check the basket') : t('返回商品页核对', 'Check the product page'),
                 icon('arrow'),
               ),
             )
@@ -108,7 +124,10 @@ export function orderList(shop, products) {
       empty(
         'orders',
         t('本机暂无订单', 'No orders here'),
-        t('下单后，请使用原浏览器回到这里取码。', 'Return here in the same browser after placing an order.'),
+        t(
+          '已在其他设备下单？导入原设备导出的加密凭证即可找回订单。',
+          'Ordered on another device? Import the encrypted receipt you exported there.',
+        ),
         link('/', 'btn primary', t('浏览商品', 'Browse products'), icon('arrow')),
       ),
     )
@@ -158,8 +177,8 @@ function ticketPanel(send) {
     textarea,
     note(
       t(
-        '请勿填写卡密、取码凭证、私钥或助记词。',
-        'Do not include codes, access credentials, private keys or recovery phrases.',
+        '请勿填写卡密、会员码、查单凭证、私钥或助记词。',
+        'Do not include delivery or member codes, order receipts, private keys or recovery phrases.',
       ),
     ),
     feedback,
@@ -209,10 +228,11 @@ function ticketPanel(send) {
     event.preventDefault()
     const body = textarea.value.trim()
     if (button.disabled) return
-    if (!safeMessage(body, order.codes)) {
+    const codes = order.productId === BASKET ? order.items.flatMap((item) => item.codes || []) : order.codes || []
+    if (!safeMessage(body, [...codes, order.delivery || ''])) {
       feedback.replaceChildren(
         warning(
-          t('请移除凭证、卡密等敏感内容后再发送。', 'Remove codes and sensitive credentials before sending.'),
+          t('请移除凭证、卡密、会员码等敏感内容后再发送。', 'Remove codes and sensitive credentials before sending.'),
         ),
       )
       return
@@ -244,11 +264,88 @@ function ticketPanel(send) {
   return { node, update }
 }
 
-export function orderPage(id, shop) {
+function privateText(order, value, delivery) {
+  const id = delivery ? 'order-delivery-content' : 'order-answer-content'
+  const button = h(
+    'button',
+    {
+      type: 'button',
+      class: delivery ? 'btn primary' : 'btn',
+      'aria-expanded': 'false',
+      'aria-controls': id,
+      'data-testid': delivery ? 'order-delivery-reveal' : 'order-answer-reveal',
+    },
+  )
+  const content = h('div', { class: 'stack', id })
+  const allowed = () => button.isConnected && !document.hidden && now() < order.accessUntil
+  const label = delivery
+    ? t('查看交付内容', 'View delivery')
+    : t('查看下单信息', Array.isArray(value) ? 'View your answers' : 'View your answer')
+  button.replaceChildren(icon('eye'), label)
+  button.addEventListener('click', () => {
+    if (!allowed()) return
+    const show = !content.childElementCount
+    button.setAttribute('aria-expanded', String(show))
+    button.replaceChildren(icon('eye'), show ? t('隐藏内容', 'Hide details') : label)
+    if (!show) return content.replaceChildren()
+    if (Array.isArray(value)) return content.append(answerList(value))
+    const title = delivery ? t('交付内容', 'Delivery') : order.prompt || t('下单信息', 'Your answer')
+    content.append(
+      box(
+        'address',
+        box(
+          'row',
+          textBlock('strong', 'multiline', title),
+          delivery && copyButton(value, t('复制内容', 'Copy delivery'), 'order-delivery-copy', allowed),
+        ),
+        h('p', {
+          class: 'multiline receipt-value',
+          dir: 'auto',
+          translate: 'no',
+          'data-nosnippet': true,
+          'data-testid': delivery ? 'order-delivery' : 'order-answer',
+        }, value),
+      ),
+    )
+  })
+  return box('stack', button, content)
+}
+
+function orderStatus(order, view, lastError) {
+  const section = paymentSection(order, view, lastError)
+  if (order.fulfillment === 'manual') {
+    if (order.state === 'paid') {
+      section.append(
+        note(t(
+          '商家将手动交付。请稍后回到这里查看结果，也可通过下方工单联系商家。',
+          'The merchant will fulfill this order manually. Check back here or contact them using the ticket below.',
+        )),
+      )
+    } else if (order.state === 'delivered') {
+      section.append(
+        typeof order.delivery === 'string' && order.delivery.trim()
+          ? privateText(order, order.delivery, true)
+          : warning(t('暂时无法显示交付内容，请刷新或联系商家。', 'Refresh or contact the merchant to view delivery.')),
+      )
+    }
+  }
+  if (order.state === 'delivered' && order.productId !== BASKET) {
+    const guide = instructions(order.instructions)
+    if (guide) section.append(guide)
+  }
+  if (order.fulfillment === 'manual' && order.answers?.length)
+    section.append(privateText(order, order.answers, false))
+  else if (typeof order.answer === 'string' && order.answer.trim())
+    section.append(privateText(order, order.answer, false))
+  return section
+}
+
+export function orderPage(id, shop, temporary) {
   const backLink = back('/orders', t('本机订单', 'Orders'))
   const page = box('detail', backLink, skeleton())
   let receipt,
     order,
+    loyalty,
     timer,
     monitor,
     lastError,
@@ -272,18 +369,31 @@ export function orderPage(id, shop) {
   const content = box('split order-split', payment, details)
   const standalone = box('stack')
 
-  function unavailable(error) {
+  function closeLoyalty() {
+    loyalty?.destroy()
+    loyalty = null
+  }
+  function stop() {
     done = true
+    closeLoyalty()
     clearTimeout(timer)
     clearInterval(monitor)
+  }
+  function openTemporary(result) {
+    stop()
+    page.replaceWith(orderPage(id, shop, result))
+    window.scrollTo(0, 0)
+  }
+  function unavailable(error) {
+    stop()
     const copy = ['storage', 'mismatch'].includes(error?.code) ? error : { code: 'missing' }
     const panel = empty('orders', t('无法访问此订单', 'Order unavailable'), message(copy), retry())
-    page.replaceChildren(backLink, panel)
+    page.replaceChildren(backLink, panel, receiptPanel([], id, openTemporary))
     const contactText = order?.support || shop?.support
     if (contactText) page.append(contact(contactText))
   }
   try {
-    receipt = findReceipt(id)
+    receipt = temporary?.receipt || findReceipt(id)
   } catch (error) {
     unavailable(error)
     return page
@@ -293,6 +403,18 @@ export function orderPage(id, shop) {
     return page
   }
 
+  const tools = receiptPanel([receipt], id, openTemporary)
+  const header = [backLink]
+  if (temporary) {
+    header.push(
+      h('div', { class: 'receipt-temporary', 'data-testid': 'receipt-temporary' },
+        warning(t(
+          '订单已核实，但浏览器无法保存凭证。仅当前页面可用，刷新或离开后需重新导入。请保留加密文件和口令。',
+          'Order verified. This browser cannot save the receipt. Keep your file and passphrase to import it again after refreshing or leaving this page.',
+        )),
+      ),
+    )
+  }
   function paint(force) {
     if (done || !order) return
     const time = now()
@@ -301,7 +423,11 @@ export function orderPage(id, shop) {
     if (document.hidden || (!previousView && !force)) return
     if (force || view.canPay !== previousView?.canPay || view.overdue !== previousView?.overdue) {
       previousView = view
-      status.replaceChildren(paymentSection(order, view, lastError))
+      closeLoyalty()
+      const section = orderStatus(order, view, lastError)
+      loyalty = loyaltyPanel(order, receipt)
+      if (loyalty) section.append(loyalty.node)
+      status.replaceChildren(section)
     }
     const clock = status.querySelector('[data-testid="countdown"]')
     if (clock) clock.textContent = remainingTime(order.expiresAt - time)
@@ -325,14 +451,19 @@ export function orderPage(id, shop) {
     )
     progress.textContent = active ? t('页面可见时自动更新', 'Auto-refreshes while visible') : ''
   }
-  async function check(action = order && !TERMINAL.has(order.state) ? 'check' : 'read', body) {
+  async function check(action = order && !TERMINAL.has(order.state) ? 'check' : 'read', body, verified) {
     if (busy || done) return false
     clearTimeout(timer)
     busy = true
     updateActions()
     try {
-      const next = await loadOrder(receipt, action, body)
+      const next = verified ?? await loadOrder(receipt, action, body, !temporary)
       if (done) return false
+      if (verified && (
+        !validProof(receipt.proof) || receipt.id !== id || next.id !== id ||
+        receipt.productId !== next.productId || receipt.createdAt !== next.createdAt ||
+        receipt.accessUntil !== next.accessUntil || !validOrderAnswers(next)
+      )) throw failure('mismatch')
       const initial = !monitor
       const changed =
         initial || !previousView || !!lastError || JSON.stringify(next) !== JSON.stringify(order)
@@ -348,7 +479,7 @@ export function orderPage(id, shop) {
       paint(changed)
       if (initial && !done) {
         payment.replaceChildren(status, feedback, actions)
-        page.replaceChildren(backLink, content, support.node, standalone)
+        page.replaceChildren(...header, content, tools, support.node, standalone)
         monitor = setInterval(() => paint(false), 1000)
       }
       return !done
@@ -363,7 +494,7 @@ export function orderPage(id, shop) {
         warning(message(error)),
         note(t('状态更新失败，请勿重复转账。', 'Status update failed. Do not pay again.')),
       )
-      if (!monitor) page.replaceChildren(backLink, feedback, actions)
+      if (!monitor) page.replaceChildren(...header, feedback, actions, tools)
       else paint(true)
       return false
     } finally {
@@ -376,6 +507,7 @@ export function orderPage(id, shop) {
     if (done) return
     if (document.hidden) {
       clearTimeout(timer)
+      closeLoyalty()
       status.replaceChildren(skeleton())
       previousView = undefined
     } else if (!busy) check('read')
@@ -383,13 +515,11 @@ export function orderPage(id, shop) {
   window.addEventListener(
     'pagehide',
     () => {
-      done = true
-      clearTimeout(timer)
-      clearInterval(monitor)
+      stop()
       page.replaceChildren(skeleton())
     },
     { once: true },
   )
-  check('read')
+  check('read', undefined, temporary?.order)
   return page
 }

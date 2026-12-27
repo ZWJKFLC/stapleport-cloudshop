@@ -1,0 +1,100 @@
+.product-variants,
+.product-totals,
+.product-answer {
+  display: grid;
+  gap: 10px;
+}
+.product-group {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-weight: 600;
+}
+.product-group bdi {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.product-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 9px;
+}
+.product-choices a {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  padding: 10px 13px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--layer);
+  font-size: 14px;
+  scroll-margin-top: 76px;
+}
+.product-choices small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.product-choices a:hover {
+  border-color: var(--green-line);
+}
+.product-choices [aria-current='page'] {
+  color: var(--mint);
+  border-color: var(--mint);
+  background: var(--wash);
+}
+.product-choices [aria-current='page'] small {
+  color: var(--sub);
+}
+.product-tiers {
+  display: grid;
+  gap: 5px;
+  margin-top: -6px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--wash);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.product-tiers strong {
+  color: var(--mint);
+}
+.product-tiers span {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+.product-tiers b {
+  font-weight: 550;
+}
+.product-totals + .note {
+  margin-top: -9px;
+}
+.product-discount {
+  font-size: 13px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.product-discount span:last-child {
+  text-align: end;
+}
+.product-discount + .product-discount span:last-child {
+  color: var(--mint);
+}
+.product-totals .product-discount + .subtotal {
+  padding-top: 12px;
+}
+.checkout .product-answer textarea[aria-invalid='true'] {
+  border-color: var(--orange);
+}
+.product-answer textarea[aria-invalid='true'] + .note,
+.checkout .row:has(#quantity[aria-invalid='true']) .note {
+  color: var(--orange);
+}
+.checkout .stepper {
+  flex: none;
+}

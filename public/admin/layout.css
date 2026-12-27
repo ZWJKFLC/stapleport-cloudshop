@@ -272,6 +272,9 @@
   position: sticky;
   top: 86px;
   padding: 5px 0;
+  max-height: calc(100dvh - 98px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   display: grid;
   gap: 19px;
 }

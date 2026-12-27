@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { handle, tick } from './index.js'
+import { walletClaim } from './wallet-claim.js'
 import { initialize } from './quick.js'
 import { sqlite } from './sqlite.js'
 import { json, Problem, requireThat, shopSecret } from './basic.js'
@@ -24,7 +25,7 @@ export class ShopStore extends DurableObject {
     const env = {
       DB: this.#db,
       SHOP_KEY: shopSecret({ SHOP_KEY: await response.text() }),
-      TELEGRAM_BOT_TOKEN: this.env.TELEGRAM_BOT_TOKEN,
+      TELEGRAM_BOT_TOKEN: this.env.TELEGRAM_BOT_TOKEN === 'skip' ? undefined : this.env.TELEGRAM_BOT_TOKEN,
       SHOP_TREASURY: this.env.SHOP_TREASURY,
       SHOP_RPC_URL: this.env.SHOP_RPC_URL,
     }
@@ -35,7 +36,7 @@ export class ShopStore extends DurableObject {
     }
     if (!demo && (await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + minute)
-    return { env, options: { quick: true, demo } }
+    return { env, options: { quick: true, demo, walletClaim } }
   }
 
   async #load() {

@@ -1,0 +1,54 @@
+.manual-fields {
+  padding-block: var(--gap);
+  border-block: 1px solid var(--line);
+}
+.manual-fields h3 {
+  margin-bottom: 5px;
+}
+.manual-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.manual-field .row {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+.manual-field label {
+  font-weight: 550;
+}
+.manual-field select {
+  min-height: 46px;
+  text-overflow: ellipsis;
+}
+.manual-field :is(input, textarea, select) {
+  scroll-margin-top: 88px;
+}
+.manual-field :is(input, textarea, select)[aria-invalid='true'] {
+  border-color: var(--orange);
+}
+.manual-error {
+  color: var(--orange);
+  font-size: 13px;
+}
+.manual-error:empty {
+  display: none;
+}
+.manual-answers > div {
+  padding-top: 5px;
+}
+.manual-answers > div + div {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.manual-answers dt {
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.manual-answers dd {
+  user-select: text;
+}
