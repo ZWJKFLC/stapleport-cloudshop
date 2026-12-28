@@ -12,7 +12,7 @@ const failures = new Set([
 ])
 const waits = new Set([
   ...failures, 'delay', 'minimum', 'interval', 'daily_limit', 'signer_changed', 'treasury_changed',
-  'busy', 'pending', 'review', 'cooldown', 'simulated', 'merchant_changed',
+  'busy', 'pending', 'review', 'cooldown', 'simulated', 'merchant_changed', 'executor_conflict',
 ])
 
 function errorCode(error) {
@@ -105,25 +105,28 @@ export async function submitPrepared({ lease, tx, identity, broadcast }) {
   return reason === 'submitted' ? { state: 'submitted', hash } : { state: 'pending', hash, reason }
 }
 
+export function merchantIdentity(env) {
+  const address = gasAddress(env?.SWEEP_PRIVATE_KEY)
+  let treasury
+  try {
+    treasury = payoutAddress(env.SWEEP_TREASURY)
+  } catch {
+    throw new SweepFailure('invalid_treasury')
+  }
+  check(address !== treasury, 'gas_wallet')
+  return { address, treasury }
+}
+
 export async function merchantTick(env, { now = Date.now, fetch = globalThis.fetch } = {}) {
   try {
-    const privateKey = env?.SWEEP_PRIVATE_KEY
-    const address = gasAddress(privateKey)
-    let treasury
-    try {
-      treasury = payoutAddress(env.SWEEP_TREASURY)
-    } catch {
-      return waiting('invalid_treasury')
-    }
-    if (address === treasury) return waiting('gas_wallet')
-    const identity = { address, treasury, queue: env.SHOP_QUEUE }
+    const identity = { ...merchantIdentity(env), queue: env.SHOP_QUEUE }
     const task = await exchange(identity, 'pull')
     if (task?.state === 'idle') return { state: 'idle' }
     if (task?.state === 'waiting') return waiting(task.reason)
     if (typeof task?.lease !== 'string' || !/^[a-f0-9]{32}$/.test(task.lease)) return waiting('rpc')
     const context = { env, task, identity, now, fetch }
     if (task.state === 'receipt') return await reconcile(context)
-    if (task.state === 'prepare') return await prepare({ ...context, privateKey })
+    if (task.state === 'prepare') return await prepare({ ...context, privateKey: env.SWEEP_PRIVATE_KEY })
     return waiting('rpc')
   } catch (error) {
     return waiting(errorCode(error))

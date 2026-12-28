@@ -28,7 +28,7 @@ export function sweepConfiguration(args) {
     ? shop
     : shop.slice(0, 44) + '-' + createHash('sha256').update(shop).digest('hex').slice(0, 12)
   const name = prefix + '-sweep'
-  if (name === shop) throw new Error('签名 Worker 必须独立。Use a separate signing Worker.')
+  if (name === shop) throw new Error('独立归集执行器不能与店铺同名。Use a different name for the standalone sweep executor.')
   return {
     ...privateWorker(name, shop),
     vars: { SWEEP_TREASURY: treasury },
@@ -62,10 +62,11 @@ function setup(args) {
     throw new Error('无法创建配置。Could not create ' + output)
   }
   console.log(output + ' → ' + config.name)
-  console.log('仅生成配置。先核对账号、新 Worker 名和收款地址。请参阅 docs/merchant-sweep.md')
-  console.log('Local file only. Check the account, new Worker name and treasury before deploying.')
+  console.log('仅生成独立归集执行器配置。先核对账号、项目名和收款地址，勿与内置执行器同时运行。请参阅 docs/merchant-sweep.md')
+  console.log('Local file only. Check the account, standalone sweep executor name and payout address. Never run both executors at once.')
   console.log('npx wrangler deploy --config ' + output)
-  console.log('只在提示时输入独立小额 Gas 钱包私钥。Enter only a separate, low-balance gas key at the prompt.')
+  console.log('只在提示时输入独立低余额 Gas 钱包私钥。切勿使用收款钱包私钥或助记词。')
+  console.log('Enter only a separate, low-balance gas key at the prompt. Never use the payout wallet key or a seed phrase.')
   console.log('npx wrangler secret put SWEEP_PRIVATE_KEY --config ' + output)
 }
 

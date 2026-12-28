@@ -23,10 +23,15 @@ execFileSync(
   },
 )
 const script = readFileSync(join(out, 'worker.js'), 'utf8')
-assert.deepEqual(
-  config.migrations.flatMap((m) => m.new_sqlite_classes),
-  ['ShopVault', 'ShopStore'],
-)
+assert.deepEqual(config.migrations, [
+  { tag: 'v1', new_sqlite_classes: ['ShopVault', 'ShopStore'] },
+  { tag: 'v2', new_sqlite_classes: ['SweepExecutor'] },
+])
+assert.deepEqual(config.durable_objects.bindings, [
+  { name: 'SHOP_VAULT', class_name: 'ShopVault' },
+  { name: 'SHOP_STORE', class_name: 'ShopStore' },
+  { name: 'SWEEP_ENGINE', class_name: 'SweepExecutor' },
+])
 assert(!config.d1_databases && !config.triggers)
 const objects = Object.fromEntries(
   config.durable_objects.bindings.map(({ name, class_name }) => [

@@ -2,16 +2,18 @@
 
 [English](#english) · [网络与币种设置 / Market settings](./markets.md) · [归集与核账 / Sweeping and reconciliation](./sweep.md)
 
-**CloudShop 0.4.0 新店默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。托管费用试算不会授权扣款。[官方托管限额授权](markets.md#官方托管的限额授权)与配套执行器仅在隔离环境和本地分叉验证，生产限额代扣尚未启用。
+**CloudShop 0.5.0 新店默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。托管费用试算不会授权扣款。[官方托管限额授权](markets.md#官方托管的限额授权)与配套执行器仅在隔离环境和本地分叉验证，生产限额代扣尚未启用。
 
 **在有效期内恰好付足，经最终确认和验款后即可履约。** 无需等待归集。归集前，尚未转出的款项留在订单专属地址，店主收款钱包（国库）余额不会因此增加。付款、履约、归集分别跟踪。
 
 ## 开通和变更
 
 1. 先备份店铺数据库、配置和密钥，检查优惠后的最低实付金额。数据库 v2 保留 1 USDT 零售底价。旧店要先在「店铺设置 → 零售底价」确认升级到 v3，才可使用 0.1 USDT 底价和可选网络。分销商预存仍走 BSC USDT，最低 1 USDT。
-2. 保存收款方案和你能控制的公开钱包地址。逐链确认该地址能接收所选代币和合约转账，尤其注意合约钱包与交易所地址。格式通过不能证明所有权。店铺不需要钱包私钥、助记词、Collect 令牌或回调密钥。
-3. 在「收款网络与币种（可选）」保留 BSC USDT，首次至少多选一项。核对链 ID、合约和国库，勾选逐链确认，用店铺管理钥匙保存。首次开通升至数据库 v4，之后只保留 BSC USDT 也仍是 v4。请继续用支持 v4 的程序读写订单。
-4. 换国库前先只保留 BSC USDT 并保存，再更换地址，逐链确认后重新开通所需选项。关闭选项、更换模式或国库只影响新单。保留原国库控制权和各链委托节点的读取能力，直到历史账单全部核清。原单不随设置改变。
+2. 快捷版部署时只填一次自己控制的 EVM 公开收款地址，认领后选择收款方案。D1 版在首次开店时填写地址并选择方案。逐链确认该地址能接收所选代币和合约转账，尤其注意合约钱包与交易所地址。格式通过不能证明所有权。开店不需要钱包私钥、助记词、Collect 令牌或回调密钥。
+3. 只收 BSC USDT 可跳过此步。要增选网络或币种，在「收款网络与币种（可选）」保留 BSC USDT，首次至少多选一项。核对链 ID、合约和国库，勾选逐链确认，用店铺管理钥匙保存。首次开通升至数据库 v4，之后只保留 BSC USDT 也仍是 v4。请继续用支持 v4 的程序读写订单。
+4. 更换收款地址前，先将所有商家自动归集规则改为手动，核清在途交易。只保留 BSC USDT 并保存，再换地址，逐链确认后重新开通所需选项。若已配置执行器，在 Cloudflare 同步更新内置方式的 `SHOP_TREASURY` 或独立部署的 `SWEEP_TREASURY`，再[检查连接并逐项保存规则](merchant-sweep.md#先观察再按链和代币开启)。
+
+关闭选项、更换模式或国库只影响新单。保留原国库控制权和各链委托节点的读取能力，直到历史账单全部核清。原单不随设置改变。
 
 ## 支持的链与代币
 
@@ -39,7 +41,7 @@
 
 直连与委托可在自己的 Cloudflare 账号建单、验款和归集，无需 Stapleport 后端。两者仍依赖 RPC 和链上 Collect Hub 合约。选择方案不会启动自动归集。
 
-**链上合约由谁管理？** 默认使用公用 Hub。需要自行掌握合约管理权时，可为直连和委托独立部署兼容合约，或使用已有的[商家自有 Hub](merchant-hub.md)。构建时在源码中按链固定地址，签名 Worker 使用相同配置。旧单仍按原合约验款，须保留历次使用的商家自有 Hub 地址。不同 Hub 的订单分别归集。官方托管仍使用公用 Hub。
+**链上合约由谁管理？** 默认使用公用 Hub。需要自行掌握合约管理权时，可为直连和委托独立部署兼容合约，或使用已有的[商家自有 Hub](merchant-hub.md)。构建时在源码中按链固定地址，内置自动归集执行器共用该配置，独立部署时须使用相同源码和合约表。旧单仍按原合约验款，须保留历次使用的商家自有 Hub 地址。不同 Hub 的订单分别归集。官方托管仍使用公用 Hub。
 
 | 链 / Chain | 托管与直连内置 RPC / Built-in RPC | 委托模式服务端密钥 / Delegated server secret |
 | --- | --- | --- |
@@ -66,7 +68,7 @@
 
 ## 归集与成本
 
-**直连和委托**默认手动归集。启用[商家自动归集](merchant-sweep.md)时，另配私有签名 Worker 和独立的 Gas 钱包。到 `/admin#sweep?merchant=1` 按链和代币设定批次起归金额、验款后等待时间、提交间隔和费用上限，先观察模拟，再开启自动执行。已交付的合格旧单也可能入选。未达条件时资金继续留在订单地址。
+**直连和委托**默认手动归集。开店后如需[商家自动归集](merchant-sweep.md)，快捷版可用内置自动归集执行器。D1 版或需隔离密钥时选择独立部署。两种方式都要用本店专用的低余额 Gas 钱包，严禁使用收款钱包私钥。到 `/admin#sweep?merchant=1` 按链和代币设定批次起归金额、验款后等待时间、提交间隔和费用上限，先观察模拟，再开启自动执行。已交付的合格旧单也可能入选。未达条件时资金继续留在订单地址。
 
 「试算自动归集门槛」供已采用 0.1 底价的托管店铺按链、币种和金额查询，开通该币种前也能试算。区分「当前官方门槛」与「下发规则试算」。后者可能暂停或缺失。本次费用上限、占比和最低净收不保存，不约束开单、旧执行器或实际扣费。**试算不建单、不授权、不扣款，也不保证自动归集或延后。** 小额订单请预留自行归集的网络费。
 
@@ -106,23 +108,25 @@
 
 ## English
 
-**CloudShop 0.4.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. Hosted fee estimates grant no authority to charge you. [Capped hosted authorization](markets.md#optional-hosted-fee-authorization) and execution have only been tested in isolated environments and on local forks. Production capped debits remain disabled.
+**CloudShop 0.5.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. Hosted fee estimates grant no authority to charge you. [Capped hosted authorization](markets.md#optional-hosted-fee-authorization) and execution have only been tested in isolated environments and on local forks. Production capped debits remain disabled.
 
 **An exact, timely payment can start fulfillment once the shop verifies finalized evidence.** Sweeping can happen later. Until then, unswept funds remain at the order address. The shop tracks payment, delivery and treasury transfers separately.
 
 ### Set up a shop
 
 1. Back up the database, configuration and secrets. Review discounts before lowering the minimum. Database v2 retains a 1 USDT retail minimum. An existing v2 shop must first approve the v3 upgrade to a 0.1 USDT retail minimum in shop settings. Dealer deposits still require at least 1 BSC USDT.
-2. Save the payment mode and a public treasury address you control. Verify control and support for incoming contract transfers on every selected network, especially for contract wallets and exchange addresses. Address validation cannot prove ownership. Never enter a wallet private key or seed phrase in the shop. No Collect token or callback secret is required.
-3. Under the optional payment networks and tokens setting, keep BSC USDT and add at least one other choice on first activation. Check the [chain IDs and token contracts](#支持的链与代币), acknowledge control and confirm with the shop admin key. This upgrades the database to v4. Keep using v4-compatible software even if you later disable all optional choices.
-4. To change the treasury, save BSC USDT alone, change the address, then confirm each network again. Changes to enabled assets, mode and treasury apply to new orders only. Keep control of old treasuries and retain RPC access for historical orders until reconciled.
+2. For a quick store, enter your public EVM payout address once at deployment and choose a payment mode after claiming the shop. For D1, set both when opening the shop. Verify control and support for incoming contract transfers on every selected network, especially for contract wallets and exchange addresses. Address validation cannot prove ownership. Never enter a wallet private key or seed phrase in the shop. No Collect token or callback secret is required.
+3. Skip this step if you only accept BSC USDT. Under the optional payment networks and tokens setting, keep BSC USDT and add at least one other choice on first activation. Check the [chain IDs and token contracts](#支持的链与代币), acknowledge control and confirm with the shop admin key. This upgrades the database to v4. Keep using v4-compatible software even if you later disable all optional choices.
+4. Before changing the payout address, set all merchant sweep rules to manual and reconcile outstanding transactions. Save BSC USDT alone, change the address, then confirm each network again. If using an executor, update `SHOP_TREASURY` for embedded mode or `SWEEP_TREASURY` for standalone mode in Cloudflare. Then [check the connection and save each rule again](merchant-sweep.md#observe-before-enabling-transactions).
+
+Changes to enabled assets, mode and treasury apply to new orders only. Keep control of old treasuries and retain RPC access for historical orders until reconciled.
 
 ### Modes, RPCs and checks
 
 **New stores have no preselected mode.** Choose after claiming a quick store and backing up the admin key, or on the initial D1 setup form. The store cannot take orders until you confirm your choice. Upgrades preserve existing settings and order terms.
 
 - `direct` creates orders locally and uses the built-in public RPC for each chain. `delegated` creates orders locally and uses read-only nodes selected by the owner. Both can run without a Stapleport backend and still depend on RPCs and the on-chain Collect Hub.
-- The shared Hub is the default. For control over contract administration, deploy or reuse a [compatible Hub you manage](merchant-hub.md#english) for Direct and Delegated. Pin addresses per chain in the source before building the shop and signer. Keep old pins so earlier orders can be verified against the original contract. Sweep different Hubs separately. Hosted always uses the shared Hub.
+- The shared Hub is the default. For control over contract administration, deploy or reuse a [compatible Hub you manage](merchant-hub.md#english) for Direct and Delegated. Pin addresses per chain in the source before building the shop. The embedded executor uses the same pins. For standalone deployment, use the same source and pins. Keep old pins so earlier orders can be verified against the original contract. Sweep different Hubs separately. Hosted always uses the shared Hub.
 - `hosted` creates and queries Collect orders and independently verifies payment on the corresponding chain. Existing hosted sweeps may run when eligible.
 - Use the [RPC and server secret table](#选择收款方式). Before choosing Delegated, set the shop Worker secret `SHOP_RPC_URL` and refresh. Configure every enabled chain. New settings and new Delegated orders exclude `stapleport.com` and its subdomains. `SHOP_RPC_URL` applies only to BSC. There is no fallback to another chain, payment mode or treasury. Use a trusted public HTTPS hostname on the default port. IP literals, private hostnames, user credentials, queries, fragments and redirects are rejected. URL validation cannot verify DNS resolution or node integrity. Finalized blocks and historical contract state are required.
 - Save settings and run the shop health check for each enabled pair. Check the reported network, token, treasury, finalized block and recent scheduled task. A random temporary channel lets the shop read the Hub without creating an order or transferring funds. Only hosted mode also calls `GET /api/health` and checks that the chain is enabled. A pass does not establish wallet ownership, archive access or successful payment and sweeping.
@@ -139,7 +143,7 @@ The shop checks cumulative receipts, equal to the balance plus past gross sweeps
 
 `pending`, `partial` and `confirming` mean waiting for payment, insufficient payment and waiting for finality. Either `funded` or `collected` can start fulfillment at first verification. The order is fulfilled only once. Contact the merchant on `review` or `expired`. Released inventory cannot be reclaimed by a late transfer. In the [buyer order](./api.md#取货和恢复), `paid` may still require merchant delivery or supplier verification. Retrieve goods at `delivered`. Manual delivery and buyer retrieval must finish within seven days of order creation.
 
-Direct and Delegated start with manual sweeps. For [merchant-run automation](merchant-sweep.md#english), add a private signing Worker in your Cloudflare account and a separate gas wallet. Set batch thresholds, delays, submission intervals and fee limits per network and token at `/admin#sweep?merchant=1`. Observe simulations before enabling automatic execution. Eligible older delivered orders can be included. Funds remain at the order address while waiting.
+Direct and Delegated start with manual sweeps. Quick stores can use the [embedded automatic sweep executor](merchant-sweep.md#embedded-automatic-sweep-executor) after opening. For D1 or key isolation, use a [standalone sweep executor](merchant-sweep.md#standalone-sweep-executor). Both require a separate low-balance gas wallet. Never use the payout wallet key. Set batch thresholds, delays, submission intervals and fee limits per network and token at `/admin#sweep?merchant=1`. Observe simulations before enabling automatic execution. Eligible older delivered orders can be included. Funds remain at the order address while waiting.
 
 Hosted shops on the 0.1 minimum can estimate collection thresholds before enabling a pair. The current official threshold and the optional preview of new rules are separate. Trial limits are neither saved nor enforced on orders or execution. A quote cannot create an order, authorize a debit, guarantee a sweep or delay an existing executor. Budget for manual gas on small orders. See [sweeping and delayed receipts](./sweep.md#english).
 

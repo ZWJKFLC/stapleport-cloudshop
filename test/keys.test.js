@@ -403,23 +403,30 @@ test('accidentally pasted bot credentials are cleared without activating externa
 
 test('the generated installer keeps the same offline choices, pins the embedded program and excludes shop secrets', async () => {
   const output = mkdtempSync(join(tmpdir(), 'cloudshop-installer-'))
+  const gasFixture = 'test-only-gas-key'
   execFileSync(process.execPath, [join(import.meta.dirname, '../scripts/installer.mjs'), output], {
     cwd: tmpdir(),
-    env: { ...process.env, SHOP_KEY: fixture, TELEGRAM_BOT_TOKEN: botFixture },
+    env: { ...process.env, SHOP_KEY: fixture, TELEGRAM_BOT_TOKEN: botFixture, ['SWEEP_PRIVATE_KEY']: gasFixture },
   })
   const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const installer = readFileSync(join(output, 'CloudShop.html'), 'utf8')
   const program = readFileSync(join(output, 'cloud-shop.mjs'), 'utf8')
   assert.ok(!installer.includes(fixture) && !program.includes(fixture))
   assert.ok(!installer.includes(botFixture) && !program.includes(botFixture))
+  assert.ok(!installer.includes(gasFixture) && !program.includes(gasFixture))
   assert.ok(installer.includes(Buffer.from(program).toString('base64')))
   assert.equal(readFileSync(join(output, 'SHA256SUMS'), 'utf8'),
     digest(installer, 'hex') + '  CloudShop.html\n' + digest(program, 'hex') + '  cloud-shop.mjs\n')
   for (const wizard of [html, installer]) {
     assert.match(wizard, /手动 D1 版和快捷版都可以稍后连接 Telegram/)
     assert.match(wizard, /钱包直连、自托管或第三方委托、官方托管三种方案之一.*SHOP_RPC_URL/)
-    assert.match(wizard, /部署私有签名 Worker.*同一 Cloudflare 账号.*私有仓库.*后台项目名.*merchant-sweep\.md.*不要输入收款钱包私钥/)
-    assert.match(wizard, /Gas 钱包私钥只填入签名 Worker 的 Cloudflare Secret.*仅观察/)
+    assert.match(wizard, /网页店入口.*web.*只需.*SHOP_TREASURY.*EVM 公开地址.*开店无需钱包私钥/)
+    assert.match(wizard, /双栏入口.*TELEGRAM_BOT_TOKEN.*skip/)
+    assert.match(wizard, /独立低余额 Gas 钱包.*严禁使用收款钱包私钥或助记词.*切勿在本页或店铺后台输入私钥/)
+    assert.match(wizard, /快捷版内置自动归集执行器.*店铺 Worker.*只新增一个 Secret.*SWEEP_PRIVATE_KEY.*SHOP_TREASURY.*eoa:.*同一部署/)
+    assert.match(wizard, /手动 D1 版或需要隔离密钥的快捷版.*独立归集执行器.*同一 Cloudflare 账号.*私有仓库.*后台项目名.*SWEEP_TREASURY.*eoa:.*SWEEP_PRIVATE_KEY/)
+    assert.match(wizard, /先停旧执行器.*待确认交易.*merchant-sweep\.md.*仅观察/)
+    assert.doesNotMatch(wizard, /<(?:input|textarea)\b[^>]*SWEEP_PRIVATE_KEY/i)
     assert.match(wizard, /skip[\s\S]+0x…[\s\S]+Data Studio[\s\S]+eoa:0x…/)
     assert.ok(wizard.includes(`<b>${version}</b> 新店默认只收 BSC USDT，零售底价为 0.1 USDT`))
     assert.match(wizard, /没有预选项.*SHOP_RPC_URL.*升级保留原方案和历史订单/)

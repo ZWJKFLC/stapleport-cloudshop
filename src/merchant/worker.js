@@ -1,17 +1,8 @@
-import { DurableObject } from 'cloudflare:workers'
-import { merchantTick } from './runner.js'
+import { SweepKit } from './kit.js'
 
-export class MerchantSigner extends DurableObject {
-  #running = false
-
-  async tick() {
-    if (this.#running) return { state: 'waiting', reason: 'busy' }
-    this.#running = true
-    try {
-      return await merchantTick(this.env)
-    } finally {
-      this.#running = false
-    }
+export class MerchantSigner extends SweepKit {
+  constructor(state, env) {
+    super(state, env, env.SHOP_QUEUE, env.SWEEP_TREASURY)
   }
 }
 

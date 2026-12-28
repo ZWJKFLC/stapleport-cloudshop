@@ -11,8 +11,8 @@ export const ruleModes = new Map([
 
 const errors = new Map(Object.entries({
   merchant_changed: '收款地址、归集合约或归集规则已经改变。请刷新后重新核对。',
-  merchant_signer: '签名钱包与最近连接的 Worker 不符。请刷新后核对两个钱包地址。',
-  merchant_not_ready: '尚未确认签名 Worker 的连接。请检查配置并刷新。',
+  merchant_signer: '付费钱包与最近连接的自动归集执行器不符。请刷新后核对两个钱包地址。',
+  merchant_not_ready: '尚未确认自动归集执行器的连接。请检查配置并刷新。',
   merchant_rule: '归集条件无效。请检查金额、时间和费用上限。',
   merchant_pending: '还有待核对的交易。请先查看最近的归集记录，勿重复提交。',
   merchant_data: '无法核对自动归集资料。请刷新并检查店铺程序版本。',
@@ -40,19 +40,19 @@ const reasons = new Map(Object.entries({
   reverted: '原链交易执行失败。',
   busy: '本链有任务正在处理，请稍后刷新。',
   cooldown: '正在等待下次检查。',
-  signer_changed: '签名 Worker 的付费钱包有变化，请核对钱包地址。',
-  treasury_changed: '收款地址已变更，请核对签名 Worker 的绑定地址。',
+  signer_changed: '自动归集执行器的付费钱包有变化，请核对钱包地址。',
+  treasury_changed: '收款地址已变更，请核对自动归集执行器的绑定地址。',
   merchant_changed: errors.get('merchant_changed'),
   manual_review: '交易需要人工复核，请核对原链回执与收款钱包入账。',
   idle: '暂时没有符合条件的订单。',
   simulated: '模拟通过，未发送交易。',
   unavailable: '暂时无法检查，请稍后刷新。',
-  gas_key: '请在私有签名 Worker 中检查付费钱包配置。',
+  gas_key: '请检查自动归集执行器的付费钱包配置。',
   invalid_rows: '订单资料不一致，请核对原订单。',
   invalid_limits: '归集限制无效，请重新核对规则。',
-  invalid_treasury: '收款地址不匹配，请检查店铺和签名 Worker 的配置。',
+  invalid_treasury: '收款地址不匹配，请检查店铺和自动归集执行器的配置。',
   gas_wallet: '请检查独立付费钱包，不能使用收款钱包签名。',
-  chain_changed: '网络不符，请检查签名 Worker 的链配置。',
+  chain_changed: '网络不符，请检查自动归集执行器的链配置。',
   chain_stale: '区块时间异常，请检查节点同步状态。',
   contract: '无法核对链上合约，请检查网络和合约版本。',
   permission: '付费钱包没有归集权限，请核对链上授权。',
@@ -60,17 +60,36 @@ const reasons = new Map(Object.entries({
   simulation: '交易模拟未通过，请核实余额、权限及合约状态。',
   base_fee: '暂时无法核对 Base 的附加费用。',
   rpc: '无法读取区块链，请检查该网络的节点状态。',
-  signing: '未完成签名，请检查私有 Worker 配置和钱包状态。',
+  signing: '未完成签名，请检查自动归集执行器配置和钱包状态。',
   invalid_record: '无法核对交易记录，请查原链交易及入账。',
 }))
 
 export function reasonText(reason) {
   if (!reason || reason === 'ok') return ''
-  return reasons.get(reason) ?? '当前状态需要核实，请刷新并检查私有 Worker 的运行情况。'
+  return reasons.get(reason) ?? '当前状态需要核实，请刷新并检查自动归集执行器的运行情况。'
 }
 
 const time = (value) => Number.isSafeInteger(value) && value > 0 && value <= 8640000000000000
 const address = (value) => wallet(value).toLowerCase()
+
+const executorIssues = new Map(Object.entries({
+  gas_key: 'Gas 钱包私钥无效。请在 Cloudflare 检查 SWEEP_PRIVATE_KEY，切勿在本页填写私钥。',
+  gas_wallet: 'Gas 钱包不能与收款钱包相同。请改用本店专用的独立低余额钱包。',
+  invalid_treasury: '开店收款地址无效。请在 Cloudflare 核对店铺的 SHOP_TREASURY。',
+  treasury_changed: 'SHOP_TREASURY 与本店收款地址不一致。请先核清在途交易，再核对店铺配置。',
+  executor_conflict: '自动归集执行器冲突。请勿同时运行内置和独立执行器。',
+}))
+
+function executorState(value, signer) {
+  if (value === undefined)
+    return { embedded: false, configured: false, issue: null, kind: signer ? 'standalone' : null }
+  const { embedded, configured, issue, kind } = value ?? {}
+  if (typeof embedded !== 'boolean' || typeof configured !== 'boolean' ||
+    (issue !== null && !executorIssues.has(issue)) || ![null, 'embedded', 'standalone'].includes(kind) ||
+    (!embedded && (kind === 'embedded' || configured)) || Boolean(signer) !== Boolean(kind))
+    return { embedded: false, configured: false, issue: 'merchant_data', kind: null }
+  return { embedded, configured, issue, kind }
+}
 
 function hubAvailable(rule, market, treasury) {
   if (rule.hubUnavailable) return false
@@ -103,17 +122,23 @@ export function merchantState(data, shop) {
     treasury: address(data.signer.treasury),
     lastSeen: data.signer.lastSeen,
   }
+  const executor = executorState(data.executor, signer)
   const opened = performance.now()
   function connectionIssue() {
-    if (!signer) return '尚未收到签名 Worker 的连接。配置完成后请刷新。'
-    if (signer.treasury !== treasury) return '签名 Worker 绑定了其他收款地址。请检查配置。'
+    if (executor.issue) return executorIssues.get(executor.issue) ?? errors.get('merchant_data')
+    if (executor.kind === 'embedded' && !executor.configured)
+      return '店铺已移除内置执行器的 Secret。上次连接记录仅供核对。'
+    if (executor.configured && executor.kind !== 'embedded')
+      return '已配置内置执行器，正在等待首次连接。约 1 分钟后请点「检查连接」。'
+    if (!signer) return '尚未收到自动归集执行器的连接。配置完成后请刷新。'
+    if (signer.treasury !== treasury) return '自动归集执行器绑定了其他收款地址。请检查配置。'
     if (signer.address === treasury) return '请为网络费单独准备一个小额钱包，与收款钱包分开。'
     if (!time(signer.lastSeen) || signer.lastSeen > data.now ||
       data.now - signer.lastSeen + performance.now() - opened > 600000)
-      return '最近 10 分钟内未确认连接，请刷新并检查签名 Worker 的定时任务。'
+      return '最近 10 分钟内未确认连接，请刷新并检查自动归集执行器的定时任务。'
     return ''
   }
-  return { treasury, signer, rules, jobs: data.jobs, connectionIssue }
+  return { treasury, signer, executor, rules, jobs: data.jobs, connectionIssue }
 }
 
 export function fromWei(value, gwei = false) {
@@ -140,7 +165,7 @@ export function merchantRequest(state, rule, key, fields) {
   const { treasury, signer } = state
   const base = { treasury, marketId, version, ...(rule.selfHub && { selfHub: rule.selfHub }) }
   if (!fields) return { ...base, mode: 'manual', key: adminKey(key) }
-  check(hubAvailable(rule, rule.market, treasury), '本链归集合约不可用，请检查店铺和签名 Worker 的配置。')
+  check(hubAvailable(rule, rule.market, treasury), '本链归集合约不可用，请检查店铺和自动归集执行器的配置。')
   const issue = state.connectionIssue()
   check(!issue, issue)
   const { mode, minimum, acknowledged } = fields

@@ -1,6 +1,6 @@
 # CloudShop · 浏览器与 Worker 接口
 
-[v0.4.0 收款方案](payment.md#选择收款方式) · [多链收款](markets.md) · [商家自动归集](merchant-sweep.md) · [English API notes](#english)
+[收款方案](payment.md#选择收款方式) · [多链收款](markets.md) · [商家自动归集](merchant-sweep.md) · [English API notes](#english)
 
 ## 店铺版本与金额
 
@@ -280,9 +280,12 @@ v4 报表有以下补充规则。
 
 ### 商家自动归集
 
-- `GET /merchant-sweep` 返回 `{treasury,now,signer,rules,jobs}`，仅用于管理直连和委托单。`signer` 是 `null` 或 `{address,treasury,lastSeen}`。规则标记 `hubUnavailable:true` 时先检查该链的合约配置，仅可暂停。`hubChanged:true` 表示原规则与当前 Hub 不一致，调度已暂停。核对新合约后重新保存规则。`jobs` 按哈希合并最近 20 笔和所有在途任务。`pending` 或 `review` 阻止同链新交易。`/sweep` 的 `merchantLocked:true` 表示禁止手动归集或导出，请先核账。
-- `POST /merchant-sweep` 传 `{key,treasury,marketId,version,mode}`，用管理钥匙和当前规则版本确认。`manual` 暂停已有规则，不能撤回已登记交易。`observe` 仅模拟，`auto` 允许签名广播。两者另传 `signer` 地址、`acknowledged:true` 和[六项规则参数](merchant-sweep.md)。`minimum` 用十进制金额字符串，`delayMinutes`、`intervalMinutes` 和 `dailyLimit` 用整数，`maxGasPriceWei` 和 `maxFeeWei` 用正整数 wei 字符串。启用观察或自动执行时，若当前规则返回 `selfHub`，须一并传回原值，使用公用 Hub 时省略该字段。签名 Worker 需在最近 10 分钟内连接，地址须与国库不同。私钥不通过 API 提交。
-- 成功返回 `{ok:true,version}`。`400 merchant_rule` 核对字段，`409 merchant_changed` 重读面板，`409 merchant_not_ready` 或 `merchant_signer` 核对私有连接与钱包，`409 merchant_pending` 先核清在途交易。演示店不可用。
+- `GET /merchant-sweep` 返回 `{treasury,now,signer,executor,rules,jobs}`，仅用于管理直连和委托单。`signer` 是 `null` 或 `{address,treasury,lastSeen}`。托管单不入队。
+- v0.5.0 新增 `executor:{embedded,configured,kind,issue}`。`embedded` 表示部署支持内置执行器，`configured` 表示店铺 Worker 已设置内置密钥，两者均为布尔值。D1 版两者均为 `false`。`kind` 是上次连接方式 `embedded`、`standalone`，无记录时为 `null`。结合 `signer.lastSeen` 核对连接时效。
+- `issue` 为 `null` 或 `gas_key`（Gas 钱包私钥无效）、`gas_wallet`（与收款地址相同）、`invalid_treasury`（收款地址无效）、`treasury_changed`（与店铺收款地址不符）、`executor_conflict`（执行器冲突或无法核对）。`null` 不保证执行器在线。参见[切换执行器](merchant-sweep.md#切换执行器)。
+- 规则标记 `hubUnavailable:true` 时先检查该链的合约配置，仅可暂停。`hubChanged:true` 表示原规则与当前 Hub 不一致，调度已暂停。核对新合约后重新保存规则。`jobs` 按哈希合并最近 20 笔和所有在途任务。`pending` 或 `review` 阻止同链新交易。`/sweep` 的 `merchantLocked:true` 表示禁止手动归集或导出，请先核账。
+- `POST /merchant-sweep` 传 `{key,treasury,marketId,version,mode}`，用管理钥匙和当前规则版本确认。`manual` 暂停已有规则，不能撤回已登记交易。`observe` 仅模拟，`auto` 允许签名广播。两者另传 `signer` 地址、`acknowledged:true` 和[六项规则参数](merchant-sweep.md)。`minimum` 用十进制金额字符串，`delayMinutes`、`intervalMinutes` 和 `dailyLimit` 用整数，`maxGasPriceWei` 和 `maxFeeWei` 用正整数 wei 字符串。启用观察或自动执行时，若当前规则返回 `selfHub`，须一并传回原值，使用公用 Hub 时省略该字段。自动归集执行器须在最近 10 分钟内连接，方式与配置一致且 `issue` 为 `null`，Gas 钱包与收款地址须不同。API 不接收私钥或 `executor` 配置。
+- 成功返回 `{ok:true,version}`。`400 merchant_rule` 核对字段，`409 merchant_changed` 重读面板，`409 merchant_not_ready` 或 `merchant_signer` 核对执行器、连接与钱包，`409 merchant_pending` 先核清在途交易。演示店不可用。
 
 ## 作为独角的上游
 
@@ -307,7 +310,7 @@ v4 报表有以下补充规则。
 
 ### Store versions and payment markets
 
-For CloudShop `v0.4.0`, see [Payment markets](markets.md#english). Use same-origin HTTPS and send browser POSTs as JSON without query parameters. Send `{}` for an empty body. Failed requests return a non-2xx response with `{error}`. Times are UTC milliseconds. Admin paths below start with `/api/admin` and require the owner's session.
+See [Payment markets](markets.md#english). Use same-origin HTTPS and send browser POSTs as JSON without query parameters. Send `{}` for an empty body. Failed requests return a non-2xx response with `{error}`. Times are UTC milliseconds. Admin paths below start with `/api/admin` and require the owner's session.
 
 `GET /dashboard` returns the retail floor as `retailMinimum`. It applies to regular and sale prices, the total at each quantity threshold and the final discounted amount. Distributor deposits still use BSC USDT with a minimum of 1 USDT. A first loyalty claim still requires a qualifying order worth at least 1 USDT.
 
@@ -359,7 +362,15 @@ The response is `{ok:true,market,amount,checkedAt,live,preview}`.
 
 ### Merchant-run sweeps
 
-`GET /merchant-sweep` returns `{treasury,now,signer,rules,jobs}` for Direct and Delegated orders. `POST /merchant-sweep` takes `{key,treasury,marketId,version,mode}` and returns `{ok:true,version}`. Use `manual` to pause an existing rule. For `observe` (simulation) or `auto` (execution), include the separate gas wallet address as `signer`, `acknowledged:true` and the [six rule fields](merchant-sweep.md#english). Use a decimal amount string for `minimum`, integers for `delayMinutes`, `intervalMinutes` and `dailyLimit`, and positive integer wei strings for `maxGasPriceWei` and `maxFeeWei`. A rule with `hubUnavailable:true` can only be paused until the Hub configuration is fixed. If `hubChanged:true`, scheduling is paused. Verify the new contract before saving the rule again. For `observe` and `auto`, echo the current rule’s `selfHub` when present. Omit it for the shared Hub. Verify the signer connected within ten minutes. Never submit a private key. A `pending` or `review` job blocks new automatic transactions on that network. Skip `/sweep` rows with `merchantLocked:true` for manual sweeps and exports. Pausing cannot cancel recorded transactions. Group manual sweeps by network, token, original treasury and Hub. `/sweep` rows omit `selfHub` for the shared Hub.
+`GET /merchant-sweep` returns `{treasury,now,signer,executor,rules,jobs}` for Direct and Delegated orders. Hosted orders stay outside this queue. `signer` is `null` or `{address,treasury,lastSeen}`.
+
+CloudShop v0.5.0 adds `executor:{embedded,configured,kind,issue}`. The booleans `embedded` and `configured` indicate support for embedded execution and the presence of its key on the shop Worker. Both are `false` on D1. `kind` is the last connection type (`embedded` or `standalone`) or `null` without a record. Check `signer.lastSeen` for freshness.
+
+`issue` can be `null`, `gas_key` (invalid gas key), `gas_wallet` (same as payout wallet), `invalid_treasury` (invalid payout address), `treasury_changed` (different from saved payout address) or `executor_conflict` (conflicting or unverifiable executor). `null` alone does not establish a live connection. See [switching steps](merchant-sweep.md#switch-executors).
+
+`POST /merchant-sweep` takes `{key,treasury,marketId,version,mode}` and returns `{ok:true,version}`. Use `manual` to pause an existing rule. For `observe` (simulation) or `auto` (execution), include the separate gas wallet address as `signer`, `acknowledged:true` and the [six rule fields](merchant-sweep.md#english). Use a decimal amount string for `minimum`, integers for `delayMinutes`, `intervalMinutes` and `dailyLimit`, and positive integer wei strings for `maxGasPriceWei` and `maxFeeWei`. A rule with `hubUnavailable:true` can only be paused until the Hub configuration is fixed. If `hubChanged:true`, scheduling is paused. Verify the new contract before saving the rule again. For `observe` and `auto`, echo the current rule’s `selfHub` when present. Omit it for the shared Hub. Verify an executor connection within ten minutes, a matching deployment type and `issue:null`. Never submit a private key or an `executor` configuration. A `pending` or `review` job blocks new automatic transactions on that network. Skip `/sweep` rows with `merchantLocked:true` for manual sweeps and exports. Pausing cannot cancel recorded transactions. Group manual sweeps by network, token, original treasury and Hub. `/sweep` rows omit `selfHub` for the shared Hub.
+
+Check the fields for `400 merchant_rule`, refresh for `409 merchant_changed`, verify the executor, connection and wallets for `409 merchant_not_ready` or `merchant_signer`, and reconcile outstanding transactions for `409 merchant_pending`. Demos disable this feature.
 
 ### Orders, receipts and rate limits
 

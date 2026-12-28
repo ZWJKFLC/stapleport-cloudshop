@@ -2,12 +2,12 @@
 
 [English upgrade guide](#upgrading-an-existing-store) · [快捷版安装](quick.md) · [D1 安装](dashboard.md)
 
-**CloudShop 0.4.0 和 0.3.0** 新店使用 v3，**0.2.0** 新店使用 v2。更新程序前，请先核对原店的数据库版本。下表中的 v1–v4 是店铺数据库的 `app_meta.version`，与程序版本、Wrangler 的 Durable Objects 迁移标签和收款设置修订号分别管理。
+**[CloudShop 0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)、0.4.0 和 0.3.0** 新店使用 v3，**0.2.0** 新店使用 v2。更新程序前，请先核对原店的数据库版本。下表中的 v1–v4 是店铺数据库的 `app_meta.version`，与程序版本、Wrangler 的 Durable Objects 迁移标签和收款设置修订号分别管理。
 
 | 操作 | 完成后的数据库 | 零售底价 | 新零售订单 |
 | --- | --- | --- | --- |
-| 0.2.0 新店，或两版首次校验原公开版 v1 库 | v2 | 1 USDT | BSC USDT |
-| 0.4.0、0.3.0 新店，或 v2 店主确认[小额零售升级](#小额零售升级) | v3 | 0.1 USDT | BSC USDT |
+| 0.2.0 新店，或升级时首次校验原公开版 v1 库 | v2 | 1 USDT | BSC USDT |
+| 0.5.0、0.4.0、0.3.0 新店，或 v2 店主确认[小额零售升级](#小额零售升级) | v3 | 0.1 USDT | BSC USDT |
 | v3 店主首次保存[其他收款选项](#多链收款升级) | v4 | 0.1 USDT | 保留 BSC USDT，可另选网络与币种 |
 
 原店按[原店升级](#原店升级)操作。从其他店迁入未售卡密，先[划定批次](#先确定批次)，再选[通用六列表格](#通用六列表格)或 [Dujiao-Next 八列 CSV](#dujiao-next-八列-csv)。保留旧商品网址另用[五列跳转表](#批量迁移旧路径)。三种表格均不能恢复整店。
@@ -16,22 +16,27 @@
 
 快捷版与 D1 版之间不会自动迁移。旧的试验库即使版本号相同，也可能缺少英文商品页或人工表单等结构。自行改过表结构或用过试验版时，先在隔离副本核对兼容性。升级与失败回滚测试使用本地 SQLite Durable Objects 和 D1 的合成数据。真实店铺容量、线上建单、支付和归集成本仍需单独验证。
 
-**从 0.3.0 升到 0.4.0，原店保留收款方案。** 只有首次开店才须选择钱包直连、自托管或第三方委托、官方托管。已开账单仍按原收款方案、收款地址、网络、代币、通道和 Hub 处理。直连和委托新增可选的[商家自动归集](merchant-sweep.md)，只升级店铺不会开启自动执行。
+**升级保留原店收款方案。** 只有首次开店才须选择钱包直连、自托管或第三方委托、官方托管。已开账单仍按原收款方案、收款地址、网络、代币、通道和 Hub 处理。直连和委托可选[商家自动归集](merchant-sweep.md)，只升级店铺不会开启自动执行。
 
 **委托收款请先核对节点。** 如果原店使用 Stapleport 域名的 RPC，升级前请为相应网络换用[独立的 HTTPS 只读节点](payment.md#选择收款方式)，并复查旧单。仅修改店名或暂停营业可保留原方案。重新选择委托或创建委托新单时会检查独立节点。
 
 1. **核对原库。** 在 ShopStore 的 `store` 或所绑定的 D1 执行只读查询 `SELECT version FROM app_meta WHERE id=1`。原公开版 `7dbc0dd` 应返回 `1`，未升级的 0.2.0 店应返回 `2`。在「店铺设置」关闭「开放营业」，核对待付款、待交付、待复核和待归集的订单。暂停营业后旧订单仍可能到账或变更状态。若已启用商家自动归集，请另行暂停每条规则。暂停不会撤回已登记的交易，核清原链回执和国库入账后再升级。
-2. **在部署前完成备份。** 保存原程序、配置、完整数据库备份及配套密钥的恢复资料，记下备份时间并核实能否恢复。快捷版保留原 ShopStore、ShopVault 及绑定，店铺加密密钥在 ShopVault。手动版保留原 `DB` 指向的 D1、原 `SHOP_KEY` 和 Cron，源码部署继续用 `wrangler.d1.jsonc`。单靠 `admin_` 管理钥匙或订单 CSV 无法还原加密库存。
-3. **更新原 Worker。** 保留原店网址。不要点新店部署按钮、改绑空库、重建对象或重新生成密钥。源码快捷版沿用原 `wrangler.jsonc` 和 `npm run deploy`，D1 源码版核对原库 ID 后用 `npm run deploy:d1`。程序与页面资源同时更新。D1 粘贴版从[同版安装包](dashboard.md#从源码生成单文件)复制完整程序。首次校验 v1 库时会自动升级至 v2，定时任务也可能先触发。更新到 0.4.0 时，兼容的 v2、v3、v4 库保持原版本。重新登录原 `/admin` 后复查版本，勿手改版本号。
+2. **在部署前完成备份。** 保存原程序、配置、完整数据库备份及配套密钥的恢复资料，记下备份时间并核实能否恢复。快捷版保留原 ShopStore、ShopVault、已有的 SweepExecutor 及其绑定，店铺加密密钥在 ShopVault。手动版保留原 `DB` 指向的 D1、原 `SHOP_KEY` 和 Cron，源码部署继续用 `wrangler.d1.jsonc`。单靠 `admin_` 管理钥匙或订单 CSV 无法还原加密库存。
+3. **更新原 Worker。** 保留原店网址。不要点新店部署按钮、改绑空库、重建对象或重新生成密钥。快捷版按下方说明核对 `wrangler.jsonc` 后用 `npm run deploy`。D1 源码版核对原库 ID 后用 `npm run deploy:d1`。程序与页面资源同时更新。D1 粘贴版从[同版安装包](dashboard.md)复制完整程序。首次校验 v1 库时会自动升级至 v2，定时任务也可能先触发。更新到 0.5.0 时，兼容的 v2、v3、v4 库保持原版本。重新登录原 `/admin` 后复查版本，勿手改版本号。
 4. **核对后再营业。** 检查收款地址、验款方式、开店自检、原订单和商品的可售、占用、已售数量。从 v1 升级后，在「卡密批次」中，每款商品的旧卡密各归入一个「升级前库存」批次，无法还原原来的导入日期或批次。核对工单、优惠、机器人及供货关系后再开放营业。
 
-若看到空店、`key_mismatch` 或升级异常，请暂停新购和导入，保留旧订单访问途径，核对原数据库、密钥、配置及版本。回滚程序前先停用签名 Worker 并核清在途交易。**仅切回旧程序无法撤销数据库升级。** 恢复旧备份前，从备份时间起逐笔核对付款、发货、采购扣款、库存变化和在途归集，避免遗漏订单、重复采购或重复发卡。
+若看到空店、`key_mismatch` 或升级异常，请暂停新购和导入，保留旧订单访问途径，核对原数据库、密钥、配置及版本。回滚程序前先暂停全部归集规则、核清在途交易并停用自动归集执行器。**仅切回旧程序无法撤销数据库升级。** 恢复旧备份前，从备份时间起逐笔核对付款、发货、采购扣款、库存变化和在途归集，避免遗漏订单、重复采购或重复发卡。
 
-首次添加签名端请在升级店铺后按[商家自动归集](merchant-sweep.md)设置。已有签名端请用[同版源码与原配置](merchant-sweep.md#用同版源码配置签名-worker)升级原签名 Worker，勿用新建按钮重复部署。核对独立 Gas 钱包、收款地址、`SWEEP_ENGINE`、`SHOP_QUEUE` 指向的店铺 `MerchantQueue` 和每分钟的 Cron。保留店内归集规则、任务与交易哈希，勿用旧备份重新发送。使用[商家自有 Hub](merchant-hub.md)时，在店铺与签名 Worker 的构建配置中保留历次地址。恢复前检查当前国库和 Hub 下符合条件的直连和委托旧单，包含切换方案或停用币种前已交付的订单。按链和代币先观察模拟，再逐项恢复自动执行。官方托管单不加入该队列。
+### 0.5.0 的执行器与迁移
+
+- **快捷版保留原 Worker 名、绑定和迁移历史。** 保留 `v1` 的 `SHOP_VAULT` → `ShopVault` 和 `SHOP_STORE` → `ShopStore`。对照 0.5.0 的 `wrangler.jsonc` 补齐 `SWEEP_ENGINE` → `SweepExecutor` 及追加迁移 `v2`（`new_sqlite_classes: ["SweepExecutor"]`）。共三个 SQLite Durable Object 类，继续用 Alarm，无需 Cron。此处的 `v2` 不会改变 `app_meta.version`。
+- **已有独立执行器**。在[同版源码和原配置](merchant-sweep.md#用同版源码独立部署)上更新原私有 Worker，别再新建。独立执行器保留自身的 `v1`、`SWEEP_ENGINE` → `MerchantSigner`、`SHOP_QUEUE` → 本店 `MerchantQueue`、每分钟 Cron 和原有两项配置 `SWEEP_PRIVATE_KEY`、`SWEEP_TREASURY`。店铺 Worker 不添加该私钥。D1 店继续用独立部署，勿给 D1 店铺配置快捷版的绑定或迁移。
+- **首次使用内置方式**。升级店铺后按[内置自动归集执行器](merchant-sweep.md#内置自动归集执行器)设置。若从独立部署切换，先将全部观察和自动规则改为手动，核清所有在途交易，停原执行器的 Cron，距最后一次连接超过 10 分钟后再配置内置密钥。反向切换先移除原店铺的归集密钥，完整顺序见[切换执行器](merchant-sweep.md#切换执行器)。
+- **恢复前核对**。保留店内规则、任务与交易哈希，勿用旧备份重新发送。在店铺和独立执行器的源码中保留[商家自管 Hub](merchant-hub.md)的历次地址。核对收款地址、独立 Gas 钱包和未结旧单，包含切换方案或停用币种前已交付的直连与委托订单。按链和代币先保存「仅观察」，再逐项确认自动执行。官方托管单不加入该队列。
 
 ## 小额零售升级
 
-0.4.0 空库直接建立 v3。已有 v2 店保留原价下限，普通访问、调度和重新登录都不会启用小额零售。v3、v4 的商品价、活动价、每档起购总额和优惠后实付最低 0.1 USDT。分销预存仍走 BSC USDT，最低 1 USDT。
+新店空库直接建立 v3。已有 v2 店保留原价下限，普通访问、调度和重新登录都不会启用小额零售。v3、v4 的商品价、活动价、每档起购总额和优惠后实付最低 0.1 USDT。分销预存仍走 BSC USDT，最低 1 USDT。
 
 1. 按[原店升级](#原店升级)的备份流程保留程序、数据和密钥恢复资料。升级前核对优惠券及会员折扣。原商品价格不会被改写，不过旧优惠可能开始适用于实付不足 1 USDT 的订单。
 2. 选择低流量时段，在「店铺设置 → 零售底价」展开「启用 0.1 USDT 零售底价」。填写管理钥匙后确认升级。继续使用原底价时无需操作。
@@ -47,11 +52,14 @@
 
 ## Upgrading an existing store
 
-- **Back up first.** Pause new sales. If using merchant-run sweeps, pause each rule separately and reconcile in-flight transactions before updating. Record open orders and save the original code, full database, settings and key recovery material. Keep the Worker URL. Quick stores need the original ShopStore and ShopVault. D1 stores need the original `DB`, `SHOP_KEY` and Cron. Never use a new-store button to update a store. For source installs, deploy code and assets together using [`npm run deploy` for quick stores](quick.md#quick-deployment-from-source) or [`npm run deploy:d1` for D1](dashboard.md#english-d1-guide). For a pasted D1 install, replace the full bundle. Stop any signer and reconcile pending transactions before rolling back code. Reverting code alone cannot undo a database upgrade. Reconcile all payments, deliveries, purchases, inventory changes and sweeps since the backup before any restore.
-- **Upgrading from 0.3.0 to 0.4.0 preserves your payment mode.** Only new stores must choose Direct, Delegated or Hosted during initial setup. Each invoice keeps its original mode, treasury, network, token, channel and Hub. Upgrading alone never enables the new [merchant-run sweeps](merchant-sweep.md#english) for Direct and Delegated.
+- **Back up first.** Pause new sales. If using merchant-run sweeps, pause each rule separately and reconcile in-flight transactions before updating. Record open orders and save the original code, full database, settings and key recovery material. Keep the Worker URL. Quick stores need the original ShopStore, ShopVault and any existing SweepExecutor bindings. D1 stores need the original `DB`, `SHOP_KEY` and Cron. Never use a new-store button to update a store. For source installs, deploy code and assets together using [`npm run deploy` for quick stores](quick.md#quick-deployment-from-source) or [`npm run deploy:d1` for D1](dashboard.md#english-d1-guide). For a pasted D1 install, replace the full bundle. Pause all sweep rules, reconcile pending transactions and stop the executor before rolling back code. Reverting code alone cannot undo a database upgrade. Reconcile all payments, deliveries, purchases, inventory changes and sweeps since the backup before any restore.
+- **Upgrading preserves your payment mode.** Only new stores must choose Direct, Delegated or Hosted during initial setup. Each invoice keeps its original mode, treasury, network, token, channel and Hub. Upgrading alone never enables [merchant-run sweeps](merchant-sweep.md#english) for Direct and Delegated.
 - **Check Delegated RPCs.** If a shop uses an RPC on a Stapleport domain, switch each affected network to an [independent HTTPS read RPC](payment.md#modes-rpcs-and-checks) before upgrading and recheck old orders. Renaming or pausing a store can preserve the old mode. Selecting Delegated again or creating new Delegated orders requires independent RPCs.
-- **Set up a first signer after upgrading the shop.** If you already have one, update it in place with [matching source and the original configuration](merchant-sweep.md#configure-the-signer-from-matching-source). Skip the new deployment button. Before resuming sweeps, verify the gas wallet, treasury, `SWEEP_ENGINE`, `SHOP_QUEUE` binding to the shop’s `MerchantQueue` and one-minute Cron. Retain rules, jobs and transaction hashes. Avoid resending from a backup. Retain earlier [merchant-managed Hub](merchant-hub.md#english) addresses in the shop and signer builds. Review eligible delivered Direct and Delegated orders for the current treasury and Hub, including orders placed before a mode change or token was disabled. Observe simulations before reenabling each rule. Hosted orders stay outside this queue.
-- **Check the database.** Run `SELECT version FROM app_meta WHERE id=1` in ShopStore (`store`) or D1 before and after deployment. CloudShop 0.2.0 starts at v2, with a 1 USDT retail minimum. CloudShop 0.4.0 upgrades v1 to v2 on first validation, including a scheduled run, and preserves compatible v2, v3 and v4 databases. Both 0.3.0 and 0.4.0 start new stores at v3. On v2, review discounts, allow extra space for rebuilding five tables, then use 「店铺设置 → 零售底价 → 启用 0.1 USDT 零售底价」 and confirm with the admin key if you want v3. Distributor deposits stay on BSC USDT with a 1 USDT minimum.
+- **Quick stores upgrading to [CloudShop v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0).** Before deployment, retain the Worker name, migration history and `v1` bindings `SHOP_VAULT` → `ShopVault` and `SHOP_STORE` → `ShopStore`. Match the new `wrangler.jsonc` by adding `SWEEP_ENGINE` → `SweepExecutor` and appending migration `v2` with `new_sqlite_classes: ["SweepExecutor"]`. All three SQLite-backed Durable Object classes run in one app using Alarms without Cron. This migration tag leaves `app_meta.version` unchanged.
+- **Existing standalone sweep executor.** Upgrade the original private Worker in place using [matching source and configuration](merchant-sweep.md#deploy-from-matching-source). Retain its own `v1` migration, `SWEEP_ENGINE` → `MerchantSigner`, `SHOP_QUEUE` → the shop’s `MerchantQueue`, one-minute Cron and `SWEEP_PRIVATE_KEY` and `SWEEP_TREASURY` settings. Keep the gas key out of the shop Worker. D1 shops support only standalone deployment. Skip the quick store bindings and migrations on D1.
+- **First embedded setup.** After upgrading the quick store, follow the [embedded executor guide](merchant-sweep.md#embedded-automatic-sweep-executor). To switch from standalone, set all observe and automatic rules to manual, reconcile all outstanding transactions, stop the old executor’s Cron and wait more than ten minutes after its last connection before adding the embedded key. In the opposite direction, remove the old shop’s sweep key at the corresponding step. See [switching steps](merchant-sweep.md#switch-executors).
+- **Before resuming automation**, retain rules, jobs and transaction hashes and avoid resending from a backup. Retain earlier [merchant-managed Hub](merchant-hub.md#english) addresses in the shop and standalone executor builds. Verify both wallets and review eligible delivered Direct and Delegated orders, including orders placed before a mode change or token was disabled. Save each rule in observe mode before enabling automation. Hosted orders stay outside this queue.
+- **Check the database.** Run `SELECT version FROM app_meta WHERE id=1` in ShopStore (`store`) or D1 before and after deployment. CloudShop 0.2.0 starts at v2, with a 1 USDT retail minimum. CloudShop 0.5.0 upgrades v1 to v2 on first validation, including a scheduled run, and preserves compatible v2, v3 and v4 databases. Versions 0.3.0, 0.4.0 and 0.5.0 start new stores at v3. On v2, review discounts, allow extra space for rebuilding five tables, then use 「店铺设置 → 零售底价 → 启用 0.1 USDT 零售底价」 and confirm with the admin key if you want v3. Distributor deposits stay on BSC USDT with a 1 USDT minimum.
 - **Enable [additional payment options](markets.md) on v3.** Under 「店铺设置 → 收款网络与币种（可选）」 keep BSC USDT and add at least one option. Verify control of the same wallet for every chain and token. Configure each [delegated RPC](payment.md#modes-rpcs-and-checks) first. Tick the acknowledgement, enter the admin key and confirm. Check for v4 and test each option under 「开店自检」. The settings revision starts at 1 and is separate from the schema version. If a save conflicts or times out, refresh settings and recheck the schema before retrying. Local tests used synthetic data only.
 - **Keep v4-compatible software.** Even after saving BSC USDT alone, new retail orders require `marketId` and `expectedAmount`. Save BSC USDT alone before changing wallets. Keep the old routes and RPCs available for open orders, sweeps and receipts. Changing code alone cannot undo a database upgrade.
 
