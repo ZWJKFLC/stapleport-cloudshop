@@ -13,6 +13,9 @@ const endWalletClaim = `CREATE TRIGGER IF NOT EXISTS end_wallet_claim AFTER UPDA
 
 const walletTag = (ctx, code, treasury) => tag(ctx, 'wallet:first', code + ':' + treasury)
 
+const pendingMode = `ALTER TABLE shop ADD COLUMN payment_pending INTEGER NOT NULL DEFAULT 1
+  CHECK(payment_pending=0 OR (payment_pending=1 AND open=0))`
+
 export function quickSettings(env) {
   if (env.TELEGRAM_BOT_TOKEN === 'demo' && env.SHOP_TREASURY === 'demo') return { demo: true }
   requireThat(env.SHOP_TREASURY, 503, 'setup_required')
@@ -31,7 +34,8 @@ export async function initialize(ctx) {
     const settings = quickSettings(ctx.env)
     const now = nowOf(ctx)
     const claim = id('claim_') + id()
-    await ctx.db.batch([
+    const setup = [
+      ...(!settings.demo ? [sql(ctx.db, pendingMode)] : []),
       sql(ctx.db, activationTable),
       sql(ctx.db, endWalletClaim),
       sql(
@@ -44,16 +48,22 @@ export async function initialize(ctx) {
       sql(
         ctx.db,
         `INSERT OR IGNORE INTO shop(id,name,headline,notice,support,open,payment_mode,treasury,created,updated)
-         VALUES(1,?,?,?,'',?,'hosted',?,?,?)`,
+         VALUES(1,?,?,?,'',0,?,?,?,?)`,
         settings.demo ? 'CloudShop · 部署演示' : 'CloudShop',
         settings.demo ? '只读演示 · 暂不接单' : '',
         settings.demo ? '本店仅用于验证部署。请勿转账或提交资料。' : '',
-        +!settings.demo,
+        settings.demo ? 'hosted' : 'direct',
         settings.treasury ?? '',
         now,
         now,
       ),
-    ])
+    ]
+    try {
+      await ctx.db.batch(setup)
+    } catch (error) {
+      if (!/duplicate column name: payment_pending/.test(error?.message) ||
+          !await one(ctx.db, 'SELECT id FROM shop WHERE id=1')) throw error
+    }
   }
   const record = await one(ctx.db, 'SELECT demo FROM shop_activation WHERE id=1')
   requireThat(record?.demo === 0 || record?.demo === 1, 503, 'setup_required')

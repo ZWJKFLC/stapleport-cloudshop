@@ -19,12 +19,14 @@ import {
 } from './basic.js'
 import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
 import { shopMarkets, supported } from './markets.js'
-import { payoutAddress, validateRpcUrl } from './payment/index.js'
+import { payoutAddress } from './payment/index.js'
+import { checkedMode } from './onboarding.js'
 import { mediaFields } from './media.js'
 import { confirm, missingDatabase, ready } from './auth.js'
 import { cleanCode, stockBatch } from './inventory.js'
 import { listProducts, productRow, productSettings } from './retail.js'
 export { listProducts }
+export { rpcConfigured } from './onboarding.js'
 export { couponCode, coupon, coupons } from './promotions.js'
 
 export async function getShop(ctx, admin = false) {
@@ -42,6 +44,7 @@ export async function getShop(ctx, admin = false) {
   }
   if (!row) return null
   const { name, headline, notice, support, open, treasury } = row
+  const pending = row.payment_pending === 1
   return {
     name,
     headline,
@@ -51,7 +54,8 @@ export async function getShop(ctx, admin = false) {
     ...(row.theme && row.theme !== 'night' ? { theme: row.theme } : {}),
     ...mediaFields(ctx, row, true),
     ...shopMarkets(row, admin),
-    ...(admin ? { treasury, paymentMode: row.payment_mode } : {}),
+    ...(admin && { treasury, paymentMode: pending ? null : row.payment_mode }),
+    ...(!admin && pending && { paymentModeRequired: true }),
   }
 }
 
@@ -87,20 +91,13 @@ export function checkedAddress(value) {
   }
 }
 
-export function rpcConfigured(ctx) {
-  try {
-    return !!validateRpcUrl(ctx.env.SHOP_RPC_URL)
-  } catch {
-    return false
-  }
-}
-
 export async function saveShop(ctx, data) {
   const existing = await getShop(ctx, true)
   const now = nowOf(ctx)
-  const mode = data.paymentMode ?? existing?.paymentMode ?? 'hosted'
-  requireThat(['hosted', 'direct', 'delegated'].includes(mode))
-  requireThat(mode !== 'delegated' || rpcConfigured(ctx), 409, 'rpc_required')
+  requireThat(existing?.paymentMode !== null, 409, 'payment_mode_required')
+  if (data.setup === true) requireThat(!existing, 409, 'conflict')
+  const treasury = existing?.treasury ?? checkedAddress(data.treasury)
+  const mode = existing && !Object.hasOwn(data, 'paymentMode') ? null : checkedMode(ctx, data.paymentMode, treasury)
   const fields = [
     text(data.name, 48, 1),
     text(data.headline, 80),
@@ -114,11 +111,11 @@ export async function saveShop(ctx, data) {
       409,
       'conflict',
     )
-    if (existing.markets && mode !== existing.paymentMode)
+    if (existing.markets && mode && mode !== existing.paymentMode)
       requireThat(existing.markets.every((m) => supported(ctx, mode, existing.treasury, m)), 409, 'market_unavailable')
     const result = await run(
       ctx.db,
-      `UPDATE shop SET name=?,headline=?,notice=?,support=?,open=?,payment_mode=?,updated=?
+      `UPDATE shop SET name=?,headline=?,notice=?,support=?,open=?,payment_mode=COALESCE(?,payment_mode),updated=?
       WHERE id=1 AND treasury=? AND ${existing.markets ? 'market_revision=?' : '(SELECT version FROM app_meta WHERE id=1)<?'}`,
       ...fields,
       mode,
@@ -135,7 +132,7 @@ export async function saveShop(ctx, data) {
     VALUES(1,?,?,?,?,?,?,?,?,?)`,
     ...fields,
     mode,
-    checkedAddress(data.treasury),
+    treasury,
     now,
     now,
   )

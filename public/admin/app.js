@@ -1,5 +1,5 @@
 import { api, onUnauthorized } from './api.js'
-import { message, setRetailMinimum } from './values.js'
+import { message, modeNames, setRetailMinimum } from './values.js'
 import {
   banner,
   brand,
@@ -20,6 +20,7 @@ import {
   toast,
 } from './ui.js'
 import { loginPage, setupPage, setupSource, settingsPage, telegramReturn } from './shop.js'
+import { paymentModePage } from './onboarding.js'
 import { quickLogin } from './quick.js'
 import { overview } from './overview.js'
 import { productsPage, couponsPage } from './products.js'
@@ -100,7 +101,8 @@ async function followLink(event) {
 }
 
 function footer() {
-  const payment = dashboard.paymentMarkets?.version > 0 ? 'Stapleport Collect' : 'Stapleport Collect  /  BSC USDT'
+  const mode = modeNames.get(dashboard.shop.paymentMode) ?? 'Stapleport Collect'
+  const payment = dashboard.paymentMarkets?.version > 0 ? mode : mode + '  /  BSC USDT'
   return el('footer', {}, hint('CloudShop · 商家后台'), hint(payment))
 }
 
@@ -234,6 +236,13 @@ async function render(refresh, notice, receipt) {
       return
     }
   }
+  context.data = dashboard
+  window.scrollTo(0, 0)
+  if (dashboard.shop?.paymentMode === null) {
+    document.title = '选择收款方案 · CloudShop'
+    app.replaceChildren(topbar(true), paymentModePage(context))
+    return
+  }
   const source = dashboard.shop && !demo && setupSource(renderedHash)
   if (source) {
     renderedHash = source === 'stock' ? '#products/new' : '#suppliers'
@@ -244,8 +253,6 @@ async function render(refresh, notice, receipt) {
   const current = telegram ? 'settings' : pages.has(slug) ? slug : 'overview'
   const [title, , page] = pages.get(current)
   context.params = new URLSearchParams(query)
-  context.data = dashboard
-  window.scrollTo(0, 0)
   if (!dashboard.shop && !telegram) {
     document.title = '开设商店 · CloudShop'
     app.replaceChildren(topbar(true), setupPage(context, renderedHash))

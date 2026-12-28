@@ -147,7 +147,7 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
       <div class="ks-heading"><span class="ks-number">01</span><h2 id="title">准备店铺密钥</h2></div>
       <noscript>请在浏览器中启用 JavaScript 后重新打开本文件。</noscript>
       <div id="start">
-        <p>每家新店生成一对。已有店铺请用原密钥找回管理钥匙。</p>
+        <p>仅为手动 D1 新店生成密钥。升级请先备份，保留原 Worker、数据库、<code>SHOP_KEY</code> 和 Cron。可用原店铺密钥找回管理钥匙。</p>
         <div class="ks-actions">
           <button id="generate" disabled><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" aria-hidden="true"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>生成一对密钥</button>
           <button id="recover" class="ks-link" disabled>找回管理钥匙</button>
@@ -205,7 +205,7 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
           <li>手动 D1 版使用上方生成的 <code>SHOP_KEY</code>，配合 D1 数据库和每分钟触发器。升级时保留原库和原钥匙。</li>
           <li><b>Deploy to Cloudflare</b> 快捷版会自动生成店铺密钥。新店先登录自己的 Cloudflare 并连接 GitHub，将自己的 BSC 收款公开地址填入 <code>SHOP_TREASURY</code>。<code>TELEGRAM_BOT_TOKEN</code> 填本店专用令牌。只开网页店且表单要求填写时填 <code>skip</code>。</li>
           <li>使用普通 <code>0x…</code> 地址时，从 ShopStore 的 Data Studio 取一次认领码。新店也可填 <code>eoa:0x…</code>，仅授权本人自持钱包签名认领。打开本店 <code>/admin</code> 后按指引认领并备份管理钥匙。</li>
-          <li><b>0.3.0</b> 新店默认只收 BSC USDT，零售底价为 0.1 USDT。店主可在后台增选 Base USDC 等收款选项。v2 旧店保留 1 USDT 底价，升级前先备份。试算费用不会授权扣款。</li>
+          <li><b>0.4.0</b> 新店默认只收 BSC USDT，零售底价为 0.1 USDT。店主可在后台增选 Base USDC 等收款选项。v2 旧店保留 1 USDT 底价，升级前先备份。试算费用不会授权扣款。</li>
         </ol>
         <details>
           <summary>从公开 GitHub 仓库部署</summary>
@@ -231,6 +231,13 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
           <a class="ks-open" id="openSupplier" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-disabled="true" aria-describedby="destination safety">对接供应商<span aria-hidden="true">↗</span></a>
         </div>
         <p id="safety" class="ks-access">点击才会打开新窗口。再次核对地址栏，确认是自己的店铺后再用 <code>admin_</code> 管理钥匙登录。也可手动访问店铺的 <code>/admin</code>。</p>
+        <p>新店在后台选择钱包直连、自托管或第三方委托、官方托管三种方案之一，没有预选项。委托需先设置独立只读节点 <code>SHOP_RPC_URL</code>。升级保留原方案和历史订单。</p>
+        <p>直连和委托默认手动归集。官方托管单不进入商家自动归集队列。</p>
+        <details>
+          <summary>自动或延后归集（可选）</summary>
+          <p>开店后，在「资金归集 → 商家自动归集」点「部署私有签名 Worker」。在同一 Cloudflare 账号勾选私有仓库，照抄后台项目名。已有签名端或自管 Hub 等情况请按同版源码的 <code>docs/merchant-sweep.md</code> 使用本地配置。不要输入收款钱包私钥。</p>
+          <p>收款公开地址去掉 <code>eoa:</code>。独立低余额 Gas 钱包私钥只填入签名 Worker 的 Cloudflare Secret，切勿填入本页或店铺。连接后先选「仅观察」。</p>
+        </details>
         <p>手动 D1 版和快捷版都可以稍后连接 Telegram。开店后先上架自有库存或连接供应商，再点「开店自检」核对收款与定时任务。</p>
         <details class="ks-telegram">
           <summary>用自己的 Telegram 机器人开店（可选）</summary>

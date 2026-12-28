@@ -79,20 +79,33 @@ function walkthrough() {
   return box('sample-order', progress, content, advance, ownerChecks())
 }
 
+function guide(section, label) {
+  const url = 'https://shop.stapleport.com/guide/cloudflare/' + t('', 'en/') + '#' + section
+  return link(url, 'back', label, icon('external'))
+}
+
 function ownerChecks() {
   return box(
     'sample-checks',
-    h('h3', {}, t('店主如何核价？', 'What should a seller check?')),
+    h('h3', {}, t('货款什么时候进钱包？', 'When do funds reach my wallet?')),
     note(t(
-      '供货订单核收后才采购，货款从店主在供货商处的预存余额扣除。买家付款不会自动充值。订单款可以稍后再归集到店主钱包。',
-      'After verification, supplier purchases use a separate prepaid balance. Buyer payments never top it up. Sellers can sweep funds to their wallet later.',
+      '验款后即可交付，货款归集后才转入收款钱包。供货订单另扣店主的预存余额，买家付款不会自动充值。',
+      'You can deliver after verification. A sweep moves the funds to your wallet. Supplier purchases use a separate prepaid balance that buyer payments never top up.',
     )),
     note(t(
-      '0.10 的订单未必达到自动归集门槛。官方托管店可在店铺设置中试算，试算不授权扣费。新的限额扣费授权仅在本地分叉测试，尚未上主网。',
-      'A 0.10 order may fall below the automatic sweep threshold. Hosted stores can check estimates in settings without authorizing charges. The new capped fee authorization is only available on local forks for testing. It is unavailable on mainnet.',
+      '0.10 的订单未必达到自动归集门槛。官方托管可在设置中试算，试算不授权扣费。正式环境尚未启用限额自动扣费。',
+      'A 0.10 order may fall below the automatic sweep threshold. Hosted fee estimates in Settings do not authorize charges. Capped automatic debits are disabled in production.',
     )),
-    link(t('https://shop.stapleport.com/guide/cloudflare/#networks', 'https://shop.stapleport.com/guide/cloudflare/en/#networks'),
-      'back', t('查看收款网络与归集指南', 'Network and sweep guide'), icon('external')),
+    h('h3', {}, t('直连和委托如何自动归集？', 'How can I automate Direct and Delegated sweeps?')),
+    note(t(
+      '两种方式都默认手动归集。要自动归集，先部署店铺，再用本店后台的另一个部署按钮，在同一 Cloudflare 账号创建私有签名 Worker。',
+      'Both modes default to manual sweeps. For automation, deploy your store first. Then use the separate deploy button in your store dashboard to add a private signing Worker in the same Cloudflare account.',
+    )),
+    note(t(
+      '用独立的小额钱包付 Gas。按网络和币种设置起归金额、延后时间和费用上限。先选「仅观察」，核对模拟结果后再开启自动执行。',
+      'Use a separate low-balance wallet to pay gas. Set a threshold, delay and fee cap for each network and token. Start in observe-only mode and check the simulation before enabling automatic sweeps.',
+    )),
+    guide('merchant-sweeps', t('查看商家自动归集指南', 'Set up automatic sweeps')),
   )
 }
 
@@ -111,16 +124,27 @@ export function sample(shop) {
         'sample-owner',
         h('h2', {}, t('开一家自己的店', 'Open your own store')),
         note(t(
-          '用自己的 Cloudflare 账号和 BSC 收款地址开店。新店默认收 BSC USDT，核对钱包后可增选 Base USDC。',
-          'Use your Cloudflare account and BSC payout address. New stores start with BSC USDT. Verify your wallet on Base before enabling Base USDC.',
+          '用自己的 Cloudflare 账号和 BSC 公开收款地址开店。可稍后添加 Telegram 机器人。',
+          'Use your own Cloudflare account and public BSC payout address. You can add a Telegram bot later.',
         )),
         link(deploy + '/tree/web', 'btn', t('只填收款地址开店', 'Start with a payout address'), icon('external')),
         link(deploy, 'back', t('同时接入 Telegram', 'Set up with Telegram'), icon('external')),
         note(t(
-          '可稍后添加自己的机器人。要自建只读演示店，选 Telegram 入口，两栏都填 demo。',
-          'You can add a bot later. For a read-only demo of your own, use the Telegram form and enter demo in both fields.',
+          '要自建只读演示店，选 Telegram 入口，两栏都填 demo。',
+          'For a read-only demo of your own, use the Telegram form and enter demo in both fields.',
         )),
-        note(t('仅本店店主可登录，请勿输入其他店铺的管理钥匙。', 'Only the owner can sign in. Never enter credentials for another store.')),
+        h('h3', {}, t('首次开店先选收款方案', 'Before taking orders')),
+        note(t(
+          '认领新店并备份管理钥匙后，在钱包直连、自托管或第三方委托、官方托管中选一项。没有预选，确认后才可接单。',
+          'Claim your store and back up your admin key. Choose Direct, Delegated or Hosted. No mode is preselected. Confirm your choice to start taking orders.',
+        )),
+        guide('payment-modes', t('比较三种收款方案', 'Compare payment modes')),
+        note(t(
+          '新店默认收 BSC USDT，核对钱包后可增选 Base USDC。',
+          'New stores start with BSC USDT. Verify your wallet on Base before enabling Base USDC.',
+        )),
+        guide('networks', t('查看收款网络与币种', 'Networks and tokens')),
+        note(t('仅本店店主可登录。演示店不会签名，请勿输入真实密钥。', 'Only the owner can sign in. This demo never signs transactions. Never enter real keys here.')),
         link('/admin', 'back', t('店主管理', 'Owner login'), icon('arrow')),
       ),
     ),

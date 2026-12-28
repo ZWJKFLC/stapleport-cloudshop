@@ -1,5 +1,7 @@
 import { collectionEstimate } from './collection-estimate.js'
+import { collectionPolicy } from './collection-policy.js'
 import { saveMarkets } from './markets.js'
+import { merchantSettings } from './merchant/settings.js'
 import { shopChanges } from './changes.js'
 import { categories } from './categories.js'
 import { costs } from './costs.js'
@@ -45,6 +47,7 @@ import { endpoint as telegramEndpoint } from './telegram/api.js'
 import { telegramSettings } from './telegram/settings.js'
 import { telegramWebhook } from './telegram/webhook.js'
 import { activate, activation } from './quick.js'
+import { choosePaymentMode, paymentModePending } from './onboarding.js'
 
 function context(env, options) {
   return {
@@ -98,6 +101,8 @@ async function writeAdmin(ctx, path, data) {
   if (path === '/shop') return saveShop(ctx, data)
   const shop = await getShop(ctx, true)
   requireThat(shop, 409, 'shop_required')
+  const policy = /^\/collection\/policy\/(local|context|prepare|authorize|disable|enable)$/.exec(path)
+  if (policy) return collectionPolicy(ctx, shop, policy[1], data)
   if (['/inventory/lookup', '/inventory/disable', '/inventory/restore'].includes(path))
     return writeInventory(ctx, path, data)
   switch (path) {
@@ -195,6 +200,15 @@ async function api(ctx, request, url) {
     if (post && path === '/api/admin/login') return login(ctx, await bodyOf(request, 1024))
     await authorize(ctx, request)
     const suffix = path.slice('/api/admin'.length)
+    if (post && suffix === '/payment-mode')
+      return json(await choosePaymentMode(ctx, await bodyOf(request, 1024)))
+    if (!(suffix === '/dashboard' && !post) && !(suffix === '/logout' && post))
+      requireThat(!(await paymentModePending(ctx)), 409, 'payment_mode_required')
+    if (suffix === '/merchant-sweep') {
+      requireThat(!ctx.demo, 403, 'demo_only')
+      requireThat(!url.search)
+      return json(await merchantSettings(ctx, post ? await bodyOf(request, 2048) : undefined))
+    }
     if (suffix === '/changes') {
       requireThat(!post, 405, 'method_not_allowed')
       return json(await shopChanges(ctx, url.searchParams))
@@ -307,6 +321,7 @@ function errorResponse(error) {
     [/\bquota\b|thread_limit/, 'rate_limited', 429],
     [/shop_limit/, 'shop_limit', 409],
     [/market_changed/, 'market_changed', 409],
+    [/policy_inactive/, 'policy_inactive', 409],
     [/market_change_treasury/, 'market_change_treasury', 409],
     [/stale_shop/, 'shop_paused', 409],
     [/stale_product/, 'price_changed', 409],

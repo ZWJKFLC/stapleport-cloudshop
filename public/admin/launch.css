@@ -1,3 +1,53 @@
+.setup-modes {
+  grid-column: 1 / -1;
+}
+.mode-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.mode-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.mode-option input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--mint);
+  cursor: inherit;
+}
+.mode-option:has(input[disabled]) {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+@media (hover: hover) {
+  .mode-option:has(input:enabled:not(:checked)):hover {
+    border-color: var(--muted);
+  }
+}
+.mode-option:focus-within {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.mode-option:has(input:checked) {
+  border-color: var(--mint);
+  background: var(--green);
+}
+@media (max-width: 780px) {
+  .mode-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .launch-steps {
   margin: 0;
   padding: 0;

@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "stapleport-cloud-shop",
-  "main": "src/index.js",
+  "main": "src/d1/index.js",
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,

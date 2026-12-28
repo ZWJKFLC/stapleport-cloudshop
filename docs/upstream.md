@@ -1,6 +1,6 @@
 # 用 CloudShop 给独角供货
 
-适用 CloudShop 0.3.0。CloudShop 是上游，提供自有卡密。下游 Dujiao-Next 向买家收款，从预存余额采购，再查单取码。反向采购见[从独角进货](supply.md)，两家 CloudShop 互供见[店间供货](peer.md)。
+CloudShop 作为上游提供自有卡密。下游 Dujiao-Next 向买家收款，从预存余额采购，再查单取码。反向采购见[从独角进货](supply.md)，两家 CloudShop 互供见[店间供货](peer.md)。
 
 **预存和批发仍按 USDT 记账。** 本店的 0.1 USDT 零售底价和[多链收款](markets.md)只影响本店零售。分销商预存仍只收 BSC USDT，最低 1 USDT。供货价须能以两位小数精确表示，最低 0.01 USDT。下游向买家收什么币，由下游自己设置。
 

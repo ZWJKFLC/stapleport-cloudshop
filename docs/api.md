@@ -1,6 +1,6 @@
 # CloudShop · 浏览器与 Worker 接口
 
-CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english)
+[v0.4.0 收款方案](payment.md#选择收款方式) · [多链收款](markets.md) · [商家自动归集](merchant-sweep.md) · [English API notes](#english)
 
 ## 店铺版本与金额
 
@@ -26,7 +26,7 @@ CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english
 
 ### 目录和规格
 
-- `GET /api/shop` 返回 `{shop,products}`，未开店时 `shop:null`。店铺为 `{name,headline,notice,support,open,theme?,logo?,logoAlt?,markets?}`，`support` 为纯文本售后方式。`shop.theme` 省略时按默认深色 `night` 渲染，另有浅色 `paper` 和深色 `plum`。暂停新购时仍可查历史订单。`GET /api/shop?summary=1` 仅取店铺信息，`products` 为空数组。
+- `GET /api/shop` 返回 `{shop,products}`，尚未建店时 `shop:null`。快捷新店在等待选择收款方案时返回 `shop.open:false` 和 `shop.paymentModeRequired:true`。店铺为 `{name,headline,notice,support,open,theme?,logo?,logoAlt?,markets?,paymentModeRequired?}`，`support` 为纯文本售后方式。`shop.theme` 省略时按默认深色 `night` 渲染，另有浅色 `paper` 和深色 `plum`。暂停新购时仍可查历史订单。`GET /api/shop?summary=1` 仅取店铺信息，`products` 为空数组。
 - 商品为 `{id,name,description,category,price,stock,maxQuantity,version,group?,variant?,rank?,stockDisplay?,stockBand?,seoTitle?,seoDescription?,basket?,tiers?,sale?,fulfillment?,prompt?,fields?,image?,imageAlt?}`。同一 `group` 下各 `variant` 都有独立 ID、单价和库存。选择规格后按对应 ID 和版本下单。`stock:0` 表示当前不可买，`null` 可能是不限量或仅显示有货状态，不能据此推断可买件数。
 - `price` 是下单时的有效零售单价。活动期间有 `sale:{regularPrice,endsAt}`，仅显示低于活动单价的数量阶梯。预告和已到期活动不公开。`quantity` 为 1 至 `maxQuantity` 的整数，自有自动发货商品最多 10 件，人工交付和上游供货每单 1 件。只把 `basket:true` 的商品合并结账。`fulfillment:'manual'` 表示人工交付，`prompt` 为单个问题，`fields` 为多项提问。
 
@@ -95,7 +95,8 @@ CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english
 - `POST /login` 输入 `{key}`，为 `admin_` 加 64 个小写十六进制字符。快捷版认领获取，手动版用原 `SHOP_KEY` 在本地派生，仅供管理登录和敏感操作确认。使用店铺密钥或钱包私钥都无法登录。缺少服务端配置返回 503 `setup_required`，登录成功 `{ok:true}`。退出 `POST /logout`。
 - `POST /checks` 提交 `{}` 按 BSC USDT 检查已保存的方案，返回 `{ok:true,mode,treasury,checkedAt,lastRunAt,schedule,chain,service}`。v4 可改传 `{marketId}` 逐个检查已启用的市场，响应另含 `market`。`ok` 表示自检请求已处理，各项独立判定。`chain` 为 `{ok:true,block,time}` 或 `{ok:false}`。官方方案下 `service` 为 `ok` 或 `failed`，其他方案为 `unused`。`lastRunAt` 为定时任务最近一次完成记录或 `null`，`schedule` 为 `recent`（10 分钟内）、`stale` 或 `missing`。不建单、不触发归集、不接收指定 RPC 地址。
 - `GET /dashboard` 返回 `{shop,products,suppliers,coupons,dealers,stats,orders,rpcConfigured,retailMinimum,paymentMarkets?}`。未创建时 `shop:null`。店铺另含 `treasury` 和 `paymentMode`。`orders` 为最近 60 笔摘要。`stats` 为 `{sales,delivered,pending,review,manual,openTickets,unswept}`，`sales` 是已核收零售订单优惠后应付合计，未扣成本和链上费用。`manual` 是已核收待人工交付数。`unswept` 还包括预存款。v4 的 `sales` 和 `unswept` 均按 USDT 标价面额合计。分币种查零售实收看 `/reports`，逐单查待归集余额看 `/sweep`。
-- `POST /shop` 创建或更改 `{name,treasury,headline,notice,support,open,firstProduct?,paymentMode?}`。首次需填店名和非零 EVM 地址，首次可同时传入一款自有库存商品 firstProduct，格式同下。已创建店铺的地址不会因普通编辑改变，换址使用 `POST /treasury` 单独输入 `{treasury,key}`，不影响已创建订单。可选 hosted、direct、delegated，默认 hosted，delegated 需店主为 Worker 配置 BSC 只读网关 `SHOP_RPC_URL`，缺失或无效时返回 `409 rpc_required`。渠道与国库写入订单快照，后续改设置只影响新单。字段上限 48/80/400/160 字符（name/headline/notice/support）。
+- **首次开店须选 `direct`、`delegated`、`hosted` 之一。** v0.4.0 新增 `/payment-mode` 与 `/merchant-sweep`。快捷正式新店认领后，若 `GET /dashboard` 的 `shop.paymentMode` 为 `null`，发送 `POST /payment-mode`，只传 `{paymentMode}`。成功后开店，重复提交返回 `409 conflict`。确认前访问其他已登录管理接口（面板和退出除外）返回 `409 payment_mode_required`。
+- `POST /shop` 提交 `{name,treasury,headline,notice,support,open,paymentMode}`。D1 首次开店须传非零 EVM 地址和明确的 `paymentMode`，可附 `firstProduct`，格式同下。加 `setup:true` 限定为创建，店铺已存在时返回 `409 conflict`。已开店时省略方案保留原值。换址须单独向 `POST /treasury` 提交 `{treasury,key}`。方案和国库仅对新单变更。`name`、`headline`、`notice`、`support` 分别限 48、80、400、160 字符。缺少必选方案或值无效返回 `400 bad_request`。`delegated` 缺少有效的独立 BSC 只读 `SHOP_RPC_URL` 时返回 `409 rpc_required`。
 
 ### 收款市场设置
 
@@ -105,8 +106,8 @@ CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english
 
 - 提交 `{version,enabled,treasury,paymentMode,key,acknowledged:true}`。用面板返回的非负整数版本、当前已保存的钱包和方案，另用管理钥匙确认。`enabled` 整组替换，不得重复，必须含 BSC USDT。首次保存至少再选一项，成功即升级到 v4，读单需使用支持 v4 的程序。
 - 成功返回 `{ok:true,version}`，版本加一。v4 修改钱包或收款方案也会增加版本。停用只影响新单，关掉所有额外市场仍保留 v4。先关掉额外市场再用 `POST /treasury` 换钱包，否则返回 `409 market_change_treasury`。
-- `delegated` 按链检查 Worker 的只读网关。BSC 用 `SHOP_RPC_URL`，Ethereum、Base、Arbitrum One 分别用 `SHOP_RPC_URL_1`、`SHOP_RPC_URL_8453`、`SHOP_RPC_URL_42161`。`rpcConfigured` 只反映 BSC。切换方案前检查全部已启用市场，旧单未处理完前保留原链配置。
-- `400 bad_request` 表示版本格式或确认标记有误，`400 invalid_market` 表示所选集合有误，`403 invalid_key` 表示钥匙错误。`409 market_upgrade_required` 需先升级小额零售。`409 market_unavailable` 需检查委托网关或钱包是否误填为代币合约。遇 `409 market_changed` 或提交结果不明先重读面板，再核对版本、钱包和方案。
+- `delegated` 按链检查 Worker 的独立只读网关，新配置不接受 `stapleport.com` 及子域名。BSC 用 `SHOP_RPC_URL`，Ethereum、Base、Arbitrum One 分别用 `SHOP_RPC_URL_1`、`SHOP_RPC_URL_8453`、`SHOP_RPC_URL_42161`。`rpcConfigured` 只反映 BSC。切换方案前检查全部已启用市场，旧单未处理完前保留原链配置。
+- `400 bad_request` 表示版本格式或确认标记有误，`400 invalid_market` 表示所选集合有误，`403 invalid_key` 表示钥匙错误。`409 market_upgrade_required` 需先升级小额零售。`409 market_unavailable` 需检查委托网关、该链的 Hub 配置及钱包地址是否与代币或 Hub 合约冲突。遇 `409 market_changed` 或提交结果不明先重读面板，再核对版本、钱包和方案。
 
 ### 试算自动归集门槛
 
@@ -123,9 +124,9 @@ CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english
 返回 `{ok:true,market,amount,checkedAt,live,preview}`，`amount` 已去除多余小数零。向官方查询只传 `view=collection_quote`、链 ID、合约和金额。个人界限在本店计算。
 
 - `live:{state,minimum,shareBps,quotedAt}` 只反映当前官方门槛。`eligible`、`below_threshold` 分别表示当时报价达标、未达标。`limited` 表示气价或预算限制，`manual` 为手动归集，`unavailable` 为缺少有效报价。`minimum`、`shareBps`、`quotedAt` 均可为 `null`，占比按基点。官方报价满 120 秒失效，门槛向上取至 6 位小数。
-- `preview` 独立反映服务下发的试算规则与个人界限。未下发或手动归集时为 `null`，暂停或无法核验时为 `{state:"paused"}` 或 `{state:"unavailable"}`。有效时为 `{state:"quoted",version,quotedAt,expiresAt,block,cost,reserve,markup,totalFee,maxFee,minGross,minNet,minimum,estimatedNet,reason}`。版本、毫秒时间和区块号为整数，金额按所选币种表示。
+- `preview` 独立反映服务下发的试算规则与个人界限。未下发或手动归集时为 `null`，暂停或无法核验时为 `{state:"paused"}` 或 `{state:"unavailable"}`。有效时为 `{state:"quoted",version,quotedAt,expiresAt,block,networkWei,cost,reserve,markup,totalFee,maxFee,minGross,minNet,minimum,estimatedNet,reason}`。版本、毫秒时间和区块号为整数。`networkWei` 是网络成本的十进制整数字符串，按 Gas 用量乘以单价再加附加费计算，单位为 wei。代币金额按所选币种表示。`cost / networkWei` 可用于估算 Gas 垫付上限的代币价值。Arbitrum One 另有 `arbitrum:{execution,l1Data}`，两项合计为 `cost`，L1 费用只计一次。
 - `totalFee = cost + reserve + markup`。`maxFee` 取规则和个人上限的较低值，`minNet` 取两者的较高值。`reason` 按顺序判断。超过单笔上限为 `absolute_cap`，此时 `minimum:null`。其余情况下 `minimum` 取 `minGross`、`totalFee + minNet` 和 `totalFee × 10000 ÷ maxBps` 三者最大值，向上取至 6 位小数。未达最低总额、未达最低净额、超过占比上限依次为 `min_gross`、`min_net`、`share_cap`。仅 `ok` 返回 `estimatedNet` 字符串，其余为 `null`。
-- 试算不建单、不改开单底价、不授权、不扣款，也不承诺自动等待或执行。输入变化或试算到期后请重新查询。费用可能变化，执行前需重新计算。新的 EIP-712 限额授权和配套执行器仅用于 BSC USDT、Base USDC 的本地分叉测试，尚未上主网。公开 API 不接收此类授权。
+- 试算不建单、不改开单底价、不授权、不扣款，也不承诺自动等待或执行。输入变化或试算到期后请重新查询。费用可能变化，执行前需重新计算。[官方托管限额授权](markets.md#官方托管的限额授权)使用独立的登记接口，生产限额代扣尚未启用。
 - 多余字段或数值错误返回 `400 bad_request`，无效 ID 返回 `400 invalid_market`。v2 返回 `409 market_upgrade_required`，`direct` 和 `delegated` 返回 `409 market_unavailable`。遇 `429 rate_limited` 或 `503 estimate_unavailable` 请稍后再试。
 
 ### 店面主题和公开目录
@@ -208,7 +209,7 @@ CloudShop `v0.3.0` · [多链收款](markets.md) · [English API notes](#english
 - 对于 `hosted` 已全额归集、无追加款且缺少交易哈希的订单，`settlement:"swept"` 保持不变，待归集余额为零，不进入 `GET /sweep`。补回执只读原交易，查证后补齐可证明的字段，不重发货、不重复采购或扣款。
 - v4 出现 `receipt_pending` 时，最多自动补查 5 次，依次至少等待 1、3、9、27、81 分钟。实际时间受定时任务和限流影响。仍未查到则显示 `receipt_missing`。v2、v3 缺回执时直接显示 `receipt_missing`。店主可在冷却期结束后用 `POST /orders/:id/refresh` 补查，`receipt_missing` 每次至少间隔 1 分钟。
 - `additional_payment` 表示有追加款，不能据此归属单笔净额。`sweep_unavailable` 表示暂时无法核对归集。`direct` 和 `delegated` 无上述托管补回执流程。
-- 正常等待付款时，服务端查验后一般至少间隔 12 秒再自动核验。委托使用官方 `/api/rpc` 代理时，该间隔为 90 秒。付款、归集或补回执遇上游 HTTP 429 后，手动和定时核验都遵守该单对应的冷却期。按 `Retry-After` 的正整数秒或未来 GMT 日期计算，缺失或无效用 60 秒，最多取 86400 秒。退避和调度可能更久。刷新可只返回本店记录，不保证发起新的链上查询。
+- 正常等待付款时，服务端查验后一般至少间隔 12 秒再自动核验。旧委托配置使用官方 `/api/rpc` 代理时，该间隔为 90 秒。付款、归集或补回执遇上游 HTTP 429 后，手动和定时核验都遵守该单对应的冷却期。按 `Retry-After` 的正整数秒或未来 GMT 日期计算，缺失或无效用 60 秒，最多取 86400 秒。退避和调度可能更久。刷新可只返回本店记录，不保证发起新的链上查询。
 
 ### 销售报表和导出
 
@@ -260,7 +261,7 @@ v4 报表有以下补充规则。
 
 ### 店主机器人
 
-- [店主 Telegram 机器人](telegram.md)可在首次开店前或之后配置。`GET /telegram` 只读本店状态，返回 `{ok:true,telegram:{configured,stage,botUsername?,ownerId?,candidateId?,expiresAt?,alerts?}}`。状态为 `missing`、`idle`、`pending`、`confirm`、`bound` 或 `mismatch`。Telegram 数字 ID 用字符串，`expiresAt` 为 Unix **秒**。过期的 pending 必须重连。
+- [店主 Telegram 机器人](telegram.md)在 D1 版开店前后均可配置。快捷新店先确认收款方案。`GET /telegram` 只读本店状态，返回 `{ok:true,telegram:{configured,stage,botUsername?,ownerId?,candidateId?,expiresAt?,alerts?}}`。状态为 `missing`、`idle`、`pending`、`confirm`、`bound` 或 `mismatch`。Telegram 数字 ID 用字符串，`expiresAt` 为 Unix **秒**。过期的 pending 必须重连。
 - `POST /telegram/connect` 提交 `{}`，使用本店 Worker 的 `TELEGRAM_BOT_TOKEN` Secret 核验身份和回调。仅此响应额外含 `telegram.pairUrl`，有效期 10 分钟，不缓存。配对后刷新状态读取候选 ID。`POST /telegram/confirm` 输入 `{candidateId,code}`，均为字符串，配对码为 6 位数字。响应 `telegram.menuReady` 表示是否已将原私聊消息更新为开店菜单，失败仍可用 `/openstore`。
 - `POST /telegram/disconnect` 输入 `{key}` 重新验证管理钥匙，撤销本地配对。响应中的 `telegram.webhookRemoved` 为 false 时，需店主核对外部回调。不接受从客户端提交 Bot Token、Webhook 地址或后台登录凭证替代配对码。
 - 已绑定的店主可用 `GET /telegram/alerts` 读取提醒配置。`POST /telegram/alerts` 提交完整 `{revision,stock,threshold,paid,delivered,tickets}`，四项开关为布尔值，`threshold` 为 0–999 的整数。两个接口都返回 `{ok:true,alerts}`，`alerts` 含以上字段及 `lastSentAt`、`retryAt`，时间为 Unix 秒或 null。版本变化返回 `409 conflict`，请重读后再改。
@@ -275,7 +276,13 @@ v4 报表有以下补充规则。
 - `POST /dealer` 输入 `{name,kind?}` 为下游生成对接凭证，`kind` 默认 `peer`。对独角下游指定 `dujiao`。返回 `{ok:true,id,key,secret,kind?}`，仅显示一次。独角授权的 `id` 是内部编号，与 `key` 不同。`POST /dealers/:id/status` 输入 `{active}` 暂停或恢复。面板 `dealers` 为 `{id,name,active,balance,kind?}` 数组。只开放设置了 `wholesale` 的自有自动发货商品，采购逐单原子扣减余额，无需每笔签名。
 - `POST /dealers/:id/deposit` 仅供店主为独角下游生成 BSC USDT 预存单。传 `{action,reference,amount}`，`action` 为 `topup` 开单或 `status` 查原单。每次新预存生成 32 位小写十六进制 `reference`，重试保留原编号和金额。返回 `{ok:true,id,reference,amount,currency,state,address,expiresAt,received,net}` 等。暂停后只允许查单。仅足额核收后增加余额，建单不会自动扣款。
 - `GET /dealers/:id/ledger?cursor=...&q=...` 查询指定分销商的 USDT 预存与批发扣款明细。可按单号查询。返回 `{balance,rows,next}`，每页最多 20 条。
-- `GET /sweep?cursor=...` 返回 `{rows,next}`，每页最多 40 笔，含 `{id,name,treasury,channel,path,address,received,swept,balance,createdAt,paymentMode,block,blockHash,market?}`。`balance` 为 `received` 减 `swept`，包括已核收的预存和零售款。省略 `market` 时按 BSC USDT 处理。按链和代币分别核对。手动归集需钱包签名，`POST /orders/:id/refresh` 或定时任务可复查待归集订单。归集延迟、失败或后续追加款不触发二次发货。
+- `GET /sweep?cursor=...` 返回 `{rows,next}`，每页最多 40 笔，含 `{id,name,treasury,channel,path,address,received,swept,balance,createdAt,paymentMode,block,blockHash,market?,selfHub?,merchantLocked?}`。`balance` 为 `received` 减 `swept`，包括已核收的预存和零售款。省略 `market` 时按 BSC USDT 处理。`selfHub` 仅用于商家自有 Hub，省略时使用公用 Hub。按链、代币、原国库和原 Hub 分组归集。手动归集需钱包签名，`POST /orders/:id/refresh` 或定时任务可复查待归集订单。归集延迟、失败或后续追加款不触发二次发货。
+
+### 商家自动归集
+
+- `GET /merchant-sweep` 返回 `{treasury,now,signer,rules,jobs}`，仅用于管理直连和委托单。`signer` 是 `null` 或 `{address,treasury,lastSeen}`。规则标记 `hubUnavailable:true` 时先检查该链的合约配置，仅可暂停。`hubChanged:true` 表示原规则与当前 Hub 不一致，调度已暂停。核对新合约后重新保存规则。`jobs` 按哈希合并最近 20 笔和所有在途任务。`pending` 或 `review` 阻止同链新交易。`/sweep` 的 `merchantLocked:true` 表示禁止手动归集或导出，请先核账。
+- `POST /merchant-sweep` 传 `{key,treasury,marketId,version,mode}`，用管理钥匙和当前规则版本确认。`manual` 暂停已有规则，不能撤回已登记交易。`observe` 仅模拟，`auto` 允许签名广播。两者另传 `signer` 地址、`acknowledged:true` 和[六项规则参数](merchant-sweep.md)。`minimum` 用十进制金额字符串，`delayMinutes`、`intervalMinutes` 和 `dailyLimit` 用整数，`maxGasPriceWei` 和 `maxFeeWei` 用正整数 wei 字符串。启用观察或自动执行时，若当前规则返回 `selfHub`，须一并传回原值，使用公用 Hub 时省略该字段。签名 Worker 需在最近 10 分钟内连接，地址须与国库不同。私钥不通过 API 提交。
+- 成功返回 `{ok:true,version}`。`400 merchant_rule` 核对字段，`409 merchant_changed` 重读面板，`409 merchant_not_ready` 或 `merchant_signer` 核对私有连接与钱包，`409 merchant_pending` 先核清在途交易。演示店不可用。
 
 ## 作为独角的上游
 
@@ -300,7 +307,7 @@ v4 报表有以下补充规则。
 
 ### Store versions and payment markets
 
-For CloudShop `v0.3.0`, see [Payment markets](markets.md#english). Use same-origin HTTPS and send browser POSTs as JSON without query parameters. Send `{}` for an empty body. Failed requests return a non-2xx response with `{error}`. Times are UTC milliseconds. Admin paths below start with `/api/admin` and require the owner's session.
+For CloudShop `v0.4.0`, see [Payment markets](markets.md#english). Use same-origin HTTPS and send browser POSTs as JSON without query parameters. Send `{}` for an empty body. Failed requests return a non-2xx response with `{error}`. Times are UTC milliseconds. Admin paths below start with `/api/admin` and require the owner's session.
 
 `GET /dashboard` returns the retail floor as `retailMinimum`. It applies to regular and sale prices, the total at each quantity threshold and the final discounted amount. Distributor deposits still use BSC USDT with a minimum of 1 USDT. A first loyalty claim still requires a qualifying order worth at least 1 USDT.
 
@@ -327,13 +334,15 @@ For new purchases, `400 market_required` means a missing selection. `400 invalid
 
 ### Owner settings and checks
 
+**New in v0.4.0.** New stores require `direct`, `delegated` or `hosted`. A quick store awaiting selection reports `shop.paymentModeRequired:true` publicly and `shop.paymentMode:null` in the dashboard. After claiming it, send only `{paymentMode}` to `POST /payment-mode` once to open the store. Other authenticated actions except dashboard and logout return `409 payment_mode_required` until selection. For D1, include `paymentMode` and a nonzero EVM treasury address in the first `POST /shop`. Add `setup:true` to create only, returning `409 conflict` if the shop already exists. Existing stores retain their mode when omitted. Original invoices keep their terms.
+
 `GET /dashboard` includes `paymentMarkets:{version,choices,enabled,supported}` for configured, non-demo v3 and v4 stores. `choices` contains all seven market objects. `enabled` lists active IDs and `supported` lists IDs allowed by the current mode and treasury. The integer version starts at 0 and matches `shop.marketVersion` in v4. Public responses omit that version, treasury and mode.
 
 - Confirm control of the same treasury on each network. Final confirmation can take longer on some networks. The owner must collect funds below the hosted automatic threshold manually.
 - `POST /payment-markets` takes `{version,enabled,treasury,paymentMode,key,acknowledged:true}` separately from `POST /shop`. Copy the saved version, treasury and mode, confirm with the admin key and replace the complete ID list without duplicates. Keep BSC USDT enabled. The first save requires at least one additional market and upgrades to v4. Use v4-compatible software thereafter.
 - Success returns `{ok:true,version}` with the incremented version. Changing mode or treasury also increments it in v4. Removing options affects new orders only and keeps v4. Remove all extra markets before `POST /treasury` or expect `409 market_change_treasury`.
-- `delegated` needs a read-only RPC for each enabled network. Use `SHOP_RPC_URL` for BSC and `SHOP_RPC_URL_1`, `SHOP_RPC_URL_8453` and `SHOP_RPC_URL_42161` for Ethereum, Base and Arbitrum One. Keep the original RPCs for outstanding orders. `rpcConfigured` covers only BSC. An invalid BSC gateway can return `409 rpc_required` on `/shop`.
-- Check the version format and acknowledgment on `400 bad_request`, the selection on `400 invalid_market` and the key on `403 invalid_key`. Upgrade v2 first on `409 market_upgrade_required`. Check delegated RPCs and treasury conflicts with token contracts on `409 market_unavailable`. Reload settings after `409 market_changed` or an uncertain save.
+- `delegated` needs an independent read-only RPC for each enabled network. Use `SHOP_RPC_URL` for BSC and `SHOP_RPC_URL_1`, `SHOP_RPC_URL_8453` and `SHOP_RPC_URL_42161` for Ethereum, Base and Arbitrum One. Keep the original RPCs for outstanding orders. `rpcConfigured` covers only BSC. An invalid BSC gateway can return `409 rpc_required` on `/shop` or `/payment-mode`.
+- Check the version format and acknowledgment on `400 bad_request`, the selection on `400 invalid_market` and the key on `403 invalid_key`. Upgrade v2 first on `409 market_upgrade_required`. Check delegated RPCs, configured Hubs and treasury conflicts with token or Hub contracts on `409 market_unavailable`. Reload settings after `409 market_changed` or an uncertain save.
 - `POST /checks` with `{}` checks BSC USDT and returns `{ok:true,mode,treasury,checkedAt,lastRunAt,schedule,chain,service}`. Inspect each result independently. In v4 send `{marketId}` to check a single enabled market and receive its `market` object. This creates no order and triggers no collection.
 
 ### Automatic collection estimate
@@ -343,10 +352,14 @@ For `hosted` v3 or v4 stores, `POST /collection/estimate` checks one market from
 The response is `{ok:true,market,amount,checkedAt,live,preview}`.
 
 - `live:{state,minimum,shareBps,quotedAt}` describes current official eligibility. `state` is `eligible`, `below_threshold`, `manual`, `limited` (gas or budget limit) or `unavailable`. The other three fields can be `null`. Shares use basis points. The threshold rounds up to six decimals. Official quotes expire after 120 seconds.
-- `preview` applies the published trial rule and personal limits separately. It is `null` for manual collection or an absent preview. It can also be `{state:"paused"}`, `{state:"unavailable"}` or `{state:"quoted",version,quotedAt,expiresAt,block,cost,reserve,markup,totalFee,maxFee,minGross,minNet,minimum,estimatedNet,reason}`.
+- `preview` applies the published trial rule and personal limits separately. It is `null` for manual collection or an absent preview. It can also be `{state:"paused"}`, `{state:"unavailable"}` or `{state:"quoted",version,quotedAt,expiresAt,block,networkWei,cost,reserve,markup,totalFee,maxFee,minGross,minNet,minimum,estimatedNet,reason}`. `networkWei` is a decimal integer string for gas units times bid plus extra network fees in wei. Use `cost / networkWei` for an approximate token value per wei. Arbitrum One includes `arbitrum:{execution,l1Data}`. The two parts sum to `cost`, with L1 data counted once.
 - `totalFee = cost + reserve + markup`. Use the lower fee cap and higher minimum net. `absolute_cap` makes `minimum` null. Otherwise round up the largest of `minGross`, `totalFee + minNet` and `totalFee × 10000 ÷ maxBps` to six decimals. Failures are checked in order of `absolute_cap`, `min_gross`, `min_net` and `share_cap`. Only `ok` yields an `estimatedNet` string. Other results have `estimatedNet:null`.
-- Repeat after input changes or expiry. Fees can change and require recalculation before execution. Estimates create no orders, grant no authorization, charge nothing, leave order limits unchanged and promise no automatic wait or execution. The new EIP-712 fee authorization and its executor are confined to local BSC USDT and Base USDC forks. The public API does not accept these authorizations. They are unavailable on mainnet.
+- Repeat after input changes or expiry. Fees can change and require recalculation before execution. Estimates create no orders, grant no authorization, charge nothing, leave order limits unchanged and promise no automatic wait or execution. [Capped hosted authorizations](markets.md#optional-hosted-fee-authorization) on all four networks use a separate registration endpoint. Capped debits remain disabled in production.
 - Extra fields or invalid numbers return `400 bad_request`. An unknown ID returns `400 invalid_market`. v2 returns `409 market_upgrade_required` and other modes return `409 market_unavailable`. Retry later on `429 rate_limited` or `503 estimate_unavailable`.
+
+### Merchant-run sweeps
+
+`GET /merchant-sweep` returns `{treasury,now,signer,rules,jobs}` for Direct and Delegated orders. `POST /merchant-sweep` takes `{key,treasury,marketId,version,mode}` and returns `{ok:true,version}`. Use `manual` to pause an existing rule. For `observe` (simulation) or `auto` (execution), include the separate gas wallet address as `signer`, `acknowledged:true` and the [six rule fields](merchant-sweep.md#english). Use a decimal amount string for `minimum`, integers for `delayMinutes`, `intervalMinutes` and `dailyLimit`, and positive integer wei strings for `maxGasPriceWei` and `maxFeeWei`. A rule with `hubUnavailable:true` can only be paused until the Hub configuration is fixed. If `hubChanged:true`, scheduling is paused. Verify the new contract before saving the rule again. For `observe` and `auto`, echo the current rule’s `selfHub` when present. Omit it for the shared Hub. Verify the signer connected within ten minutes. Never submit a private key. A `pending` or `review` job blocks new automatic transactions on that network. Skip `/sweep` rows with `merchantLocked:true` for manual sweeps and exports. Pausing cannot cancel recorded transactions. Group manual sweeps by network, token, original treasury and Hub. `/sweep` rows omit `selfHub` for the shared Hub.
 
 ### Orders, receipts and rate limits
 
@@ -354,7 +367,7 @@ The response is `{ok:true,market,amount,checkedAt,live,preview}`.
 
 Fully swept hosted payments without extra funds may lack a transaction hash. They remain `settlement:"swept"` with zero outstanding balance and stay off `/sweep`. v4 can show `reason:"receipt_pending"` for up to five checks after successive waits of at least 1, 3, 9, 27 and 81 minutes. v2, v3 and exhausted v4 checks can show `receipt_missing`. After the cooldown (at least one minute for a missing receipt), owners can `POST /orders/:id/refresh` with `{}`, then read the details again. Receipt checks only fill verifiable fields and never charge, repurchase or deliver again. Extra funds can cause `additional_payment` with no attributable net. `sweep_unavailable` means a collection check failed. Receipt retries apply only to `hosted` orders.
 
-Visible buyer pages normally poll every 15 seconds and back off to 120 seconds on failures. Automatic pending checks normally wait at least 12 seconds after verification, or 90 seconds for the official delegated `/api/rpc` proxy. For payment, collection and receipt checks, upstream HTTP 429 pauses manual and scheduled retries. `Retry-After` accepts positive seconds or a future GMT date, defaults to 60 seconds and caps at 86400 seconds. Scheduling can add delays. Refresh may return stored state.
+Visible buyer pages normally poll every 15 seconds and back off to 120 seconds on failures. Automatic pending checks normally wait at least 12 seconds after verification, or 90 seconds for the legacy official delegated `/api/rpc` proxy. For payment, collection and receipt checks, upstream HTTP 429 pauses manual and scheduled retries. `Retry-After` accepts positive seconds or a future GMT date, defaults to 60 seconds and caps at 86400 seconds. Scheduling can add delays. Refresh may return stored state.
 
 ### Sales reports
 

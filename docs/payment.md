@@ -2,7 +2,7 @@
 
 [English](#english) · [网络与币种设置 / Market settings](./markets.md) · [归集与核账 / Sweeping and reconciliation](./sweep.md)
 
-**CloudShop 0.3.0 默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。新的 EIP-712 限额授权与配套执行器只在 BSC USDT 和 Base USDC 的本地分叉测试，尚未上主网。
+**CloudShop 0.4.0 新店默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。托管费用试算不会授权扣款。[官方托管限额授权](markets.md#官方托管的限额授权)与配套执行器仅在隔离环境和本地分叉验证，生产限额代扣尚未启用。
 
 **在有效期内恰好付足，经最终确认和验款后即可履约。** 无需等待归集。归集前，尚未转出的款项留在订单专属地址，店主收款钱包（国库）余额不会因此增加。付款、履约、归集分别跟踪。
 
@@ -29,11 +29,17 @@
 
 ## 选择收款方式
 
+**新店没有预选收款方案。** 快捷版认领并备份管理钥匙后，选择方案并确认开店。D1 版在首次开店表单中选择。确认前新店不接单。已有店铺升级后保留原方案和历史订单。
+
 | 店铺设置 | 建单和验款 | 归集 |
 | --- | --- | --- |
-| 官方托管 `hosted`（默认） | 在 Stapleport 登记、查询订单，店铺另用对应链的内置节点复核。 | 符合现行条件时官方执行器可代归集，也可手动归集。 |
-| 钱包直连 `direct` | 店铺自己建单，通过内置只读节点验款。 | 手动归集或另行安排执行器。 |
-| 自托管或第三方委托 `delegated` | 店铺自己建单，按链使用店主指定的只读网关。 | 网关不签名。手动归集或另行委托执行。 |
+| 钱包直连 `direct` | 本店 Worker 建单，通过内置公共节点验款。 | 手动归集，或由商家配置自动归集。 |
+| 自托管或第三方委托 `delegated` | 本店 Worker 建单，按链使用店主指定的独立只读节点。 | 同上。只读节点不参与签名。 |
+| 官方托管 `hosted` | 在 Stapleport 登记、查询订单，店铺另用对应链的内置节点复核。 | 符合现行条件时官方执行器可代归集，也可手动归集。 |
+
+直连与委托可在自己的 Cloudflare 账号建单、验款和归集，无需 Stapleport 后端。两者仍依赖 RPC 和链上 Collect Hub 合约。选择方案不会启动自动归集。
+
+**链上合约由谁管理？** 默认使用公用 Hub。需要自行掌握合约管理权时，可为直连和委托独立部署兼容合约，或使用已有的[商家自有 Hub](merchant-hub.md)。构建时在源码中按链固定地址，签名 Worker 使用相同配置。旧单仍按原合约验款，须保留历次使用的商家自有 Hub 地址。不同 Hub 的订单分别归集。官方托管仍使用公用 Hub。
 
 | 链 / Chain | 托管与直连内置 RPC / Built-in RPC | 委托模式服务端密钥 / Delegated server secret |
 | --- | --- | --- |
@@ -42,7 +48,7 @@
 | Base 8453 | `https://base-rpc.publicnode.com/` | `SHOP_RPC_URL_8453` |
 | Arbitrum One 42161 | `https://arb1.arbitrum.io/rpc` | `SHOP_RPC_URL_42161` |
 
-委托模式须先为每条已选链配置完整的 HTTPS 地址。`SHOP_RPC_URL` 只用于 BSC，缺配置或故障时不会回退到其他链、模式或国库。使用可信的公网域名、默认端口，避免 IP 字面量、私网主机名、用户信息、查询参数、片段和重定向。地址检查无法确认 DNS 解析或节点诚实性。节点须支持最终区块和历史区块的合约读数。
+选委托前，先在店铺 Worker 的 Secret 中设置 `SHOP_RPC_URL`，生效后刷新。每条启用链都需要独立的 HTTPS 地址。新配置和新委托订单均不接受 `stapleport.com` 及其子域名。`SHOP_RPC_URL` 只用于 BSC，缺配置或故障时不会回退到其他链、模式或国库。使用可信的公网域名、默认端口，避免 IP 字面量、私网主机名、用户信息、查询参数、片段和重定向。地址检查无法确认 DNS 解析或节点诚实性。节点须支持最终区块和历史区块的合约读数。
 
 ## 开店自检
 
@@ -60,6 +66,8 @@
 
 ## 归集与成本
 
+**直连和委托**默认手动归集。启用[商家自动归集](merchant-sweep.md)时，另配私有签名 Worker 和独立的 Gas 钱包。到 `/admin#sweep?merchant=1` 按链和代币设定批次起归金额、验款后等待时间、提交间隔和费用上限，先观察模拟，再开启自动执行。已交付的合格旧单也可能入选。未达条件时资金继续留在订单地址。
+
 「试算自动归集门槛」供已采用 0.1 底价的托管店铺按链、币种和金额查询，开通该币种前也能试算。区分「当前官方门槛」与「下发规则试算」。后者可能暂停或缺失。本次费用上限、占比和最低净收不保存，不约束开单、旧执行器或实际扣费。**试算不建单、不授权、不扣款，也不保证自动归集或延后。** 小额订单请预留自行归集的网络费。
 
 在 `/admin#sweep` 按原链、代币合约、国库分组，每次 1 至 10 笔。已归集但缺少托管回执的订单可能仍在补查净额，无需再次归集。见[手动归集、旧账单与迟到回执](./sweep.md)。
@@ -67,18 +75,18 @@
 ## 开发接入
 
 - 数据库 v4 的新零售单在 `/api/quote` 和 `/api/orders` 使用店铺已启用的 `marketId`，格式为 `链ID/小写代币地址`。建单同时提交报价确认的 `expectedAmount`。切换选项后重新报价。即使只剩 BSC USDT 也须明确选择。升级前的店铺不传 `marketId`。无标记的旧单和预存沿用 BSC USDT。未知标记须拒绝，禁止删掉标记重试。
-- 服务端用[支付入口](../src/payment/index.js)的 `payoutAddress` 和 `validateRpcUrl` 预检配置。首次建单前保存 `treasury, channel, amount, createdAt, mode`，明确选币的订单另带 `market = { chainId, token, decimals }`。`channel` 由 16 个安全随机字节编码为不带前缀的 32 位小写十六进制字符串。通道、收款单号和地址分别设唯一约束。
+- 服务端用[支付入口](../src/payment/index.js)的 `payoutAddress` 预检钱包地址，用[传输层](../src/payment/transport.js)的 `validateIndependentRpcUrl` 预检新委托节点。首次建单前保存 `treasury, channel, amount, createdAt, mode`，明确选币的订单另带 `market = { chainId, token, decimals }`。`channel` 由 16 个安全随机字节编码为不带前缀的 32 位小写十六进制字符串。通道、收款单号和地址分别设唯一约束。
 - `issuePayment(input, options)` 返回 `collectId, address, expiresAt`，有明确选币时另回传 `market`。这类订单的生产入口须设置服务端 `options.enableMarkets === true`，委托模式另传对应链的 `options.rpcUrl`。客户端不能决定开关、节点、地址、时钟、模式、通道或验款标记。时间均为 Unix 毫秒，`amount` 是十进制字符串。
-- 托管原始编号来自 Collect，直连和委托用 `local_` 加通道。明确选币后 `collectId` 追加绑定订单参数的摘要，须完整保存并原样传回 `checkPayment`。原始字段与签发结果一同传入。验款返回 `received, swept`，按需附 `deadlineReceived, net`，均为**对应代币 6 或 18 位精度的最小单位整数字符串**。[店铺账本](../src/settlement.js)将这些字段统一换算至 18 位再核算，展示为十进制金额。
+- 托管原始编号来自 Collect，直连和委托使用公用 Hub 时用 `local_` 加通道，使用商家自有 Hub 时用 `own_` 加去掉 `0x` 的合约地址、下划线和通道。明确选币后 `collectId` 追加绑定订单参数的摘要，须完整保存并原样传回 `checkPayment`。原始字段与签发结果一同传入。验款返回 `received, swept`，按需附 `deadlineReceived, net`，均为**对应代币 6 或 18 位精度的最小单位整数字符串**。[店铺账本](../src/settlement.js)将这些字段统一换算至 18 位再核算，展示为十进制金额。
 - 首次核收须校验 `block, blockHash, time`，满足 `time + 999 >= createdAt`、`time < expiresAt` 且 `deadlineReceived ?? received` 恰好等于应付。明确选币时再逐项核对 `verifiedFor` 的模式、链、代币、精度、Hub、国库、路径和通道。`additional_payment` 的追加款单列。首次证据入库后才可由服务端传 `verified: true` 跟踪归集，保留最初付款证明。
 
 ## 核验证据与请求预算
 
-[传输层](../src/payment/transport.js)不发送授权头或 Cookie。不要公开订单编号、收银台链接或含服务商路径的 RPC 地址。
+[传输层](../src/payment/transport.js)的普通建单、查单和 RPC 请求不发送授权头或 Cookie。官方托管限额接口另用服务端凭证。不要公开订单编号、收银台链接或含服务商路径的 RPC 地址。
 
 - [托管订单 API](https://collect.stapleport.com/developers/managed-api/) 使用 `POST https://api.stapleport.com/v1/orders`，字段为 `chain_id, kind, treasury, token, channel, expect_amount`。`kind` 为 `order`，发送十进制应付金额，按最小单位整数核对响应。查询用 `GET /v1/orders/{id}?chain_id={chainId}&fresh=1`。试算独立调用 `GET /v1/estimate?view=collection_quote` 并带链、代币、金额。
-- 普通节点使用标准 JSON-RPC 批量请求，按 ID 对应结果。委托地址恰为 `https://api.stapleport.com/api/rpc`（忽略末尾斜杠）时，逐条发 `{ chain_id, request }` 并核对 `{ success: true, chain_id, result }`。其他以 `/api/rpc` 结尾的委托地址沿用 `{ chainId, request }` 和 `{ success: true, result }`。验款只需 `eth_chainId`、`eth_getBlockByNumber`、`eth_getCode`、`eth_call`、`eth_getTransactionReceipt`。
-- [验款代码](../src/payment/evm.js)固定 Hub 为 `0x16c171e909c29d86267150f004bdd26a6b0d2743`。用 `keccak256(UTF-8(channel))` 求路径。固定最终块高核对链、Hub 与代币代码、版本和精度。用 `getwalletadd` 和 `gettokensreceiveds` 逐项核对地址、路径、资产和 `total_received == received == balance + paid_total`。建单时累计为零。读取后复核区块哈希，明确选币时还会复核链 ID。
+- 普通节点使用标准 JSON-RPC 批量请求，按 ID 对应结果。兼容旧配置时，若委托地址恰为 `https://api.stapleport.com/api/rpc`（忽略末尾斜杠）时，逐条发 `{ chain_id, request }` 并核对 `{ success: true, chain_id, result }`。其他以 `/api/rpc` 结尾的委托地址沿用 `{ chainId, request }` 和 `{ success: true, result }`。验款只需 `eth_chainId`、`eth_getBlockByNumber`、`eth_getCode`、`eth_call`、`eth_getTransactionReceipt`。
+- [验款代码](../src/payment/evm.js)使用订单原 Hub。公用 Hub 为 `0x16c171e909c29d86267150f004bdd26a6b0d2743`。用 `keccak256(UTF-8(channel))` 求路径。固定最终块高核对链、Hub 与代币代码、版本和精度。用 `getwalletadd` 和 `gettokensreceiveds` 逐项核对地址、路径、资产和 `total_received == received == balance + paid_total`。建单时累计为零。读取后复核区块哈希，明确选币时还会复核链 ID。
 - 明确选币的 BSC 单要求 `finalized` 最多落后 90 秒。其他链要求 `latest` 最多落后 90 秒，`finalized` 最多落后 30 分钟且不得超过 `latest`。均拒绝未来时间。无标记的 BSC USDT 单保留最终区块最多落后 90 秒、领先 15 秒的旧容差。这些是节点时效条件，实际等待时间取决于链。
 - 明确选币时首次核收还要验证开单所在秒之前累计为零。托管取店铺创建和官方签发二者较晚者。每个历史边界最多探测 22 个高度，并复读相邻块及最终块。节点过旧、重组、临时故障会阻止本次交付。明确裁剪、缺失或查证超出上限时，无法建立付款证明的订单转人工。到期后超过一天仍无法确认的订单也会转人工。
 - 不含历史和回执时，普通建单或查单用 3 次批量 RPC，托管另加 1 次订单请求。单条封装网关的基础读取分别为旧单 9 次、明确选币的 BSC 单 10 次、其他链 11 次。明确选币的每次适配器操作最多使用 40 次 HTTP，含订单、历史与回执。数据库和其他业务请求另计。为 Worker 预留额度，避免在同一请求中叠加多笔历史查询。
@@ -92,13 +100,13 @@
 | 试算 / Estimates | 120 | 20 / 10 s |
 | 官方 `/api/rpc` / Official proxy | 每方法 / Per method 600 | — |
 
-共享出口的订单会竞争同一额度，不能按链将额度倍增。共享额度由服务端执行，实际限制以服务响应为准。单次 HTTP 超时 8 秒。正常建单后首查最早约 12 秒，成功查到仍待付款时，官方委托代理约 90 秒后安排下一次常规检查，其他路径约 12 秒。定时任务和排队可使间隔更长。
+共享出口的订单会竞争同一额度，不能按链将额度倍增。共享额度由服务端执行，实际限制以服务响应为准。单次 HTTP 超时 8 秒。正常建单后首查最早约 12 秒，成功查到仍待付款时，旧配置的官方委托代理约 90 秒后安排下一次常规检查，其他路径约 12 秒。定时任务和排队可使间隔更长。
 
 建单、验款或归集跟踪收到 HTTP 429 时，`chain_rate_limited` 或 `collect_rate_limited` 会使原单按 `Retry-After` 等待，支持秒数和 HTTP 日期，缺失或无效则等 60 秒，最长按一天计。冷却期间手动补查也不能提前发起。普通临时验款故障按 15 至 300 秒退避。试算限流时稍后再试，勿反复刷新。
 
 ## English
 
-**CloudShop 0.3.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. The new EIP-712 fee authorization and its executor are limited to local forks of BSC USDT and Base USDC. They are unavailable on mainnet.
+**CloudShop 0.4.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. Hosted fee estimates grant no authority to charge you. [Capped hosted authorization](markets.md#optional-hosted-fee-authorization) and execution have only been tested in isolated environments and on local forks. Production capped debits remain disabled.
 
 **An exact, timely payment can start fulfillment once the shop verifies finalized evidence.** Sweeping can happen later. Until then, unswept funds remain at the order address. The shop tracks payment, delivery and treasury transfers separately.
 
@@ -111,9 +119,12 @@
 
 ### Modes, RPCs and checks
 
-- `hosted` is the default. The shop creates and queries Collect orders and independently verifies payment on the corresponding chain. Existing automatic sweeps may run when eligible.
-- `direct` creates orders locally and uses the built-in RPC for each chain. `delegated` creates orders locally and uses a read-only endpoint configured by the owner. Arrange sweeping separately in both modes.
-- Use the [RPC and server secret table](#选择收款方式). For delegated mode, configure every enabled chain. `SHOP_RPC_URL` applies only to BSC. There is no fallback to another chain, payment mode or treasury. Use a trusted public HTTPS hostname on the default port. IP literals, private hostnames, user credentials, queries, fragments and redirects are rejected. URL validation cannot verify DNS resolution or node integrity. Finalized blocks and historical contract state are required.
+**New stores have no preselected mode.** Choose after claiming a quick store and backing up the admin key, or on the initial D1 setup form. The store cannot take orders until you confirm your choice. Upgrades preserve existing settings and order terms.
+
+- `direct` creates orders locally and uses the built-in public RPC for each chain. `delegated` creates orders locally and uses read-only nodes selected by the owner. Both can run without a Stapleport backend and still depend on RPCs and the on-chain Collect Hub.
+- The shared Hub is the default. For control over contract administration, deploy or reuse a [compatible Hub you manage](merchant-hub.md#english) for Direct and Delegated. Pin addresses per chain in the source before building the shop and signer. Keep old pins so earlier orders can be verified against the original contract. Sweep different Hubs separately. Hosted always uses the shared Hub.
+- `hosted` creates and queries Collect orders and independently verifies payment on the corresponding chain. Existing hosted sweeps may run when eligible.
+- Use the [RPC and server secret table](#选择收款方式). Before choosing Delegated, set the shop Worker secret `SHOP_RPC_URL` and refresh. Configure every enabled chain. New settings and new Delegated orders exclude `stapleport.com` and its subdomains. `SHOP_RPC_URL` applies only to BSC. There is no fallback to another chain, payment mode or treasury. Use a trusted public HTTPS hostname on the default port. IP literals, private hostnames, user credentials, queries, fragments and redirects are rejected. URL validation cannot verify DNS resolution or node integrity. Finalized blocks and historical contract state are required.
 - Save settings and run the shop health check for each enabled pair. Check the reported network, token, treasury, finalized block and recent scheduled task. A random temporary channel lets the shop read the Hub without creating an order or transferring funds. Only hosted mode also calls `GET /api/health` and checks that the chain is enabled. A pass does not establish wallet ownership, archive access or successful payment and sweeping.
 
 ### Checkout and delivery
@@ -128,17 +139,19 @@ The shop checks cumulative receipts, equal to the balance plus past gross sweeps
 
 `pending`, `partial` and `confirming` mean waiting for payment, insufficient payment and waiting for finality. Either `funded` or `collected` can start fulfillment at first verification. The order is fulfilled only once. Contact the merchant on `review` or `expired`. Released inventory cannot be reclaimed by a late transfer. In the [buyer order](./api.md#取货和恢复), `paid` may still require merchant delivery or supplier verification. Retrieve goods at `delivered`. Manual delivery and buyer retrieval must finish within seven days of order creation.
 
+Direct and Delegated start with manual sweeps. For [merchant-run automation](merchant-sweep.md#english), add a private signing Worker in your Cloudflare account and a separate gas wallet. Set batch thresholds, delays, submission intervals and fee limits per network and token at `/admin#sweep?merchant=1`. Observe simulations before enabling automatic execution. Eligible older delivered orders can be included. Funds remain at the order address while waiting.
+
 Hosted shops on the 0.1 minimum can estimate collection thresholds before enabling a pair. The current official threshold and the optional preview of new rules are separate. Trial limits are neither saved nor enforced on orders or execution. A quote cannot create an order, authorize a debit, guarantee a sweep or delay an existing executor. Budget for manual gas on small orders. See [sweeping and delayed receipts](./sweep.md#english).
 
 ### Integration and evidence
 
 - Before v4, omit `marketId`. On v4, send the same enabled `marketId` (`chain ID/lowercase token address`) to `/api/quote` and `/api/orders`, even with only BSC USDT enabled. Include the quoted `expectedAmount` on creation. Requote if the choice changes. Unmarked legacy invoices and deposits keep the BSC USDT flow. Reject unknown metadata.
 - Persist `treasury, channel, amount, createdAt, mode` and the explicit `market = { chainId, token, decimals }` where applicable. Use decimal strings, Unix milliseconds and a fresh 16-byte random channel encoded as 32 lowercase hex digits without a prefix. Enforce unique channels, collection IDs and addresses. In the [payment adapter](../src/payment/index.js), explicit production markets require server-side `options.enableMarkets === true`. Supply per-chain `options.rpcUrl` for delegated mode. Buyers cannot override routing, time or verification.
-- Save `collectId, address, expiresAt` and any returned `market` from `issuePayment`. Keep the full ID including its binding digest for explicit markets. Pass these and the original terms to `checkPayment`. The amounts `received, swept, deadlineReceived, net` are integer strings in token base units at 6 or 18 decimals. The [ledger](../src/settlement.js) normalizes them to 18 decimals before reconciliation.
+- Save `collectId, address, expiresAt` and any returned `market` from `issuePayment`. For Direct and Delegated, the ID starts with `local_` on the shared Hub or `own_` followed by the Hub address without `0x` and an underscore on a merchant-managed Hub. Keep the full ID including its binding digest for explicit markets. Pass these and the original terms to `checkPayment`. The amounts `received, swept, deadlineReceived, net` are integer strings in token base units at 6 or 18 decimals. The [ledger](../src/settlement.js) normalizes them to 18 decimals before reconciliation.
 - Verify `block, blockHash, time`, `time + 999 >= createdAt`, `time < expiresAt` and exact payment via `deadlineReceived ?? received`. Match `verifiedFor` to the original mode, chain, token, decimals, Hub, treasury, path and channel for explicit markets. Keep `additional_payment` separate. Use server-side `verified: true` only after persisting the original proof.
 - For hosted orders, `POST https://api.stapleport.com/v1/orders` takes `chain_id, kind, treasury, token, channel, expect_amount` with `kind` set to `order`. Send a decimal amount and check the returned base units. Query `GET /v1/orders/{id}?chain_id={chainId}&fresh=1`. Keep IDs, checkout links and RPC paths private.
-- Standard endpoints require JSON-RPC batches. Only the exact official delegated endpoint `https://api.stapleport.com/api/rpc`, allowing trailing slashes, uses `{ chain_id, request }` and verifies the returned `chain_id`. Other `/api/rpc` endpoints use `{ chainId, request }`. Both require `success: true` and a result. Provide the five read methods in the [RPC reference](#核验证据与请求预算).
-- The [verifier](../src/payment/evm.js) checks the fixed Hub, code, version, token decimals, wallet and totals at a finalized height and rereads block hashes. The channel path is `keccak256(UTF-8(channel))`. The initial cumulative amount must be zero. Explicit orders also require zero receipts before the opening second, using the later of order creation in the shop and issue by Collect.
+- Standard endpoints require JSON-RPC batches. For compatibility with older settings, only the exact official delegated endpoint `https://api.stapleport.com/api/rpc`, allowing trailing slashes, uses `{ chain_id, request }` and verifies the returned `chain_id`. Other `/api/rpc` endpoints use `{ chainId, request }`. Both require `success: true` and a result. Provide the five read methods in the [RPC reference](#核验证据与请求预算).
+- The [verifier](../src/payment/evm.js) checks the original Hub, code, version, token decimals, wallet and totals at a finalized height and rereads block hashes. The channel path is `keccak256(UTF-8(channel))`. The initial cumulative amount must be zero. Explicit orders also require zero receipts before the opening second, using the later of order creation in the shop and issue by Collect.
 - Explicit BSC orders require `finalized` within 90 seconds. Other chains require `latest` within 90 seconds and `finalized` within 30 minutes, no later than `latest`. Future timestamps fail. Legacy BSC USDT allows a finalized timestamp up to 90 seconds behind or 15 seconds ahead. These checks measure freshness. Confirmation times vary.
 - Each historical boundary allows up to 22 height probes plus verification reads. Stale nodes and reorgs block delivery. Missing proof, pruned history or exhausted evidence budgets lead to review. Unresolved verification more than a day past expiry also requires review.
 
@@ -146,7 +159,7 @@ Hosted shops on the 0.1 minimum can estimate collection thresholds before enabli
 
 A normal issue or check takes three RPC batches, plus one order request when hosted, before history or receipts. A single-request proxy uses 9 HTTP reads for legacy orders, 10 for explicit BSC and 11 for other chains. Each explicit adapter operation is capped at 40 HTTP requests including history, order and receipt reads. Leave room for database and business requests in the Worker.
 
-[Default public limits](#官方默认限流) apply across a shared source IP. Follow the actual response. Each HTTP request times out after eight seconds. The first check is due after about 12 seconds. Successful outstanding checks normally schedule the next poll after 12 seconds, or 90 seconds on the official delegated proxy. Scheduling and backlog can add delay. HTTP 429 on order issue, verification or sweep tracking defers even manual retries using `Retry-After` in seconds or HTTP date format. The fallback is 60 seconds and the cap is one day. Transient verification failures back off from 15 to 300 seconds. Wait before repeating a rate-limited estimate.
+[Default public limits](#官方默认限流) apply across a shared source IP. Follow the actual response. Each HTTP request times out after eight seconds. The first check is due after about 12 seconds. Successful outstanding checks normally schedule the next poll after 12 seconds, or 90 seconds on the legacy official delegated proxy. Scheduling and backlog can add delay. HTTP 429 on order issue, verification or sweep tracking defers even manual retries using `Retry-After` in seconds or HTTP date format. The fallback is 60 seconds and the cap is one day. Transient verification failures back off from 15 to 300 seconds. Wait before repeating a rate-limited estimate.
 
 ### 离线验证 / Offline checks
 

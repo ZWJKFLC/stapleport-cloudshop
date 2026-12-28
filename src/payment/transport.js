@@ -77,6 +77,17 @@ export function validateRpcUrl(value) {
   return url.href
 }
 
+export function validateIndependentRpcUrl(value) {
+  const url = validateRpcUrl(value)
+  requireValue(!/(^|\.)stapleport\.com$/i.test(new URL(url).hostname), 'invalid_rpc_url')
+  return url
+}
+
+export function directRpc(chainId) {
+  requireValue(Object.hasOwn(RPC, chainId), 'invalid_payment')
+  return validateIndependentRpcUrl(RPC[chainId])
+}
+
 export function transport(options, mode, market) {
   requireValue(['hosted', 'direct', 'delegated'].includes(mode), 'invalid_payment')
   const injected = options.fetch
@@ -105,13 +116,17 @@ export function transport(options, mode, market) {
     remaining -= count
   }
 
-  async function request(url, body, chain = false) {
+  async function request(url, body, chain = false, bearer) {
     const unavailable = chain ? 'chain_unavailable' : 'collect_unavailable'
     let response
     try {
       response = await send(url, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          ...(bearer ? { authorization: 'Bearer ' + bearer } : {}),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
         credentials: 'omit',
         redirect: 'manual',
@@ -138,6 +153,20 @@ export function transport(options, mode, market) {
     const creating = !chain && url === orders
     if (creating && response.status === 409) throw failure('channel_conflict')
     if (creating && response.status === 400) throw failure('collect_rejected')
+    if (bearer && [400, 401, 403, 409].includes(response.status)) {
+      const error = await response.json().catch(() => null)
+      const code = error?.success === false ? error.error : null
+      if (code === 'invalid_signature') throw failure('invalid_signature')
+      if (['rule_changed', 'scope_mismatch', 'authorization_changed', 'authorization_mismatch', 'authorization_conflict',
+        'route_mismatch', 'router_changed'].includes(code))
+        throw failure('policy_changed')
+      if (['policy_inactive', 'policy_paused', 'policy_expiring', 'authorization_required'].includes(code))
+        throw failure('policy_inactive')
+      if (['below_floor', 'insufficient_net', 'invoice_over_limit', 'quote_over_limit', 'budget_exhausted',
+        'slots_exhausted', 'slot_used', 'request_conflict', 'channel_taken', 'policy_address_conflict'].includes(code))
+        throw failure('policy_rejected')
+      throw failure(unavailable)
+    }
     requireValue(response.status === 200 || (creating && response.status === 201), unavailable)
     try {
       return await response.json()
@@ -153,6 +182,16 @@ export function transport(options, mode, market) {
     const data = await request(url, body)
     requireValue(data?.success === true && data.order, 'collect_unavailable')
     return data.order
+  }
+
+  async function policy(action, { bearer, shopId, treasury }, fields = {}) {
+    requireValue(mode === 'hosted' && market && /^[a-f0-9]{64}$/.test(bearer) &&
+      ['context', 'authorize', 'orders', 'status', 'release'].includes(action), 'invalid_options')
+    reserve(1)
+    const url = new URL('/v1/policy/' + action, orders).href
+    const data = await request(url, { ...fields, chainId, token: market.token, treasury, shopId }, false, bearer)
+    requireValue(data?.success === true, 'collect_unavailable')
+    return data
   }
 
   async function rpc(calls, { history = false } = {}) {
@@ -210,5 +249,5 @@ export function transport(options, mode, market) {
     return info?.status === 'ok' && Array.isArray(info.chains) && info.chains.includes(chainId)
   }
 
-  return { now, order, rpc, health, market, estimate }
+  return { now, order, rpc, health, market, estimate, policy }
 }

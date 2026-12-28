@@ -111,7 +111,8 @@ export function unopened() {
 export function catalog({ shop, products, guides, quick }) {
   products = [...products].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
   const main = box('storefront', storefront(shop), notice(shop))
-  if (!shop.open) {
+  const opening = quick && shop.paymentModeRequired === true
+  if (!shop.open && !opening) {
     main.append(
       warning(
         t(
@@ -124,15 +125,21 @@ export function catalog({ shop, products, guides, quick }) {
     main.append(warning(message({ code: 'telegram_blocked' })))
   }
   if (!products.length) {
-    if (quick && shop.open) {
+    if (quick && (shop.open || opening)) {
       main.append(
         empty(
           'stack',
-          t('店铺已就绪，等待首件商品', 'Your storefront is ready for its first item'),
-          t(
-            '店主请进入后台认领并备份管理钥匙，再导入卡密或对接供货商。已有订单仍可查看。',
-            'Owners can claim the store and save the admin key before adding codes or a supplier. Existing orders remain available.',
-          ),
+          opening ? t('商店尚未开张', 'Opening soon')
+            : t('店铺已就绪，等待首件商品', 'Your storefront is ready for its first item'),
+          opening
+            ? t(
+                '店主请进入后台认领店铺，备份管理钥匙并选择收款方案，再上架商品。',
+                'Claim the store in the dashboard, save the admin key and choose a payment method before listing items.',
+              )
+            : t(
+                '店主可进入后台导入卡密或对接供货商。已有订单仍可查看。',
+                'Owners can add codes or connect a supplier in the dashboard. Existing orders remain available.',
+              ),
           box(
             'features storefront-actions',
             link('/admin', 'btn primary', t('前往后台开店', 'Set up shop'), icon('arrow')),

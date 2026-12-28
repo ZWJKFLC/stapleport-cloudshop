@@ -5,7 +5,7 @@ import { packedCode } from './catalog.js'
 import * as gateway from './payment/index.js'
 import { gatewayOptions } from './markets.js'
 import { retryTime, usesCollectProxy } from './payment/transport.js'
-import { check, evidenceOK, invoiceMatches, initialSweep, terms, validUnits } from './settlement.js'
+import { check, checkSweep, evidenceOK, invoiceMatches, initialSweep, paymentOptions, terms, validUnits } from './settlement.js'
 import { procure } from './vendors.js'
 import { byId, canDeliver } from './views.js'
 
@@ -42,7 +42,7 @@ async function issue(ctx, row) {
     return finish(ctx, row, { state: 'expired', due: null, reason: 'not_issued' })
   let created
   try {
-    created = await (ctx.payments || gateway).issuePayment(terms(row), gatewayOptions(ctx, row))
+    created = await (ctx.payments || gateway).issuePayment(terms(row), await paymentOptions(ctx, row))
     requireThat(invoiceMatches(row, created), 409, 'order_mismatch')
   } catch (error) {
     if (
@@ -53,9 +53,13 @@ async function issue(ctx, row) {
         'invalid_payment',
         'invalid_address',
         'collect_rejected',
+        'policy_rejected',
+        'policy_changed',
+        'policy_inactive',
       ].includes(error.code)
     ) {
-      return finish(ctx, row, { state: 'expired', reason: 'payment_conflict', due: null })
+      const reason = row.collection_policy && error.code.startsWith('policy_') ? error.code : 'payment_conflict'
+      return finish(ctx, row, { state: 'expired', reason, due: null })
     }
     throw error
   }
@@ -252,6 +256,7 @@ export async function advance(ctx, row, manual = false) {
       }
     }
     row = await byId(ctx, row.id)
+    if (row.collection_policy && row.state === 'delivered') await checkSweep(ctx, row)
     if (row.due === null || (row.state !== 'paid' && row.state !== 'procuring') || row.due > nowOf(ctx)) return row
   }
   return row
@@ -261,7 +266,11 @@ export async function manualDelivery(ctx, row, data) {
   await confirm(ctx, data.key)
   requireThat(canDeliver(row), 409, 'conflict')
   requireThat(row.created + WEEK > nowOf(ctx), 409, 'delivery_expired')
-  if (row.origin === 'local') return deliverService(ctx, row, data.content)
+  if (row.origin === 'local') {
+    await deliverService(ctx, row, data.content)
+    if (row.collection_policy) await checkSweep(ctx, await byId(ctx, row.id))
+    return
+  }
   const token = id()
   const r = await run(
     ctx.db,
@@ -280,6 +289,7 @@ export async function manualDelivery(ctx, row, data) {
     await run(ctx.db, 'UPDATE orders SET lock_until=0,lock_id=NULL WHERE id=? AND lock_id=?', row.id, token)
     throw error
   }
+  if (row.collection_policy) await checkSweep(ctx, await byId(ctx, row.id))
 }
 
 export async function nextDue(ctx) {

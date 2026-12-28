@@ -1,4 +1,4 @@
-import { SweepError, address, asHash, check, sweepGroup } from './sweep-tx.js'
+import { HUB, SweepError, address, asHash, check, sweepGroup } from './sweep-tx.js'
 import { previewSweep } from './sweep-wallet.js'
 import { chainTag } from './sweep-markets.js'
 
@@ -14,13 +14,15 @@ export function pendingSweep(storage) {
     check(raw.length <= 16384)
     const item = JSON.parse(raw)
     check(Number.isSafeInteger(item.at) && /^[0-9a-f-]{36}$/.test(item.key))
-    const { entries, market } = sweepGroup(item.entries)
+    const { entries, market, hub } = sweepGroup(item.entries)
     check(!Object.hasOwn(item, 'marketId') || item.marketId === market.id)
+    check(hub === HUB ? !Object.hasOwn(item, 'selfHub') : item.selfHub === hub)
     return {
       key: item.key,
       at: item.at,
       from: address(item.from),
       marketId: market.id,
+      ...(hub !== HUB && { selfHub: hub }),
       entries,
       hash: item.hash === null ? null : asHash(item.hash),
     }
@@ -29,11 +31,14 @@ export function pendingSweep(storage) {
   }
 }
 
+const matches = (stored, item) => stored && stored.key === item.key && stored.marketId === item.marketId &&
+  stored.selfHub === item.selfHub
+
 function save(storage, item) {
   try {
     storage.setItem(KEY, JSON.stringify(item))
     const stored = pendingSweep(storage)
-    check(stored?.key === item.key && stored.hash === item.hash && stored.marketId === item.marketId)
+    check(matches(stored, item) && stored.hash === item.hash)
   } catch {
     throw new SweepError(storageError)
   }
@@ -55,7 +60,7 @@ async function exclusive(locks, action) {
 
 function clear(storage, item) {
   const stored = pendingSweep(storage)
-  check(stored?.key === item.key && stored.hash === item.hash && stored.marketId === item.marketId, conflict)
+  check(matches(stored, item) && stored.hash === item.hash, conflict)
   try {
     storage.removeItem(KEY)
     check(!pendingSweep(storage))
@@ -102,6 +107,7 @@ export function sendSweep(preview, { storage, approve, active, locks = globalThi
       at: Date.now(),
       from,
       marketId: group.market.id,
+      ...(group.hub !== HUB && { selfHub: group.hub }),
       entries: group.entries,
       hash: null,
     }
@@ -119,7 +125,7 @@ export function sendSweep(preview, { storage, approve, active, locks = globalThi
     }
     try {
       item.hash = asHash(hash)
-      check(pendingSweep(storage)?.key === item.key, conflict)
+      check(matches(pendingSweep(storage), item), conflict)
       save(storage, item)
     } catch {
       return { ...item, unrecorded: true }
