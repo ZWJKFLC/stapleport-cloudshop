@@ -25,7 +25,7 @@
   "cloudflare": {
     "bindings": {
       "SWEEP_TREASURY": {
-        "description": "项目名必须是店铺 Worker 名加 -sweep。填本店公开收款地址，不带 eoa:。Name the project <shop>-sweep. Use the public payout address without eoa:."
+        "description": "项目名用店铺 Worker 名加 -sweep。填公开收款地址，去掉 eoa:。Add -sweep to the store Worker name. Enter the payout address without eoa:."
       },
       "SWEEP_PRIVATE_KEY": {
         "description": "仅填独立小额 Gas 钱包的 0x 私钥，请先备份。切勿使用收款钱包或助记词。Only a separate, backed-up low-balance gas key. Never use the payout wallet or a seed phrase."

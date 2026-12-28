@@ -47,9 +47,9 @@ Both forms use the same store software. Only the second form supports a read-onl
 | `SHOP_TREASURY` | 两个入口都必填。填完整的 BSC 收款公开地址 `0x…`，用 Data Studio 认领。若希望新店首次可用本人钱包认领，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 BotFather 给本店专用机器人的完整 Token，或填小写 `skip`。从源码部署可以省略此项 |
 
-**0.2.0 历史验证范围。** 2026-12-28，在已绑定 GitHub 的 Workers Free 账号跑通了两个新店入口、测试钱包签名认领、管理钥匙重登和 BSC 只读自检。普通地址的认领码流程在本机验证。此次未使用主网资金。0.3.0 的多链收款另做本地模拟测试。
+**Workers Free 实测。** 2026-12-28，在已连接 GitHub 的免费账号用 0.4.0 网页入口新建私有副本，只填收款地址。用空钱包认领，备份管理钥匙后重登，选择直连，再从后台部署[独立签名 Worker](merchant-sweep.md)。两次部署都保留默认构建和部署命令，未勾选预览构建。未用主网资金。普通地址的认领码在本机验证，Telegram 入口的免费账号部署记录来自 0.2.0。
 
-首次发布后，若 `workers.dev` 短暂显示 404，先确认构建已成功、访问的是新 Worker 的正式网址。等几十秒再刷新，无需重复建店。若一直打不开，请检查该 Worker 的「设置 → 域和路由」及构建日志。
+首次发布后，若 `workers.dev` 短暂显示 404 或后台一直显示加载提示，先确认构建已成功、访问的是新 Worker 的正式网址。等几十秒再点「重新打开后台」或刷新，无需重复建店。若一直打不开，请检查该 Worker 的「设置 → 域和路由」及构建日志。
 
 部署成功后，在本店首页点「前往后台开店」，也可以直接打开本店的 `/admin`。首次访问会创建本店数据库、管理钥匙和一次性认领码。钱包签名与认领码共用一次认领机会。正式新店在确认收款方案前不接单。
 
@@ -143,13 +143,13 @@ UPDATE shop_activation SET activation_code='claim_'||lower(hex(randomblob(32))) 
 
 The [web store form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) needs only a BSC payout address. The [Telegram or demo form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) also requires a dedicated [BotFather](https://t.me/BotFather) token or lowercase `skip`. To deploy a read-only demo, enter `demo` in both fields of the second form. The one-field form does not accept `demo`.
 
-**Historical checks for 0.2.0.** On 2026-12-28, both deployment flows were tested on Workers Free with GitHub already connected. Checks covered test-wallet claims, admin key sign-in and read-only BSC checks. The plain-address claim code flow was tested locally. No mainnet funds were used. The 0.3.0 multi-network tests used separate local simulations.
+**Workers Free check.** On 2026-12-28, we created a private 0.4.0 web store with GitHub already connected. The only store secret was the payout address. We claimed it with an empty wallet, backed up the admin key, selected Direct, signed back in and deployed a [private signing Worker](merchant-sweep.md#english) from the dashboard. Both projects used the default build and deploy commands with preview builds disabled. No mainnet funds were used. We tested the plain-address claim code locally and the Telegram deployment on Workers Free with 0.2.0.
 
 For an [existing store](migration.md#upgrading-an-existing-store), back up the code, full database, settings and keys before updating the original Worker. Preserve its storage bindings. The first database check, including a scheduled run, upgrades the original public v1 database to v2. Switching back to older code will not undo the database upgrade.
 
 1. Copy the public address of a wallet you control on BNB Smart Chain (chain ID 56). The default payment option is BSC USDT. Never enter a private key or seed phrase.
 2. Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name. Set `SHOP_TREASURY` to your full `0x…` address. Only for a new store, enter `eoa:0x…` to let the signer of that address claim admin access once. The second form also requires `TELEGRAM_BOT_TOKEN`. Keep real tokens in Worker secrets.
-3. Check that the build succeeded. If the new `workers.dev` URL shows a 404, verify the production URL and retry after a few seconds. If the problem persists, check Domains & Routes and the build log. Open your store’s HTTPS `/admin` page and claim it once using either available method.
+3. Check that the build succeeded. If the new `workers.dev` URL shows a 404 or the dashboard keeps loading, verify the production URL, wait a short while and refresh. You can also select 「重新打开后台」 to reopen the dashboard. If the problem persists, check Domains & Routes and the build log. Open the HTTPS `/admin` page and claim the shop once using either available method.
    - **Wallet** (`eoa:` only). Use a self-custodied personal account (EOA) in a mobile wallet browser or a desktop browser with a wallet extension. Select BSC mainnet (56), click 「用收款钱包认领」 and connect the exact payout account. Verify the domain, address, chain and purpose, then sign the SIWE message within five minutes. This grants admin access without moving funds or approving spending. Decline any transaction or approval request. Multisigs, contract wallets and exchange addresses are unsupported.
    - **Data Studio** works as a fallback and is required for plain addresses, older quick deployments, demos and reissued codes. With Worker editor access, go to **Durable Objects → your Worker’s ShopStore → Data Studio**. Search by name for `store`, select it, keep the default jurisdiction and click **Explore**. Copy `activation_code` from `shop_activation` and paste it at your store’s `/admin`.
 4. Back up the `admin_` key in a password manager before continuing. Use it for future logins. Reissuing the claim code in Data Studio cancels the previous code and disables wallet claims. The admin key stays the same.
