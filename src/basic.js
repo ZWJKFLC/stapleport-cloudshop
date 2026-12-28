@@ -11,6 +11,7 @@ export function requireThat(ok, status = 400, code = 'bad_request') {
 export const DAY = 86400000
 export const WEEK = DAY * 7
 export const UNIT = 1000000
+export const MIN_RETAIL = 100000
 export const MAX_PRICE = 1000000 * UNIT
 export function amount(n, decimals = 6) {
   const raw = BigInt(n)
@@ -18,6 +19,8 @@ export function amount(n, decimals = 6) {
   const value = raw.toString().padStart(decimals + 1, '0')
   return (value.slice(0, -decimals) + '.' + value.slice(-decimals)).replace(/\.?0+$/, '')
 }
+export const retailMinimum = (ctx) => ctx.minRetail ?? MIN_RETAIL
+export const retailPrice = (ctx, input, max) => micro(input, retailMinimum(ctx), max)
 export function micro(input, min = UNIT, max = MAX_PRICE) {
   requireThat(typeof input === 'string' && /^(0|[1-9][0-9]{0,8})(?:\.[0-9]{1,6})?$/.test(input))
   const [a, b = ''] = input.split('.')

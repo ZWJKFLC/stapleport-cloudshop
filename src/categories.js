@@ -139,6 +139,9 @@ export function categoryPage(origin, entry) {
   const en = entry.kind === 'en_category'
   const root = en ? '/en/' : '/'
   const count = products.length
+  const payment = shop.markets?.length > 1
+    ? (en ? 'Choose a network at checkout' : '下单时选择网络与币种')
+    : 'BNB Smart Chain · USDT'
   const noun = en ? count === 1 ? 'item' : 'items' : '款商品'
   const artwork = Array.from({ length: 19 }, (_, i) =>
     `<rect x="-74" y="-45" width="148" height="90" rx="12" transform="translate(${i * 3 - 27} ${i - 9}) rotate(${i * 3 - 42})" opacity="${(0.22 + i * 0.04).toFixed(2)}"/>`,
@@ -154,7 +157,7 @@ export function categoryPage(origin, entry) {
 <p class="multiline description">${escapeHtml(entry.description)}</p></div>
 <svg class="guide-stack" viewBox="-132 -110 264 220" fill="none" stroke="currentColor" aria-hidden="true">${artwork}</svg>
 </section>
-<div class="row guide-heading"><strong>${count} ${noun}</strong><span class="category">BNB Smart Chain · USDT</span></div>
+<div class="row guide-heading"><strong>${count} ${noun}</strong><span class="category">${payment}</span></div>
 <div class="results"><div class="product-grid">${products.map((p) => guideCard(p, shop)).join('')}</div></div></main>`,
   }
 }

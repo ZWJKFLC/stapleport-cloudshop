@@ -1,7 +1,6 @@
 import {
   HUB,
   LEAN,
-  USDT,
   SweepError,
   address,
   asHash,
@@ -13,18 +12,18 @@ import {
   totalsCall,
   word,
 } from './sweep-tx.js'
+import { chainTag, nativeSymbol } from './sweep-markets.js'
 
-const CHAIN = '0x38'
 const ZERO = '0x' + '0'.repeat(40)
 const hex = (number) => '0x' + number.toString(16)
 const deployed = (code) =>
   typeof code === 'string' && /^0x(?:[a-f\d]{2})+$/i.test(code) && !/^0x0+$/i.test(code)
-const unavailable = '钱包节点暂时无法核验 BSC 数据，请稍后再试。'
+const unavailable = '钱包节点暂时无法核验链上数据，请稍后再试。'
 const simulation = '模拟或估算失败，请检查归集权限、余额及合约报价路径。不会切换到付费接口。'
 const changed = '钱包、合约或费用已变动，请重新预览。'
 
 export function requireProvider(provider) {
-  check(typeof provider?.request === 'function', '请用带 EVM 钱包的浏览器打开，切到 BSC 主网后再试。')
+  check(typeof provider?.request === 'function', '请用带 EVM 钱包的浏览器打开，切到订单所在网络后再试。')
   return provider
 }
 
@@ -51,15 +50,20 @@ async function request(provider, method, params = [], issue = unavailable) {
   }
 }
 
-async function chain(provider) {
+async function chain(provider, market) {
   requireProvider(provider)
-  check((await request(provider, 'eth_chainId')) === CHAIN, '请在钱包中切换至 BSC 主网（链 ID 56）。')
+  const current = await request(provider, 'eth_chainId')
+  check(
+    typeof current === 'string' && current.toLowerCase() === chainTag(market),
+    '请在钱包中切换至 ' + market.network + ' 主网（链 ID ' + market.chainId + '）。',
+  )
 }
 
-async function account(provider, connect) {
-  await chain(provider)
+async function account(provider, market, connect) {
+  await chain(provider, market)
   const accounts = await request(provider, connect ? 'eth_requestAccounts' : 'eth_accounts')
   check(Array.isArray(accounts) && accounts.length, '未连接钱包，请重新预览。')
+  await chain(provider, market)
   return address(accounts[0])
 }
 
@@ -70,7 +74,7 @@ function abiAddress(result, key, words = 1) {
   return '0x' + value.slice(-40)
 }
 
-async function headAt(provider, tag) {
+async function headAt(provider, tag, market) {
   const data = await request(provider, 'eth_getBlockByNumber', [tag, false])
   check(
     data && quantity(data.number) > 0n && (tag === 'latest' || tag === 'finalized' || data.number === tag),
@@ -79,28 +83,51 @@ async function headAt(provider, tag) {
   const hash = asHash(data.hash)
   if (tag === 'latest' || tag === 'finalized') {
     const time = Number(quantity(data.timestamp)) * 1000
+    const bsc = market.chainId === 56
+    const maxAge = tag === 'finalized' && !bsc ? 30 * 60 * 1000 : 90000
+    const now = Date.now()
     check(
-      time >= Date.now() - 90000 && time <= Date.now() + 15000,
+      time >= now - maxAge && time <= now + (bsc ? 15000 : 0),
       '钱包节点区块时间异常，请检查时间和网络。',
     )
   }
   return { ...data, hash }
 }
 
+async function finalizedHead(provider, market) {
+  const final = await headAt(provider, 'finalized', market)
+  if (market.chainId !== 56) {
+    const latest = await headAt(provider, 'latest', market)
+    check(
+      quantity(final.number) <= quantity(latest.number) &&
+        quantity(final.timestamp) <= quantity(latest.timestamp) &&
+        (final.number === latest.number
+          ? final.hash === latest.hash && final.timestamp === latest.timestamp
+          : final.hash !== latest.hash),
+      unavailable,
+    )
+  }
+  return final
+}
+
 async function contracts(provider, group, from, block) {
+  const { market } = group
   const view = (to, data) => request(provider, 'eth_call', [{ to, data }, block])
   const code = (addr) => request(provider, 'eth_getCode', [addr, block])
   const [hub, token, version, decimals, result, settings, totals] = await Promise.all([
     code(HUB),
-    code(USDT),
+    code(market.token),
     view(HUB, '0xe51a9fea'),
-    view(USDT, '0x313ce567'),
+    view(market.token, '0x313ce567'),
     view(HUB, '0x9ccfa66f' + LEAN.slice(2).padEnd(64, '0')),
     view(HUB, '0x4b1dcfeb' + pad(group.treasury)),
     view(HUB, totalsCall(group)),
   ])
-  const issue = '无法确认 BSC 归集合约或 USDT 版本，已停止操作。'
-  check(deployed(hub) && deployed(token) && version === '0x' + word(1) && decimals === '0x' + word(18), issue)
+  const issue = '无法确认 ' + market.network + ' 归集合约或所选代币精度，已停止操作。'
+  check(
+    deployed(hub) && deployed(token) && version === '0x' + word(1) && decimals === '0x' + word(market.decimals),
+    issue,
+  )
   const logic = abiAddress(result, issue)
   check(logic !== ZERO && deployed(await code(logic)), issue)
   const auth = abiAddress(settings, issue, 5)
@@ -114,17 +141,18 @@ async function contracts(provider, group, from, block) {
 
 export async function previewSweep(provider, rows, previous = null) {
   const group = sweepGroup(rows)
-  const from = await account(provider, !previous)
+  const { market } = group
+  if (previous) check(previous.group.market === market && previous.provider === provider, changed)
+  const from = await account(provider, market, !previous)
   if (previous) {
     check(
       from === previous.from &&
         group.data === previous.group.data &&
-        group.total === previous.group.total &&
-        previous.provider === provider,
+        group.total === previous.group.total,
       changed,
     )
   }
-  const head = await headAt(provider, 'latest')
+  const head = await headAt(provider, 'latest', market)
   const { logic, auth } = await contracts(provider, group, from, head.number)
   if (previous) check(previous.logic === logic && previous.auth === auth, changed)
   const base = { from, to: HUB, value: '0x0', data: group.data }
@@ -139,13 +167,12 @@ export async function previewSweep(provider, rows, previous = null) {
   const fee = gasLimit * gasPrice
   check(estimate >= 21000n && gasLimit <= quantity(head.gasLimit) && gasPrice > 0n, simulation)
   if (previous) check(gasLimit <= previous.gasLimit && gasPrice <= previous.gasPrice, changed)
-  check(quantity(funds) >= fee, '签名钱包的 BNB 不足以支付网络费，请检查余额。')
+  check(quantity(funds) >= fee, '签名钱包的 ' + nativeSymbol(market) + ' 不足以支付网络费，请检查余额。')
   const transaction = { ...base, gas: hex(gasLimit), gasPrice: hex(gasPrice) }
   const result = await request(provider, 'eth_call', [{ ...transaction }, head.number], simulation)
   check(result === '0x', simulation)
-  check((await headAt(provider, head.number)).hash === head.hash, changed)
-  check((await account(provider, false)) === from, changed)
-  await chain(provider)
+  check((await headAt(provider, head.number, market)).hash === head.hash, changed)
+  check((await account(provider, market, false)) === from, changed)
   return {
     provider,
     group,
@@ -164,38 +191,43 @@ export async function previewSweep(provider, rows, previous = null) {
 export async function verifySweep(provider, record) {
   const hash = asHash(record.hash)
   const group = sweepGroup(record.entries)
-  await chain(provider)
+  const { market } = group
+  const chainId = BigInt(market.chainId)
+  check(!Object.hasOwn(record, 'marketId') || record.marketId === market.id)
+  await chain(provider, market)
   const receipt = await request(provider, 'eth_getTransactionReceipt', [hash])
   if (receipt === null) return 'pending'
   const issue = '交易信息与本次归集不符，请核对交易哈希与钱包记录。'
   check(
     receipt &&
       asHash(receipt.transactionHash) === hash &&
+      (receipt.chainId == null || quantity(receipt.chainId) === chainId) &&
       address(receipt.to) === HUB &&
       address(receipt.from) === record.from &&
       quantity(receipt.blockNumber) > 0n,
     issue,
   )
-  const final = await headAt(provider, 'finalized')
+  const final = await finalizedHead(provider, market)
   if (quantity(receipt.blockNumber) > quantity(final.number)) return 'pending'
   const [block, tx] = await Promise.all([
-    headAt(provider, receipt.blockNumber),
+    headAt(provider, receipt.blockNumber, market),
     request(provider, 'eth_getTransactionByHash', [hash]),
   ])
   check(
     block.hash === asHash(receipt.blockHash) &&
-      (block.number !== final.number || block.hash === final.hash) &&
+      (block.number === final.number ? block.hash === final.hash : block.hash !== final.hash) &&
+      (market.chainId === 56 || quantity(block.timestamp) <= quantity(final.timestamp)) &&
       tx &&
       asHash(tx.hash) === hash &&
       address(tx.to) === HUB &&
       address(tx.from) === record.from &&
-      (tx.chainId == null || quantity(tx.chainId) === 56n) &&
+      quantity(tx.chainId) === chainId &&
       quantity(tx.value) === 0n &&
       tx.input?.toLowerCase() === group.data &&
       asHash(tx.blockHash) === block.hash &&
       tx.blockNumber === block.number,
     issue,
   )
-  await chain(provider)
+  await chain(provider, market)
   return settlement(receipt, group)
 }

@@ -48,8 +48,62 @@
 .network .ico {
   color: var(--mint);
 }
-.purchase .network + .note {
+.purchase > .network + .note {
   margin-top: -9px;
+}
+.market-picker,
+.market-info,
+.market-history,
+.market-check {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.market-picker select {
+  min-height: 46px;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  scroll-margin-top: 88px;
+}
+.market-picker select:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.market-info:empty {
+  display: none;
+}
+.market-info,
+.market-check {
+  border-inline-start: 2px solid var(--edge);
+  padding-inline-start: 12px;
+}
+.market-info .network,
+.market-check {
+  color: var(--sub);
+  font-size: 13px;
+}
+.market-caution {
+  color: var(--orange);
+  font-size: 14px;
+}
+.market-history {
+  font-size: 13px;
+  color: var(--sub);
+  gap: 2px;
+}
+.market-info .market-contract,
+.market-check .market-contract,
+.market-history .market-contract,
+.detail-line .market-contract {
+  display: block;
+  user-select: text;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.market-history .market-contract {
+  display: inline;
+  font-size: 12px;
 }
 .checkout {
   border-top: 1px solid var(--line);

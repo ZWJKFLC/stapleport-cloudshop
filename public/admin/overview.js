@@ -19,6 +19,7 @@ import {
   titleBar,
 } from './ui.js'
 import { orderRows } from './orders.js'
+import { walletLabel } from './payment-markets.js'
 import { inventoryTarget, launchChecklist, stockState } from './launch.js'
 
 function stat(iconName, text, count, path, warn = false) {
@@ -54,12 +55,13 @@ export function inventorySummary(products) {
 }
 
 export function overview(ctx) {
-  const { shop, stats, products, orders } = ctx.data
+  const { shop, stats, products, orders, paymentMarkets } = ctx.data
+  const multi = paymentMarkets?.version > 0
   const { available, total, scarce } = inventorySummary(products)
   const launch = launchChecklist(ctx)
   const sales = div(
     'sales',
-    row(icon('coins'), '累计销售额', badge('USDT', 'mint')),
+    row(icon('coins'), '累计销售额', badge(multi ? 'USDT 标价面额合计' : 'USDT', 'mint')),
     el('strong', { class: 'display-number' }, money(stats.sales, '')),
     div(
       'tight',
@@ -133,8 +135,12 @@ export function overview(ctx) {
     el(
       'a',
       { class: 'settlement-summary spread', href: '#sweep' },
-      row(icon('wallet'), '待归集', label(money(stats.unswept))),
-      row(hint(modeNames.get(shop.paymentMode ?? 'hosted')), '资金归集', icon('right')),
+      row(icon('wallet'), '待归集', label(money(stats.unswept, multi ? 'USDT 标价面额合计' : 'USDT'))),
+      row(
+        hint(modeNames.get(shop.paymentMode ?? 'hosted')),
+        multi ? '资金归集 · 按网络与币种查看链上余额' : '资金归集',
+        icon('right'),
+      ),
     ),
     div(
       'split',
@@ -145,7 +151,7 @@ export function overview(ctx) {
       stack(
         inventory,
         panel(
-          heading('收款钱包', badge('BSC · USDT')),
+          heading('收款钱包', badge(walletLabel(paymentMarkets))),
           code(shop.treasury),
           link('管理店铺', '#settings', 'settings', 'text-link'),
         ),

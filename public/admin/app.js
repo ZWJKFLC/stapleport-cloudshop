@@ -1,5 +1,5 @@
 import { api, onUnauthorized } from './api.js'
-import { message } from './values.js'
+import { message, setRetailMinimum } from './values.js'
 import {
   banner,
   brand,
@@ -19,7 +19,7 @@ import {
   titleBar,
   toast,
 } from './ui.js'
-import { loginPage, setupPage, settingsPage, telegramReturn } from './shop.js'
+import { loginPage, setupPage, setupSource, settingsPage, telegramReturn } from './shop.js'
 import { quickLogin } from './quick.js'
 import { overview } from './overview.js'
 import { productsPage, couponsPage } from './products.js'
@@ -100,7 +100,8 @@ async function followLink(event) {
 }
 
 function footer() {
-  return el('footer', {}, hint('CloudShop · 商家后台'), hint('Stapleport Collect  /  BSC USDT'))
+  const payment = dashboard.paymentMarkets?.version > 0 ? 'Stapleport Collect' : 'Stapleport Collect  /  BSC USDT'
+  return el('footer', {}, hint('CloudShop · 商家后台'), hint(payment))
 }
 
 function topbar(setup = false) {
@@ -163,7 +164,8 @@ function login() {
   const sync = (next) => {
     closeQuick?.()
     closeQuick = undefined
-    if (next === 'overview') history.replaceState(null, '', '#overview')
+    const wizard = !demo && (setupSource(location.hash) || location.hash === '#telegram')
+    if (next === 'overview' && !wizard) history.replaceState(null, '', '#overview')
     return render(true)
   }
   closeQuick = quickLogin(app, { sync, manual, demo }, expired)
@@ -193,10 +195,6 @@ async function render(refresh, notice, receipt) {
   const telegram = location.hash === '#telegram'
   if (telegram && renderedHash !== location.hash) returnHash = telegramReturn(renderedHash, !!dashboard?.shop)
   renderedHash = location.hash
-  const [path, query] = location.hash.slice(1).split('?')
-  const [slug, id, action] = path.split('/')
-  const current = telegram ? 'settings' : pages.has(slug) ? slug : 'overview'
-  const [title, , page] = pages.get(current)
   const fresh = () => ticket === version
   const context = {
     logout,
@@ -204,7 +202,6 @@ async function render(refresh, notice, receipt) {
     quick,
     demo,
     receipt,
-    params: new URLSearchParams(query),
     markChanged(value) {
       if (fresh()) setUnsaved(value)
     },
@@ -222,6 +219,7 @@ async function render(refresh, notice, receipt) {
     try {
       const result = await api('/dashboard')
       if (!fresh()) return
+      setRetailMinimum(result.retailMinimum)
       dashboard = result
       stale = false
     } catch (error) {
@@ -236,6 +234,16 @@ async function render(refresh, notice, receipt) {
       return
     }
   }
+  const source = dashboard.shop && !demo && setupSource(renderedHash)
+  if (source) {
+    renderedHash = source === 'stock' ? '#products/new' : '#suppliers'
+    history.replaceState(null, '', renderedHash)
+  }
+  const [path, query] = renderedHash.slice(1).split('?')
+  const [slug, id, action] = path.split('/')
+  const current = telegram ? 'settings' : pages.has(slug) ? slug : 'overview'
+  const [title, , page] = pages.get(current)
+  context.params = new URLSearchParams(query)
   context.data = dashboard
   window.scrollTo(0, 0)
   if (!dashboard.shop && !telegram) {

@@ -9,10 +9,10 @@ export async function api(path, body) {
   const writing = body !== undefined
   const fallback = writing ? 'uncertain' : 'unavailable'
   if (typeof path !== 'string') throw new Problem('bad_request')
-  const articleEnglish = writing ? path === '/article-english'
+  const specialPath = writing ? path === '/article-english' || path === '/payment-markets'
     : /^\/article-english\/(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
   if (
-    (!articleEnglish && !/^\/[a-z0-9_]+(?:\/[a-z0-9_-]+)*(?:\?[^#\\\s]*)?$/.test(path)) ||
+    (!specialPath && !/^\/[a-z0-9_]+(?:\/[a-z0-9_-]+)*(?:\?[^#\\\s]*)?$/.test(path)) ||
     (writing && path.includes('?'))
   ) {
     throw new Problem('bad_request')

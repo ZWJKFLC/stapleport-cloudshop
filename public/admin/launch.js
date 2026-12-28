@@ -106,7 +106,9 @@ export function launchChecklist({ demo, data: { shop, products, stats, orders } 
       { class: 'launch-steps' },
       step(
         '核对店铺与收款',
-        '确认店名、售后方式和 BSC 收款地址，再自检收款通道与定时任务。',
+        shop.markets?.length > 1
+          ? '确认店名和售后方式，逐一核对已启用的收款网络、币种和收款地址，再自检收款通道与定时任务。'
+          : '确认店名、售后方式和 BSC 收款地址，再自检收款通道与定时任务。',
         link(shop.open ? '核对店铺设置' : '设置营业状态', '#settings', 'settings', 'button compact'),
         link('前往开店自检', '#settings/checks', 'arrow', 'button compact'),
       ),

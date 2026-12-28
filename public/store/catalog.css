@@ -703,24 +703,107 @@
 }
 .sample-step {
   display: grid;
+  width: 100%;
   gap: 10px;
 }
-.sample-detail {
+.sample-markets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.sample-markets legend {
+  padding: 0 0 8px;
+  font-size: .9rem;
+  color: var(--sub);
+}
+.sample-markets label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px;
+  color: var(--sub);
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+.sample-markets input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--mint);
+  flex: none;
+}
+.sample-markets label:has(:checked) {
   color: var(--mint);
-  font-weight: 650;
+  border-color: var(--mint);
+  background: var(--wash);
+}
+.sample-markets label:has(:focus-visible) {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+.sample-detail {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  color: var(--sub);
+  font-size: .875rem;
+}
+.sample-detail strong {
+  color: var(--mint);
+  font-size: 1.2rem;
   font-variant-numeric: tabular-nums;
 }
-.sample-detail code {
+.sample-caution,
+.sample-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--orange);
+  font-size: .9rem;
+}
+.sample-code {
+  padding: 10px 12px;
+  color: var(--mint);
+  background: var(--wash);
+  border: 1px dashed var(--green-line);
+  border-radius: var(--radius);
+}
+.sample-code code {
   letter-spacing: .05em;
   font-family: var(--mono);
   font-size: 1.125rem;
+}
+.sample-checks {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.sample-checks .back {
+  color: var(--mint);
 }
 @media (max-width: 760px) {
   .sample-grid {
     grid-template-columns: 1fr;
   }
   .sample-progress {
-    gap: 8px 10px;
+    gap: 8px;
+    font-size: .85rem;
+  }
+  .sample-progress li {
+    gap: 4px;
   }
   .sample-order .btn,
   .sample-owner .btn {

@@ -1,6 +1,8 @@
+import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
 import { margins } from './costs.js'
 import { all, amount, DAY, nowOf, one, requireThat } from './basic.js'
 import { isMemberCard } from './loyalty.js'
+import { defaultMarket, marketCatalog, marketInfo } from './markets.js'
 import { couponCode } from './promotions.js'
 import { parseCursor, settlement } from './settlement.js'
 import { units } from './supply/values.js'
@@ -35,6 +37,8 @@ function midnight(value) {
 
 async function options(ctx, params, code) {
   const keys = new Set(['from', 'to', 'product', 'status', 'cursor'])
+  const marketSchema = ctx.marketSchema === true
+  if (marketSchema) keys.add('market')
   for (const key of params.keys()) requireThat(keys.delete(key))
   const to = params.get('to') ?? day(nowOf(ctx))
   const end = midnight(to)
@@ -43,6 +47,8 @@ async function options(ctx, params, code) {
   requireThat(start <= end && end - start < 366 * DAY)
   const product = params.get('product')
   const status = params.get('status') ?? 'all'
+  const market = params.get('market')
+  requireThat(market === null || marketCatalog.some((item) => item.id === market))
   requireThat(product === null || /^p_[a-f0-9]{32}$/.test(product))
   requireThat(states.has(status) || ['all', 'verified', 'manual'].includes(status))
   const cursor = params.has('cursor') ? parseCursor(params.get('cursor')) : null
@@ -52,10 +58,11 @@ async function options(ctx, params, code) {
     const legacy = await one(ctx.db, 'SELECT 1 FROM coupons WHERE code=?', coupon)
     requireThat(legacy, 400, 'invalid_coupon')
   }
-  return { filters: { from, to, product, status }, start, end, cursor, coupon }
+  const filters = { from, to, product, status, ...(marketSchema && { market }) }
+  return { filters, start, end, cursor, coupon, marketSchema }
 }
 
-function readOrders(db, { filters, start, end, cursor, coupon }, csv) {
+async function readOrders(db, { filters, start, end, cursor, coupon, marketSchema }, csv) {
   const clauses = ["o.origin<>'deposit'", 'o.created>=?']
   const args = [start]
   if (csv && cursor && cursor[0] < end + DAY) {
@@ -69,6 +76,10 @@ function readOrders(db, { filters, start, end, cursor, coupon }, csv) {
     clauses.push(`(o.product=? OR (o.product IS NULL AND EXISTS(
       SELECT 1 FROM cart_lines c WHERE c.order_id=o.id AND c.product=?)))`)
     args.push(filters.product, filters.product)
+  }
+  if (filters.market) {
+    clauses.push(filters.market === defaultMarket.id ? '(o.market IS NULL OR o.market=?)' : 'o.market=?')
+    args.push(filters.market)
   }
   if (coupon === vip) clauses.push(memberCoupon)
   else if (coupon) {
@@ -86,7 +97,9 @@ function readOrders(db, { filters, start, end, cursor, coupon }, csv) {
   const joins = !csv ? `LEFT JOIN referral_orders r ON r.order_id=o.id
     LEFT JOIN order_costs u ON u.order_id=o.id AND u.product=o.product` : ''
   const lineCost = !csv ? "'unit',(SELECT unit FROM order_costs WHERE order_id=o.id AND product=c.product)," : ''
-  const statement = `SELECT ${margin}o.id,o.created,o.verified,o.product,o.name,o.state,o.qty,o.origin,
+  const market = marketSchema ? 'o.market' :
+    `EXISTS(SELECT 1 FROM app_meta WHERE id=1 AND version>=${marketVersion}) AS market_migrated`
+  const statement = `SELECT ${market},${margin}o.id,o.created,o.verified,o.product,o.name,o.state,o.qty,o.origin,
     CAST(o.price AS TEXT) AS price,CAST(o.discount AS TEXT) AS discount,CAST(o.amount AS TEXT) AS amount,
     o.received,o.swept,o.net,o.cost,o.currency,${manual} AS manual,x.group_name,x.variant,
     CASE WHEN ${memberCoupon} THEN '${vip}' ELSE o.coupon END AS coupon,
@@ -100,7 +113,9 @@ function readOrders(db, { filters, start, end, cursor, coupon }, csv) {
     FROM orders o ${joins} LEFT JOIN order_options x ON x.order_id=o.id
     LEFT JOIN order_promotions p ON p.order_id=o.id WHERE ${clauses.join(' AND ')}
     ORDER BY o.created DESC,o.id DESC LIMIT ${(csv ? csvSize : maxRows) + 1}`
-  return all(db, statement, ...args)
+  const rows = await all(db, statement, ...args)
+  requireThat(!rows[0]?.market_migrated, 409, 'market_changed')
+  return rows
 }
 
 function pending(row) {
@@ -157,6 +172,9 @@ function cartLine(line) {
   }
 }
 
+const orderMarket = (row) => row.market == null ? defaultMarket : marketInfo(row).market
+const unswept = (row) => BigInt(row.received) - BigInt(row.swept)
+
 function detail(record) {
   const row = splitCart(record)
   const verified = row.verified != null
@@ -180,6 +198,10 @@ function detail(record) {
     couponDiscount: amount(couponOff(row)),
     tierDiscount: amount(row.tier_discount ?? 0),
     amount: amount(row.amount),
+    ...(Object.hasOwn(row, 'market') && {
+      market: orderMarket(row),
+      unswept: verified ? amount(unswept(row), 18) : null,
+    }),
     received: amount(row.received, 18),
     sales: verified ? amount(row.amount) : '0',
     settlement: settlement(row),
@@ -207,19 +229,19 @@ function count(values, row, item = row) {
 
 const format = (values) => ({ ...values, sales: amount(values.sales) })
 
-function attribute(coupons, row) {
+function attribute(coupons, row, market) {
   if (!row.coupon) return
   if (!coupons.has(row.coupon)) {
     coupons.set(row.coupon, {
       code: row.coupon, orders: 0, verified: 0, unpaid: 0, expired: 0, unconfirmed: 0,
-      received: 0n, sales: 0n, couponDiscount: 0n,
+      receipts: new Map(), sales: 0n, couponDiscount: 0n,
     })
   }
   const stats = coupons.get(row.coupon)
   stats.orders++
   if (row.verified != null) {
     stats.verified++
-    stats.received += BigInt(row.received)
+    stats.receipts.set(market.id, (stats.receipts.get(market.id) ?? 0n) + BigInt(row.received))
     stats.sales += BigInt(row.amount)
     stats.couponDiscount += BigInt(couponOff(row))
   } else if (row.state === 'expired') stats.expired++
@@ -227,7 +249,54 @@ function attribute(coupons, row) {
   else stats.unconfirmed++
 }
 
-function summarize(rows, { start, end }) {
+function couponTotals(coupons, byMarket) {
+  const payment = (receipts) => receipts.get(defaultMarket.id) ?? 0n
+  const rank = (item) => byMarket ? item.sales : payment(item.receipts)
+  return Array.from(coupons.values())
+    .sort((a, b) => rank(a) === rank(b) ? b.orders - a.orders : rank(a) > rank(b) ? -1 : 1)
+    .map(({ receipts, ...item }) => ({
+      ...format(item),
+      received: byMarket ? null : amount(payment(receipts), 18),
+      ...(byMarket && { markets: marketCatalog.filter((m) => receipts.has(m.id))
+        .map((market) => ({ market, received: amount(receipts.get(market.id), 18) })) }),
+      couponDiscount: amount(item.couponDiscount),
+    }))
+}
+
+function recordMarket(groups, row, market) {
+  if (!groups.has(market.id)) {
+    groups.set(market.id, {
+      market, orders: 0, verified: 0, sales: 0n, received: 0n, swept: 0n, unswept: 0n, net: 0n, netOrders: 0,
+    })
+  }
+  const stats = groups.get(market.id)
+  stats.orders++
+  stats.received += BigInt(row.received)
+  if (row.verified == null) return
+  stats.verified++
+  stats.sales += BigInt(row.amount)
+  stats.swept += BigInt(row.swept)
+  stats.unswept += unswept(row)
+  if (row.net != null) {
+    stats.net += BigInt(row.net)
+    stats.netOrders++
+  }
+}
+
+function marketTotals(groups) {
+  return marketCatalog.filter((m) => groups.has(m.id)).map(({ id }) => {
+    const item = groups.get(id)
+    return {
+      ...format(item),
+      received: amount(item.received, 18),
+      swept: amount(item.swept, 18),
+      unswept: amount(item.unswept, 18),
+      net: item.netOrders ? amount(item.net, 18) : null,
+    }
+  })
+}
+
+function summarize(rows, { start, end, marketSchema }) {
   const totals = counters()
   const margin = margins()
   const products = new Map()
@@ -237,11 +306,8 @@ function summarize(rows, { start, end }) {
     date: day(start + i * DAY),
     ...counters(),
   }))
-  let received = 0n
+  const groups = new Map()
   let discount = 0n
-  let swept = 0n
-  let net = 0n
-  let netOrders = 0
   let cartOrders = 0
   for (const record of rows) {
     const row = splitCart(record)
@@ -261,40 +327,34 @@ function summarize(rows, { start, end }) {
     }
     count(totals, row)
     count(days[Math.floor((row.created - start) / DAY)], row)
-    attribute(coupons, row)
-    received += BigInt(row.received)
+    const market = orderMarket(row)
+    recordMarket(groups, row, market)
+    attribute(coupons, row, market)
     if (row.verified == null) continue
     discount += BigInt(row.discount)
-    swept += BigInt(row.swept)
-    if (row.net != null) {
-      net += BigInt(row.net)
-      netOrders++
-    }
     if (row.cost != null && row.currency) {
       const value = units(row.cost) * BigInt(row.qty)
       costs.set(row.currency, (costs.get(row.currency) ?? 0n) + value)
     }
   }
+  const markets = marketTotals(groups)
+  const byMarket = markets.some((item) => item.market.id !== defaultMarket.id)
+  const [primary] = markets
   return {
     cartOrders,
     ...margin.result(),
+    ...(marketSchema && { markets }),
     totals: {
       ...format(totals),
       discount: amount(discount),
-      received: amount(received, 18),
-      swept: amount(swept, 18),
-      net: netOrders ? amount(net, 18) : null,
-      netOrders,
+      received: byMarket ? null : primary?.received ?? '0',
+      swept: byMarket ? null : primary?.swept ?? '0',
+      net: byMarket ? null : primary?.net ?? null,
+      netOrders: markets.reduce((count, item) => count + item.netOrders, 0),
       quotedCosts: Array.from(costs, ([currency, value]) => ({ currency, amount: amount(value, 18) })),
     },
     trend: days.map(format),
-    coupons: Array.from(coupons.values())
-      .sort((a, b) => a.received === b.received ? b.orders - a.orders : a.received > b.received ? -1 : 1)
-      .map((item) => ({
-        ...format(item),
-        received: amount(item.received, 18),
-        couponDiscount: amount(item.couponDiscount),
-      })),
+    coupons: couponTotals(coupons, byMarket),
     products: Array.from(products.values())
       .sort((a, b) => (a.sales === b.sales ? b.orders - a.orders : a.sales > b.sales ? -1 : 1))
       .map(format),
@@ -331,21 +391,26 @@ export function csvCell(value) {
 export const timestamp = (ms) => ms == null ? '' : new Date(ms + zone).toISOString().slice(0, -1).replace('T', ' ')
 const sources = { local: '自有库存', peer: '供货店', dujiao: 'Dujiao-Next' }
 const settlements = { unpaid: '尚未核收', unswept: '待归集', partial: '部分归集', swept: '已归集' }
-const columns = [
+const columns = (multi) => [
   '订单号', '下单时间 (UTC+8)', '核收时间 (UTC+8)', '商品 ID', '商品名称', '规格组', '规格', '交付方式', '订单状态',
   '数量', '单价 (USDT)', '优惠合计 (USDT)', '阶梯减免 (USDT)', '优惠码', '优惠码减免 (USDT)',
-  '应付 (USDT)', '实付 (USDT)', '成交额 (USDT)', '归集状态',
-  '已归集 (USDT)', '钱包到账净额 (USDT)', '上游单价快照', '上游币种', '购物车明细与分摊 (JSON，USDT)',
+  ...(multi ? [
+    '应付标价 (USDT)', '收款网络', '链 ID', '收款币种', '代币合约', '代币精度', '实付 (收款币)',
+    '成交额 (USDT 标价)', '归集状态', '已归集 (收款币)', '待归集 (收款币)', '钱包到账净额 (收款币)',
+  ] : ['应付 (USDT)', '实付 (USDT)', '成交额 (USDT)', '归集状态', '已归集 (USDT)', '钱包到账净额 (USDT)']),
+  '上游单价快照', '上游币种', '购物车明细与分摊 (JSON，USDT)',
 ]
 
 function csvLine(record) {
   const row = detail(record)
+  const { market } = row
   return [
     row.id, timestamp(row.createdAt), timestamp(row.verifiedAt), row.productId, row.name, row.group, row.variant,
     row.manual ? '人工交付' : sources[row.source], row.manualPending ? '待人工交付' : states.get(row.state),
     row.quantity, row.price, row.discount, row.tierDiscount, row.coupon === vip ? '会员折扣' : row.coupon, row.couponDiscount,
-    row.amount, row.received, row.sales, settlements[row.settlement],
-    row.swept, row.net, row.cost, row.currency, row.lines ? JSON.stringify(row.lines) : '',
+    row.amount, ...(market ? [market.network, market.chainId, market.symbol, market.token, market.decimals] : []),
+    row.received, row.sales, settlements[row.settlement], row.swept, ...(market ? [row.unswept] : []),
+    row.net, row.cost, row.currency, row.lines ? JSON.stringify(row.lines) : '',
   ].map(csvCell).join(',')
 }
 
@@ -356,8 +421,10 @@ export async function ordersCsv(ctx, params = new URLSearchParams(), coupon = nu
   const { from, to } = query.filters
   const headers = csvHeaders('orders-' + from + '-' + to, page.length)
   if (query.coupon) headers.set('x-report-scope', 'coupon')
+  if (query.filters.market) headers.set('x-report-market', query.filters.market)
   if (rows.length > csvSize) headers.set('x-report-next', cursorOf(page.at(-1)))
-  return new Response('\ufeff' + [columns.join(','), ...page.map(csvLine)].join('\r\n') + '\r\n', { headers })
+  const header = columns(query.marketSchema).join(',')
+  return new Response('\ufeff' + [header, ...page.map(csvLine)].join('\r\n') + '\r\n', { headers })
 }
 
 export function csvHeaders(name, count) {

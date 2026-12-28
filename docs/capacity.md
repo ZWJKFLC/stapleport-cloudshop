@@ -1,5 +1,7 @@
 # 小店的免费额度与运行检查
 
+[English capacity notes](#english-capacity-notes) · [小额零售与多链用量](#小额零售与多链用量)
+
 先以测试店观察实际用量。Workers、Durable Objects 和 D1 的免费额度分别按账号计算，同一账号的其他应用也会占用。下列额度按 2026-12-27 查阅的 Cloudflare 文档记录，部署时以自己的账号和现行计划为准。
 
 | 资源 | 免费计划 | 店铺里哪些操作消耗 |
@@ -12,7 +14,25 @@
 
 免费额度无法保证每笔都在预期时间处理。高峰时先看 Worker 错误率、CPU、对象用量、数据库读写与剩余空间，再看待核验订单最早的创建时间、复核原因、待归集总额和供应商可用余额。接近限额时可以先暂停接收新单，保留既有订单的查单和工单入口。超限恢复后先核对原单。
 
+## 小额零售与多链用量
+
+**0.3.0 开发期间的本地样本。** 两个容量脚本从空库建立 v3，使用默认 BSC USDT 和模拟支付。单份自有商品建单在两种存储上各读 35 行、写 26 行。200 款商品且有历史订单时，后台总览在 SQLite Durable Objects 上读 276 行，在 D1 上读 274 行，均无写入。下文保留 0.2.0 的历史样本供对照。`npm run test:markets` 在本地用两种存储验证 v3 → v4、旧 BSC 未结单、并发下单和 0.1 Base USDC，使用模拟订单服务与 RPC。v4 的生产用量和真实链上时延仍需另测。
+
+- **迁移与存储。** [v2 → v3](migration.md#小额零售升级) 重建五张表，预留临时空间、读写额度与执行时间。首次[开通更多收款选项](migration.md#多链收款升级)升至 v4，给订单和店铺加列，创建回执索引及保护触发器。索引创建成本随历史订单增加。先在同等数据量的副本上核对。
+- **网络请求。** 新零售订单按所选网络与币种核验。带选项的单次建单或验款调用在支付模块内各最多发出 40 次 HTTP 请求。托管订单请求计入其中，标准 JSON-RPC 一批算一次，委托 `/api/rpc` 每个调用各算一次。后续复查、自检、托管归集估算及供应商请求另计。节点还可能按方法或计算量计费。详情见[请求预算](payment.md#核验证据与请求预算)和[网络清单](markets.md)。
+- **调度与回执。** 全店共用原 Alarm 或 Cron。v4 定时检查在没有到期归集任务时，还会查询待补回执。托管订单已足额归集但缺回执时，符合条件的订单最多再自动复查 5 次，继续缺失会标为 `receipt_missing`。每次复查占用调度机会。分网络查看最终确认延迟、限流、历史区块可用性、未决订单与缺失回执。0.1 USDT 是零售底价，小额订单仍可能需要手动归集。
+
+## English capacity notes
+
+The free-plan table records limits consulted on 2026-12-27. Check the account’s current plan and other applications sharing it. The detailed tables below retain the 0.2.0 local baseline. In a local run during 0.3.0 development, `npm run test:capacity:do` and `npm run test:capacity` used fresh v3 stores, default BSC USDT and simulated payments. Creating a single local-stock order read 35 rows and wrote 26 on either backend. With 200 items and order history, the dashboard read 276 rows on SQLite Durable Objects and 274 on D1, with no writes. `npm run test:markets` checks v4 behavior on both backends with simulated services. Measure production usage and latency separately.
+
+- Allow space, time and read/write headroom for the five-table rebuild on v2 → v3 and the new columns, receipt index and triggers on v3 → v4. Test against a similarly sized copy first.
+- For a selected network and token, each payment issue or verification call has an internal 40-HTTP-request budget including hosted order requests. A standard JSON-RPC batch counts once. Delegated `/api/rpc` counts each call. Add subsequent checks, estimates, retries and supplier requests separately. See [payment request budgets](payment.md#request-budgets-and-throttling).
+- All networks share the same Alarm or Cron. A minute offers at most one scheduled work item, about 1,440 opportunities per day. A single order can consume several. On v4, eligible fully swept hosted orders with no receipt get up to five additional automatic checks before `receipt_missing`. Monitor finality delays, throttling, historical reads, pending orders and receipts per network. A 0.1 USDT order may still require manual collection.
+
 ## 可重复的测量
+
+以下两张明细表及估算沿用 0.2.0 历史测量。用不同版本源码运行同一脚本时，应记录该次的程序和库版本。
 
 ### 快捷版 SQLite Durable Objects
 
@@ -66,6 +86,6 @@
 举例，一张本地库存单从下单到归集，经历 4 次仍未付款的主动复查、一次交付和一次归集复查，样本写入为 `26 + 4 × 6 + 10 + 3 = 63` 行。一天 100 单在这几项约 6,300 行写入。还需预留补货、未完成订单、供应商同步、工单、异常重试、店主操作和其他应用的用量。这组算式不能作为可承载单量或延迟承诺。
 
 - 公开首页和单品页首屏优先复用已经返回的公开数据，无需再请求全量目录。单笔取码页只读店铺摘要。静态脚本和样式在粘贴版另计请求。
-- 买家停留在支付页时定期核验，服务端有节流。定时任务每分钟最多挑一项待处理工作，一天大约有 1,440 次调度机会，同一笔可能需要多次。逾期较久的归集每五分钟有优先时段，空闲时轮查上游库存。不要按每天 1,440 笔订单估算。成功执行后至多每 5 分钟写一次最近完成时间，约 288 行写入/天。店主可在「店铺设置 → 开店自检」核对记录。
+- 买家停留在支付页时定期核验，服务端有节流。定时任务每分钟最多挑一项待处理工作，一天大约有 1,440 次调度机会，同一笔可能需要多次。每五分钟会优先检查逾期至少十分钟的归集或待补回执。没有到期待处理订单或归集工作时轮查上游库存，再尝试发送店主提醒。不要按每天 1,440 笔订单估算。成功执行后至多每 5 分钟写一次最近完成时间，约 288 行写入/天。店主可在「店铺设置 → 开店自检」核对记录。
 - 链上最终确认、历史区块、回执与委托 RPC 的调用量见[验款预算](payment.md#核验证据与请求预算)。检查最后可用区块、节点历史状态、上游响应与错误率。批量导入和长商品说明应另测生产 CPU。
 - 对外营业前在同一部署方式下核对真实的 Worker Analytics、Durable Objects 用量或 D1 行数、存储容量和失败请求。每次升级保留原程序和经验证的备份，避免迁移时重新分配已售卡密。

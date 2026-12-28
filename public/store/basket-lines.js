@@ -101,7 +101,7 @@ export function basketLines(plan, change) {
   return box('sheet basket-lines', plan.rows.map((item, index) => line(item, index, plan.count, change)))
 }
 
-export function basketSummary(plan, quote) {
+export function basketSummary(plan, quote, token) {
   const values = quote ?? plan.totals
   const detail = (label, value) =>
     box('row product-discount', h('span', {}, label), h('span', { translate: 'no' }, value + ' USDT'))
@@ -113,6 +113,6 @@ export function basketSummary(plan, quote) {
       lines.push(detail(t('优惠码抵扣', 'Coupon discount'), '−' + quote.couponDiscount))
   }
   const label = quote ? t('最终应付', 'Total due') : t('预计合计', 'Estimated total')
-  lines.push(box('row subtotal', h('span', {}, label), values ? price(values.amount) : '—'))
+  lines.push(box('row subtotal', h('span', {}, label), values ? price(values.amount, token) : '—'))
   return lines
 }

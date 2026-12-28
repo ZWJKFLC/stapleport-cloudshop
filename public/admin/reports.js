@@ -1,6 +1,6 @@
 import { couponName, reportParams, requestReport, statuses, vip } from './reports-query.js'
 import { couponSummary } from './reports-coupons.js'
-import { message, money, Problem, validId } from './values.js'
+import { marketName, marketSymbol, message, money, Problem, validId } from './values.js'
 import {
   act, badge, banner, div, el, empty, field, fieldError, fold, form, heading,
   hint, label, link, panel, perform, read, row, stack, submit, titleBar, toast,
@@ -34,6 +34,12 @@ function search(ctx, filters, coupon, select) {
   const coupons = [['', '不限优惠码'], ...Array.from(codes, (code) => [code, couponName(code)])]
   const product = filters.get('product') || ''
   if (product && !choices.some(([id]) => id === product)) choices.push([product, product])
+  const markets = ctx.data.paymentMarkets
+  const active = filters.get('market') || ''
+  const marketFilter = markets?.version > 0 && field('收款网络与币种', 'market', {
+    choices: [['', '全部网络与币种'], ...markets.choices.map((market) => [market.id, marketName(market)])],
+    value: active,
+  })
   const today = localTime(Date.now()).slice(0, 10)
   const to = filters.get('to') || today
   const from = filters.get('from') || new Date(Date.parse(to) - day * 29).toISOString().slice(0, 10)
@@ -50,6 +56,8 @@ function search(ctx, filters, coupon, select) {
           const value = read(target, field)
           if (value) params.set(field, value)
         }
+        const market = marketFilter ? read(target, 'market') : active
+        if (market) params.set('market', market)
         try {
           reportParams(params)
         } catch {
@@ -64,9 +72,12 @@ function search(ctx, filters, coupon, select) {
         field('商品', 'product', { choices, value: product }),
         field('订单状态', 'status', { choices: [...statuses], value: filters.get('status') || 'all' }),
         field('优惠码', 'coupon', { choices: coupons, value: coupon }),
-        submit('查询', 'search'),
+        marketFilter || submit('查询', 'search'),
       ),
-      div('spread', row(presets), link('重置筛选', '#reports', 'refresh', 'text-link')),
+      div('spread', row(presets), row(
+        link('重置筛选', '#reports', 'refresh', 'text-link'),
+        marketFilter && submit('查询', 'search'),
+      )),
     ),
     coupon && div(
       'spread',
@@ -86,12 +97,45 @@ function metric(title, value, note) {
   return div('report-metric tight', hint(title), label(money(value, '')), hint(note))
 }
 
-function recap(totals, filters) {
+function marketSummary(markets, totals, filters) {
+  return [
+    div('spread report-readout', label('成交额 ' + money(totals.sales)), hint(totals.verified + ' 笔成交 · ' + totals.quantity + ' 件')),
+    hint('成交额、优惠和毛利按 USDT 标价计算。买家按相同面额付款，实际收款按网络与币种分列，不换汇。'),
+    div('records', markets.map((item) => {
+      const { market, orders, verified, netOrders } = item
+      const value = (title, amount, note) => {
+        const text = money(amount, marketSymbol(market))
+        const figure = el('strong', { class: text.length > 11 && 'margin-long' }, text)
+        return div('report-metric tight', hint(title), figure, note && hint(note))
+      }
+      return el(
+        'div',
+        { class: 'record tight', 'data-market': market.id },
+        div(
+          'spread',
+          link(marketName(market), route(filters, { market: market.id }), null, 'text-link'),
+          hint('链 ID ' + market.chainId + ' · 核收 ' + verified + ' / ' + orders + ' 笔'),
+          hint('成交额 ' + money(item.sales)),
+        ),
+        div(
+          'report-metrics margin-metrics',
+          value('买家实付', item.received),
+          value('已归集', item.swept),
+          value('待归集', item.unswept),
+          value('钱包到账净额', item.net, netOrders ? '可核实 ' + netOrders + ' 笔' : '暂无单笔净额'),
+        ),
+      )
+    })),
+    filters.has('market') && link('查看全部网络与币种', route(filters, { market: null }), 'back', 'text-link'),
+  ]
+}
+
+function recap(totals, filters, markets) {
   const { orders, verified, sales, quantity, netOrders, delivered, manualPending, review } = totals
   const quotes = totals.quotedCosts.map((q) => money(q.amount, q.currency))
   return panel(
-    heading('收款与交付', badge('USDT · ' + orders + ' 笔零售订单', 'mint')),
-    div(
+    heading('收款与交付', badge((markets ? '' : 'USDT · ') + orders + ' 笔零售订单', 'mint')),
+    markets ? marketSummary(markets, totals, filters) : div(
       'report-metrics',
       metric('成交额', sales, verified + ' 笔成交 · ' + quantity + ' 件'),
       metric('买家实付', totals.received, '含少付及追加付款'),
@@ -112,6 +156,7 @@ function recap(totals, filters) {
       '这些数字怎么算？',
       hint('按下单日统计当前状态。成交额只计已核收订单的优惠后金额，未扣成本及费用。'),
       hint('实付按订单地址累计收到的款项计算。钱包到账净额只合计能够逐单核实的金额，无法分摊时留空。'),
+      markets && hint('实付含少付和追加付款。已归集和待归集只计已核收订单，分别显示转出总额和订单地址剩余余额。'),
       hint('上游报价取自下单时的商品资料。实际扣款请核对供应商账单，不同币种分别统计。'),
     ),
   )
@@ -177,14 +222,15 @@ function rows(report, filters) {
               div(
                 'tight',
                 label(o.lines ? o.name + ' · 共 ' + o.quantity + ' 件' : productName(o) + ' × ' + o.quantity),
+                o.market && hint(marketName(o.market) + ' · 链 ID ' + o.market.chainId),
                 o.coupon && hint(couponName(o.coupon, '优惠码 ') + ' · 减免 ' + money(o.couponDiscount)),
                 hint(localTime(o.createdAt)),
                 hint(o.id),
               ),
               row(o.manualPending ? badge('待人工交付', 'amber') : stateBadge(o.state)),
-              div('tight', hint('实付 (USDT)'), label(money(o.received, ''))),
+              div('tight', hint('实付 (' + marketSymbol(o.market) + ')'), label(money(o.received, ''))),
               div('tight', hint('成交额 (USDT)'), label(money(o.sales, ''))),
-              div('tight', hint('钱包净额 (USDT)'), label(money(o.net, ''))),
+              div('tight', hint('钱包净额 (' + marketSymbol(o.market) + ')'), label(money(o.net, ''))),
               o.lines && cartLines(o.lines, o.coupon),
             ),
           ),
@@ -233,8 +279,8 @@ async function reportView(context, input, coupon, select) {
   } catch (error) {
     if (error.code !== 'report_limit' && error.code !== 'bad_request') throw error
     const notice = error.code === 'report_limit'
-      ? '超过 5,000 笔订单，请缩短日期范围或按商品、状态、优惠码筛选。'
-      : '筛选条件无效，请核对日期和商品后重新查询。一次最多查 366 天。'
+      ? '超过 5,000 笔订单，请缩短日期范围或增加筛选条件。'
+      : '筛选条件无效，请核对日期、商品和收款选项后重新查询。一次最多查 366 天。'
     return stack(title(costs.open), costs.content, search(context, filters, coupon, select), banner(notice))
   }
   filters.set('from', result.filters.from)
@@ -256,7 +302,7 @@ async function reportView(context, input, coupon, select) {
             '含 ' + result.cartOrders + ' 笔购物车订单。按商品筛选时，报表和导出保留包含该商品的整单。',
             'neutral',
           ),
-          recap(result.totals, filters),
+          recap(result.totals, filters, result.markets),
           paymentChannels(result.channels, filters),
           profitSummary(result.profit, filters, (p) => route(filters, { product: validId(p.productId) })),
           result.totals.verified > 0

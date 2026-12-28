@@ -23,6 +23,8 @@ import { loyaltyPanel } from './loyalty.js'
 import { BASKET, paymentView, safeMessage, TERMINAL, pollDelay, remainingTime, validOrderAnswers, validProof } from './model.js'
 import { failure, now } from './api.js'
 import { answerList } from './manual-fields.js'
+import { marketHistory } from './market-picker.js'
+import { orderMarket, sameMarket } from './markets.js'
 
 export function orderList(shop, products) {
   const page = box(
@@ -62,6 +64,7 @@ export function orderList(shop, products) {
         'record',
         textBlock('strong', '', names.get(record.productId) || t('数字商品', 'Digital item')),
         h('code', { translate: 'no' }, record.id),
+        marketHistory(record),
         note(dateText(record.createdAt)),
       ),
       box('last-state', h('span', {}, t('上次查看', 'Last seen')), h('strong', {}, stateLabel(record.state))),
@@ -87,6 +90,12 @@ export function orderList(shop, products) {
       const request = box(
         'draft stack',
         textBlock('strong', '', names.get(record.productId) || t('待确认的订单', 'Unconfirmed order')),
+        record.priorMarkets
+          ? note(t(
+              '曾尝试多个网络或币种，请先找回原单再核对付款信息。',
+              'You tried multiple networks or tokens. Recover the order to verify how to pay.',
+            ))
+          : marketHistory(record),
         note(dateText(record.createdAt)),
         button,
         feedback,
@@ -97,7 +106,10 @@ export function orderList(shop, products) {
         feedback.replaceChildren(skeleton())
         try {
           const order = await loadOrder(record)
-          Object.assign(record, { id: order.id, createdAt: order.createdAt, accessUntil: order.accessUntil })
+          const { id, createdAt, accessUntil, market, state } = order
+          delete record.priorMarkets
+          delete record.marketId
+          Object.assign(record, { id, createdAt, accessUntil, market, state })
           request.replaceWith(row(order))
         } catch (error) {
           feedback.replaceChildren(warning(message(error)))
@@ -459,8 +471,11 @@ export function orderPage(id, shop, temporary) {
     try {
       const next = verified ?? await loadOrder(receipt, action, body, !temporary)
       if (done) return false
+      if (!orderMarket(next) || (order && !sameMarket(orderMarket(next), orderMarket(order))))
+        throw failure('mismatch')
       if (verified && (
         !validProof(receipt.proof) || receipt.id !== id || next.id !== id ||
+        (receipt.market && !sameMarket(orderMarket(next), receipt.market)) ||
         receipt.productId !== next.productId || receipt.createdAt !== next.createdAt ||
         receipt.accessUntil !== next.accessUntil || !validOrderAnswers(next)
       )) throw failure('mismatch')

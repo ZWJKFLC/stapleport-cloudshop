@@ -1,6 +1,6 @@
 import { api } from './api.js'
 import { alertPanel } from './alerts.js'
-import { adminKey, message, modeNames, Problem } from './values.js'
+import { adminKey, marketName, message, modeNames, Problem } from './values.js'
 import {
   act,
   badge,
@@ -114,7 +114,7 @@ function startSelling(shop) {
     div(
       'tight',
       label(shop.name),
-      hint('BSC · USDT · ' + modeNames.get(shop.paymentMode ?? 'hosted')),
+      hint((shop.markets?.map(marketName).join('、') || 'BSC · USDT') + ' · ' + modeNames.get(shop.paymentMode ?? 'hosted')),
       code(shop.treasury),
       row(link('核对收款与定时任务', '#settings/checks', 'right', 'text-link')),
     ),

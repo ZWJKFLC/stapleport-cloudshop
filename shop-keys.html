@@ -204,7 +204,8 @@ footer {border-top:1px solid var(--line);font-size:12px;gap:16px;margin-top:30px
         <ol>
           <li>手动 D1 版使用上方生成的 <code>SHOP_KEY</code>，配合 D1 数据库和每分钟触发器。升级时保留原库和原钥匙。</li>
           <li><b>Deploy to Cloudflare</b> 快捷版会自动生成店铺密钥。新店先登录自己的 Cloudflare 并连接 GitHub，将自己的 BSC 收款公开地址填入 <code>SHOP_TREASURY</code>。<code>TELEGRAM_BOT_TOKEN</code> 填本店专用令牌。只开网页店且表单要求填写时填 <code>skip</code>。</li>
-          <li>快捷版 <b>0.2.0</b> 使用普通 <code>0x…</code> 地址时从 ShopStore 的 Data Studio 取一次认领码。新店也可填 <code>eoa:0x…</code>，仅授权本人自持钱包签名认领。打开本店 <code>/admin</code> 后按指引认领并备份管理钥匙。</li>
+          <li>使用普通 <code>0x…</code> 地址时，从 ShopStore 的 Data Studio 取一次认领码。新店也可填 <code>eoa:0x…</code>，仅授权本人自持钱包签名认领。打开本店 <code>/admin</code> 后按指引认领并备份管理钥匙。</li>
+          <li><b>0.3.0</b> 新店默认只收 BSC USDT，零售底价为 0.1 USDT。店主可在后台增选 Base USDC 等收款选项。v2 旧店保留 1 USDT 底价，升级前先备份。试算费用不会授权扣款。</li>
         </ol>
         <details>
           <summary>从公开 GitHub 仓库部署</summary>

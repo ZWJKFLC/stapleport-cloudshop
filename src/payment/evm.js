@@ -1,9 +1,12 @@
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { requireValue } from './transport.js'
+import { BSC_USDT, HUB, USDT } from './market.js'
 
-export const HUB = '0x16c171e909c29d86267150f004bdd26a6b0d2743'
-export const USDT = '0x55d398326f99059ff775485246999027b3197955'
+export { HUB, USDT }
+const chainQuery = ['eth_chainId', []]
+const chainTag = (market) => '0x' + market.chainId.toString(16)
+const maxFinalityLag = 30 * 60 * 1000
 const LEAN = '0x4bf753ba1e2b7d53317c850c30ecfa0a61ff19f4ded1f7c838a05dd9efbd3092'
 const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 const ZERO = /^0x0+$/i
@@ -53,7 +56,7 @@ function totalsQuery(invoice, block) {
     word(64) +
     word(1) +
     word(32) +
-    pad(USDT) +
+    pad(invoice.market.token) +
     word(64) +
     word(1) +
     invoice.path.slice(2)
@@ -73,7 +76,7 @@ function totals(result, invoice) {
       f[3] === word(64) &&
       f[5] === word(1) &&
       f[6] === invoice.path.slice(2) &&
-      f[7] === pad(USDT) &&
+      f[7] === pad(invoice.market.token) &&
       f[8] === pad(invoice.address) &&
       f[4] === f[11],
   )
@@ -94,12 +97,12 @@ function checkpoint(block) {
   return { block: Number(block.number), blockHash: block.hash.toLowerCase(), time }
 }
 
-function sameBlock(actual, expected) {
+function sameBlock(actual, expected, error = 'chain_unavailable') {
   requireValue(
     actual?.number === expected.number &&
       actual.hash === expected.hash &&
       actual.timestamp === expected.timestamp,
-    'chain_unavailable',
+    error,
   )
 }
 
@@ -112,8 +115,9 @@ function leanEvent(data, path) {
   return { swept: BigInt('0x' + f[0]), paidOut: BigInt('0x' + f[1]), single: f.length === 6 }
 }
 
-function settlement(receipt, invoice) {
+function settlement(receipt, invoice, strict) {
   const { address, treasury, hub, path, due } = invoice
+  const { token } = invoice.market
   const walletTopic = topic(address)
   const hubTopic = topic(hub)
   const treasuryTopic = topic(treasury)
@@ -128,18 +132,19 @@ function settlement(receipt, invoice) {
         rawAddress(log.address) &&
         log.transactionHash?.toLowerCase() === receipt.transactionHash.toLowerCase() &&
         log.blockHash?.toLowerCase() === receipt.blockHash.toLowerCase() &&
+        (!strict || log.blockNumber === undefined || log.blockNumber === receipt.blockNumber) &&
         Array.isArray(log.topics) &&
         log.topics.every((t) => typeof t === 'string'),
     )
     const [kind, from, to] = log.topics.map((t) => t.toLowerCase())
-    if (kind === TRANSFER && log.address.toLowerCase() === USDT) {
+    if (kind === TRANSFER && log.address.toLowerCase() === token) {
       requireValue(log.topics.length === 3)
       const value = BigInt('0x' + fields(log.data, 1)[0])
       if (from === walletTopic && to === hubTopic) inbound += value
       if (from === hubTopic && to === treasuryTopic) payout += value
     }
     if (kind === LEAN && log.address.toLowerCase() === hub) {
-      requireValue(!event && log.topics.length === 3 && from === treasuryTopic && to === topic(USDT))
+      requireValue(!event && log.topics.length === 3 && from === treasuryTopic && to === topic(token))
       event = leanEvent(log.data, path)
       requireValue(inbound > 0n && payout > 0n && event.paidOut === payout)
     }
@@ -155,18 +160,46 @@ function settlement(receipt, invoice) {
   return { inbound, net: event.single && inbound === due ? payout.toString() : undefined }
 }
 
-export async function evidence(client, invoice) {
-  const { hub, treasury } = invoice
-  const [chain, head] = await client.rpc([['eth_chainId', []], header('finalized')])
+export function checkFreshness(client, { time, tipTime }) {
+  if (!client.market) return
+  const now = client.now()
+  requireValue(
+    tipTime >= now - 90000 && tipTime <= now && time >= now - maxFinalityLag && time <= tipTime,
+    'chain_unavailable',
+  )
+}
+
+async function finalizedHead(client, market) {
+  const bsc = market.chainId === 56
+  const [chain, head, live] = await client.rpc([
+    chainQuery, header('finalized'), ...(bsc ? [] : [header('latest')]),
+  ])
   const time = blockTime(head)
-  requireValue(chain === '0x38')
-  requireValue(time >= client.now() - 90000 && time <= client.now() + 15000, 'chain_unavailable')
+  requireValue(chain === chainTag(market))
+  const tipTime = bsc ? time : blockTime(live)
+  if (!client.market) {
+    const now = client.now()
+    requireValue(time >= now - 90000 && time <= now + 15000, 'chain_unavailable')
+  } else checkFreshness(client, { time, tipTime })
+  if (!bsc) {
+    requireValue(Number(head.number) <= Number(live.number), 'chain_unavailable')
+    if (Number(head.number) === Number(live.number)) sameBlock(head, live)
+    else requireValue(head.hash.toLowerCase() !== live.hash.toLowerCase(), 'chain_unavailable')
+  }
+  return { head, tipTime }
+}
+
+export async function evidence(client, input) {
+  const market = client.market ?? BSC_USDT
+  const invoice = { ...input, market }
+  const { hub, treasury } = invoice
+  const { head, tipTime } = await finalizedHead(client, market)
   const height = head.number
   const [hubCode, version, tokenCode, decimals, wallet, total] = await client.rpc([
     code(hub, height),
     call(hub, '0xe51a9fea', height),
-    code(USDT, height),
-    call(USDT, '0x313ce567', height),
+    code(market.token, height),
+    call(market.token, '0x313ce567', height),
     walletQuery(invoice, height),
     totalsQuery(invoice, height),
   ])
@@ -176,22 +209,41 @@ export async function evidence(client, invoice) {
     deployed(hubCode) &&
       deployed(tokenCode) &&
       version === '0x' + word(1) &&
-      decimals === '0x' + word(18) &&
+      decimals === '0x' + word(market.decimals) &&
       account === pad(address) &&
       !ZERO.test(address) &&
       address !== treasury &&
       address !== hub &&
+      address !== market.token &&
       address !== USDT &&
       (invoice.address === undefined || invoice.address === address),
   )
   const state = totals(total, { ...invoice, address })
-  const [again] = await client.rpc([header(height)])
+  const [again, chain] = await client.rpc([header(height), ...(client.market ? [chainQuery] : [])])
+  if (client.market) requireValue(chain === chainTag(market))
   sameBlock(again, head)
-  return { ...state, address, head, ...checkpoint(head) }
+  const snapshot = { ...state, address, head, tipTime, ...checkpoint(head) }
+  checkFreshness(client, snapshot)
+  return snapshot
 }
 
-export async function deadlineEvidence(client, invoice, latest) {
-  const { createdAt, expiresAt, due } = invoice
+function marketProbe(latest, low, high, cutoff, reads) {
+  const right = Number(high.number)
+  const left = low ? Number(low.number) : 0
+  if (reads === 0) return Math.max(1, right - 16)
+  const blocks = low ? right - left : latest.block - right
+  const time = blockTime(high)
+  const span = low ? time - blockTime(low) : latest.time - time
+  if (low && (span <= 1000 || reads >= 8)) return Math.floor((left + right) / 2)
+  if (!span) return Math.max(1, right - blocks * 4)
+  const estimate = time - cutoff < 1000
+    ? Math.ceil((1000 * blocks) / span)
+    : Math.floor(((time - cutoff) / span) * blocks) + 1
+  const distance = !low && reads >= 5 ? Math.max(estimate, 2 ** (reads - 1)) : estimate
+  return Math.max(left + 1, right - distance)
+}
+
+async function historyBefore(client, invoice, latest, cutoff) {
   const history = (calls) => client.rpc(calls, { history: true })
   let high = latest.head
   let low
@@ -200,44 +252,73 @@ export async function deadlineEvidence(client, invoice, latest) {
     const right = Number(high.number)
     const left = low ? Number(low.number) : 0
     if (right - left <= 1) break
-    const probe = low ? Math.floor((left + right) / 2) : Math.max(1, latest.block - step)
+    const probe = client.market
+      ? marketProbe(latest, low, high, cutoff, reads)
+      : low ? Math.floor((left + right) / 2) : Math.max(1, latest.block - step)
     const tag = '0x' + probe.toString(16)
     const [candidate] = await history([header(tag)])
     const time = blockTime(candidate)
     requireValue(
       candidate.number === tag &&
-        candidate.hash !== high.hash &&
+        candidate.hash.toLowerCase() !== high.hash.toLowerCase() &&
         time <= blockTime(high) &&
-        (!low || (candidate.hash !== low.hash && time >= blockTime(low))),
+        (!low || (candidate.hash.toLowerCase() !== low.hash.toLowerCase() && time >= blockTime(low))),
     )
-    if (time < expiresAt) low = candidate
+    if (time < cutoff) low = candidate
     else high = candidate
     step *= 16
   }
-  requireValue(low && Number(low.number) + 1 === Number(high.number))
+  requireValue(
+    low && Number(low.number) + 1 === Number(high.number) &&
+      blockTime(low) < cutoff && blockTime(high) >= cutoff,
+  )
   const [chain, wallet, total] = await history([
-    ['eth_chainId', []],
+    chainQuery,
     walletQuery(invoice, low.number),
     totalsQuery(invoice, low.number),
   ])
-  requireValue(chain === '0x38' && fields(wallet, 1)[0] === pad(invoice.address))
+  requireValue(chain === chainTag(invoice.market) && fields(wallet, 1)[0] === pad(invoice.address))
   const prior = totals(total, invoice)
   requireValue(prior.received <= latest.received && prior.swept <= latest.swept)
-  const [before, after, head] = await history([
+  const [before, after, head, finalChain] = await history([
     header(low.number),
     header(high.number),
     header(latest.head.number),
+    ...(client.market ? [chainQuery] : []),
   ])
+  if (client.market) {
+    requireValue(finalChain === chainTag(invoice.market))
+    requireValue(
+      [high, after].every((block) => block.parentHash === undefined ||
+        (isHash(block.parentHash) && block.parentHash.toLowerCase() === low.hash.toLowerCase())),
+      'chain_unavailable',
+    )
+  }
   sameBlock(before, low)
   sameBlock(after, high)
   sameBlock(head, latest.head)
+  return { low, prior }
+}
+
+export async function openingEvidence(client, invoice, latest) {
+  const openingSecond = Math.floor(invoice.createdAt / 1000) * 1000
+  const { prior } = await historyBefore(client, invoice, latest, openingSecond)
+  requireValue(prior.received === 0n)
+}
+
+export async function deadlineEvidence(client, invoice, latest) {
+  const { createdAt, expiresAt, due } = invoice
+  const { low, prior } = await historyBefore(client, invoice, latest, expiresAt)
   requireValue(prior.received === due, prior.received > due ? 'overpaid' : 'late_payment')
   requireValue(blockTime(low) + 999 >= createdAt)
   return { ...checkpoint(low), deadlineReceived: prior.received.toString() }
 }
 
 export async function receiptDetails(client, invoice, snapshot, tx) {
-  const [receipt] = await client.rpc([['eth_getTransactionReceipt', [tx]]])
+  const [receipt, chain] = await client.rpc([
+    ['eth_getTransactionReceipt', [tx]], ...(client.market ? [chainQuery] : []),
+  ])
+  if (client.market) requireValue(chain === chainTag(invoice.market), 'chain_changed')
   requireValue(
     receipt?.status === '0x1' &&
       isHash(receipt.transactionHash) &&
@@ -248,11 +329,18 @@ export async function receiptDetails(client, invoice, snapshot, tx) {
       quantity(receipt.blockNumber) &&
       Number(receipt.blockNumber) <= snapshot.block,
   )
-  const { inbound, net } = settlement(receipt, invoice)
-  const [block, prior] = await client.rpc([
+  const { inbound, net } = settlement(receipt, invoice, !!client.market)
+  const atHead = receipt.blockNumber === snapshot.head.number
+  const [block, ...other] = await client.rpc([
     header(receipt.blockNumber),
+    ...(client.market ? [chainQuery] : []),
+    ...(client.market && !atHead ? [header(snapshot.head.number)] : []),
     ...(inbound < invoice.due ? [totalsQuery(invoice, receipt.blockNumber)] : []),
   ])
+  if (client.market) {
+    requireValue(other[0] === chainTag(invoice.market), 'chain_changed')
+    sameBlock(atHead ? block : other[1], snapshot.head, 'chain_changed')
+  }
   const at = blockTime(block)
   requireValue(
     block.number === receipt.blockNumber &&
@@ -260,9 +348,9 @@ export async function receiptDetails(client, invoice, snapshot, tx) {
       at <= snapshot.time &&
       at + 999 >= invoice.createdAt,
   )
-  if (block.number === snapshot.head.number) sameBlock(block, snapshot.head)
-  if (prior !== undefined) {
-    const state = totals(prior, invoice)
+  if (!client.market && atHead) sameBlock(block, snapshot.head)
+  if (inbound < invoice.due) {
+    const state = totals(other.at(-1), invoice)
     requireValue(state.swept === invoice.due && state.received === invoice.due)
   }
   return { tx, ...(net === undefined ? {} : { net }) }

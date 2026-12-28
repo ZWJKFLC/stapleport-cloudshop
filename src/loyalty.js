@@ -51,7 +51,8 @@ export async function loyaltySettings(ctx, data) {
   return { ok: true, version: version + 1 }
 }
 
-const eligible = (row) => row.origin === 'local' && row.state === 'delivered' && row.verified != null
+const eligible = (row) => row.origin === 'local' && row.state === 'delivered' && row.verified != null &&
+  (row.amount >= UNIT || row.coupon?.startsWith('!') === true)
 
 export async function canClaim(ctx, row) {
   return eligible(row) && !!await one(ctx.db, 'SELECT 1 FROM loyalty_settings WHERE id=1 AND active=1')
@@ -66,10 +67,10 @@ export async function claimLoyalty(ctx, row) {
       ctx.db,
       `INSERT INTO loyalty_members(code,first_order,credit)
        SELECT ?,id,amount FROM orders
-       WHERE id=? AND origin='local' AND state='delivered' AND verified IS NOT NULL AND created>?
+       WHERE id=? AND origin='local' AND state='delivered' AND verified IS NOT NULL AND amount>=? AND created>?
          AND (coupon IS NULL OR coupon>='-') AND EXISTS(SELECT 1 FROM loyalty_settings WHERE id=1 AND active=1)
        ON CONFLICT(first_order) DO NOTHING`,
-      key, row.id, nowOf(ctx) - WEEK,
+      key, row.id, UNIT, nowOf(ctx) - WEEK,
     )
   }
   const member = await one(ctx.db,

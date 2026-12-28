@@ -1,14 +1,22 @@
 import { all, amount, id, nowOf, one, requireThat, run } from './basic.js'
 import * as gateway from './payment/index.js'
-import { isHash, pathFor } from './payment/evm.js'
+import { retryTime } from './payment/transport.js'
+import { gatewayOptions, marketColumn, marketInfo } from './markets.js'
+import { HUB, isHash, pathFor } from './payment/evm.js'
 
 export const validUnits = (s) => typeof s === 'string' && /^(0|[1-9]\d{0,77})$/.test(s)
 export function settlement(row) {
   if (row.verified == null) return 'unpaid'
   return row.swept === row.received ? 'swept' : row.swept === '0' ? 'unswept' : 'partial'
 }
+function selectedTerms(row) {
+  if (row.market == null) return {}
+  const { chainId, token, decimals } = marketInfo(row).market
+  return { market: { chainId, token, decimals } }
+}
 export function terms(row) {
   return {
+    ...selectedTerms(row),
     mode: row.payment_mode,
     treasury: row.treasury,
     channel: row.channel,
@@ -16,7 +24,39 @@ export function terms(row) {
     createdAt: row.created,
   }
 }
-export function check(ctx, row, verified = false) {
+function sameMarket(market, other) {
+  return market.chainId === other?.chainId && market.token === other.token && market.decimals === other.decimals
+}
+export function invoiceMatches(row, invoice) {
+  if (row.market == null) return invoice.market === undefined
+  return sameMarket(marketInfo(row).market, invoice.market)
+}
+
+function channelOf(row) {
+  return gateway.channelFor({ ...selectedTerms(row), mode: row.payment_mode, channel: row.channel, collectId: row.collect_id })
+}
+
+function ledgerPayment(row, result) {
+  if (row.market == null) return result
+  const { market } = marketInfo(row)
+  const proof = result?.verifiedFor
+  const conflict = { state: 'review', reason: 'receipt_conflict', received: row.received }
+  if (!result || (['funded', 'collected'].includes(result.state) || proof != null) &&
+    (!sameMarket(market, proof) || proof.mode !== row.payment_mode || proof.treasury !== row.treasury ||
+      proof.channel !== channelOf(row) || proof.hub !== HUB || proof.path !== pathFor(channelOf(row)))) return conflict
+  const converted = { ...result }
+  const factor = 10n ** BigInt(18 - market.decimals)
+  for (const field of ['received', 'deadlineReceived', 'swept', 'net']) {
+    const raw = result[field]
+    if (raw === undefined || (field === 'net' && raw === null)) continue
+    if (!validUnits(raw)) return conflict
+    const value = (BigInt(raw) * factor).toString()
+    if (value.length > 30) return conflict
+    converted[field] = value
+  }
+  return converted
+}
+export async function check(ctx, row, verified = false) {
   const input = {
     ...terms(row),
     collectId: row.collect_id,
@@ -24,7 +64,7 @@ export function check(ctx, row, verified = false) {
     expiresAt: row.expires,
     verified,
   }
-  return (ctx.payments || gateway).checkPayment(input, ctx.payment)
+  return ledgerPayment(row, await (ctx.payments || gateway).checkPayment(input, gatewayOptions(ctx, row)))
 }
 export function evidenceOK(row, result, initial, now) {
   const { state, block, blockHash, time, swept, received, net, tx } = result
@@ -61,8 +101,22 @@ export function evidenceOK(row, result, initial, now) {
 }
 const delay = (attempts) => Math.min(86400000, 60000 * 3 ** Math.min(7, attempts))
 
-export function initialSweep(ctx, result) {
+function receiptSchedule(ctx, row, result, misses) {
+  const now = nowOf(ctx)
+  const retry = result.receiptRetryAt
+  const until = Number.isSafeInteger(retry) && retry > now ? Math.min(retry, now + 86400000) : 0
+  if (row.payment_mode !== 'hosted' || result.tx != null || result.reason === 'additional_payment' ||
+    result.swept !== result.received) return { issue: null, until: 0 }
+  const automatic = ctx.marketSchema && misses < 5
+  return {
+    issue: automatic ? 'receipt_pending' : 'receipt_missing',
+    until: Math.max(until, now + (automatic ? delay(misses) : 60000)),
+  }
+}
+
+export function initialSweep(ctx, result, row) {
   const { block, blockHash, time, swept, received, tx, net } = result
+  const receipt = receiptSchedule(ctx, row, result, 0)
   return {
     block,
     block_hash: blockHash,
@@ -70,7 +124,8 @@ export function initialSweep(ctx, result) {
     swept,
     sweep_height: block,
     accepted: result.deadlineReceived ?? received,
-    sweep_issue: result.reason === 'additional_payment' ? result.reason : null,
+    sweep_issue: result.reason === 'additional_payment' ? result.reason : receipt.issue,
+    sweep_until: receipt.until,
     sweep_due: swept === received ? null : nowOf(ctx) + delay(0),
     tx: tx ?? null,
     net: net ?? null,
@@ -79,18 +134,23 @@ export function initialSweep(ctx, result) {
 
 export async function checkSweep(ctx, row) {
   const now = nowOf(ctx)
-  if (row.verified === null || row.sweep_due === null || row.sweep_until > now) return
+  const receiptOnly = row.sweep_due === null
+  if (row.verified === null || row.sweep_until > now) return
+  if (receiptOnly && (row.payment_mode !== 'hosted' || row.tx != null ||
+    row.received !== row.swept || row.received !== row.accepted)) return
   const token = id()
   const lock = await run(
     ctx.db,
     `UPDATE orders SET sweep_lock=?,sweep_until=? WHERE id=?
-    AND sweep_due=? AND sweep_until<=? AND swept=?`,
+    AND sweep_due IS ? AND sweep_until<=? AND swept=? AND tx IS ? AND sweep_attempts=?`,
     token,
     now + 90000,
     row.id,
     row.sweep_due,
     now,
     row.swept,
+    row.tx,
+    row.sweep_attempts,
   )
   if (!lock.meta.changes) return
   const attempts = row.sweep_attempts + 1
@@ -100,28 +160,35 @@ export async function checkSweep(ctx, row) {
     requireThat(evidenceOK(row, r, false, now) && r.block >= row.sweep_height)
     const extra = r.received !== row.accepted
     const done = r.swept === r.received
+    const misses = receiptOnly ? attempts : 0
+    const receipt = receiptSchedule(ctx, row, r, misses)
     await run(
       ctx.db,
       `UPDATE orders SET received=?,swept=?,sweep_height=?,tx=?,net=?,sweep_due=?,sweep_lock=NULL,
-      sweep_until=0,sweep_attempts=?,sweep_issue=? WHERE id=? AND sweep_lock=?`,
+      sweep_until=?,sweep_attempts=?,sweep_issue=? WHERE id=? AND sweep_lock=?`,
       r.received,
       r.swept,
       r.block,
       extra ? null : (r.tx ?? null),
       extra ? null : (r.net ?? null),
       done ? null : due,
-      attempts,
-      extra ? 'additional_payment' : null,
+      extra ? 0 : receipt.until,
+      done ? misses : attempts,
+      extra ? 'additional_payment' : receipt.issue,
       row.id,
       token,
     )
-  } catch {
+  } catch (error) {
+    const until = retryTime(error, nowOf(ctx))
+    const receipt = receiptOnly ? receiptSchedule(ctx, row, { ...row, receiptRetryAt: until }, attempts) : null
     await run(
       ctx.db,
-      `UPDATE orders SET sweep_lock=NULL,sweep_until=0,sweep_due=?,sweep_attempts=?,
-      sweep_issue=CASE WHEN received<>accepted THEN 'additional_payment' ELSE 'sweep_unavailable' END WHERE id=? AND sweep_lock=?`,
-      due,
+      `UPDATE orders SET sweep_lock=NULL,sweep_until=?,sweep_due=?,sweep_attempts=?,
+      sweep_issue=CASE WHEN received<>accepted THEN 'additional_payment' ELSE ? END WHERE id=? AND sweep_lock=?`,
+      receipt?.until ?? until,
+      receiptOnly ? null : Math.max(due, until),
       attempts,
+      receipt?.issue ?? 'sweep_unavailable',
       row.id,
       token,
     )
@@ -135,8 +202,13 @@ export async function nextSweep(ctx, minDelay = 0) {
     now - minDelay,
     now,
   )
-  if (row) await checkSweep(ctx, row)
-  return !!row
+  const next = row || (ctx.marketSchema && await one(
+    ctx.db,
+    "SELECT * FROM orders WHERE sweep_issue='receipt_pending' AND sweep_due IS NULL AND sweep_until<=? ORDER BY sweep_until LIMIT 1",
+    now - minDelay,
+  ))
+  if (next) await checkSweep(ctx, next)
+  return !!next
 }
 
 export function parseCursor(cursor) {
@@ -148,7 +220,7 @@ export async function listSweep(ctx, cursor) {
   const args = cursor ? parseCursor(cursor) : []
   const rows = await all(
     ctx.db,
-    `SELECT id,name,treasury,channel,address,received,swept,created,payment_mode,block,block_hash
+    `SELECT id,name,treasury,channel,collect_id,address,received,swept,created,payment_mode,block,block_hash,${marketColumn(ctx)}
     FROM orders WHERE sweep_due IS NOT NULL ${cursor ? 'AND (created,id)<(?,?)' : ''}
     ORDER BY created DESC,id DESC LIMIT 41`,
     ...args,
@@ -157,12 +229,13 @@ export async function listSweep(ctx, cursor) {
     rows: rows
       .slice(0, 40)
       .map((row) => ({
+        ...marketInfo(row),
         id: row.id,
         name: row.name,
         treasury: row.treasury,
-        channel: row.channel,
+        channel: channelOf(row),
         address: row.address,
-        path: pathFor(row.channel),
+        path: pathFor(channelOf(row)),
         paymentMode: row.payment_mode,
         createdAt: row.created,
         block: row.block,

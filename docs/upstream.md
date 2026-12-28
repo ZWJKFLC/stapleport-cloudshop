@@ -1,6 +1,10 @@
 # 用 CloudShop 给独角供货
 
-适用 CloudShop 0.2.0。CloudShop 是上游，提供自有卡密。下游 Dujiao-Next 向买家收款，从预存余额采购，再查单取码。反向采购见[从独角进货](supply.md)，两家 CloudShop 互供见[店间供货](peer.md)。
+适用 CloudShop 0.3.0。CloudShop 是上游，提供自有卡密。下游 Dujiao-Next 向买家收款，从预存余额采购，再查单取码。反向采购见[从独角进货](supply.md)，两家 CloudShop 互供见[店间供货](peer.md)。
+
+**预存和批发仍按 USDT 记账。** 本店的 0.1 USDT 零售底价和[多链收款](markets.md)只影响本店零售。分销商预存仍只收 BSC USDT，最低 1 USDT。供货价须能以两位小数精确表示，最低 0.01 USDT。下游向买家收什么币，由下游自己设置。
+
+**Supplying Dujiao-Next.** CloudShop supplies its own digital codes. Its retail payment options do not change the dealer ledger. Deposits require BSC USDT only, from 1 to 1,000,000 USDT with up to six decimal places. Wholesale prices start at 0.01 USDT and must be exact to two decimal places. Each purchase covers 1–10 units of one SKU. The downstream shop takes the buyer’s payment and polls for the codes.
 
 **开卖前必须确认下游能轮询取码。** 本店只兼容独角 Open API 的轮询子集，不发送交付回调。回调 URL 可留空，即使下游传入 `callback_url`，本店也不保存、不访问。只等回调的下游无法完成交付。
 
@@ -14,11 +18,13 @@
 ## 预存、导入与首单
 
 1. **供货方开预存单。** 在「分销授权」选对分销商，点「预存单 → 开预存单」。金额为 1 至 1,000,000 USDT，最多 6 位小数。保留复查编号和原申请金额，将本笔专属地址、网络、金额和付款截止时间交给下游核对。
-2. **下游自行付款，供货方核收。** 仅在「待转账」且未过期时，用 BSC 网络向本笔地址一次转入准确金额的 USDT。供货方点「复查原单」。期内恰好足额到账且链上最终确认后，系统按面额记入采购余额。在「对账流水」核实入账，供货方另行归集并承担费用。断线、部分付款或待复核时按原编号和金额查原单，勿重复付款。
+2. **下游自行付款，供货方核收。** 仅在「待转账」且未过期时，用 BSC（链 ID 56）向本笔地址一次转入准确金额的 USDT。供货方点「复查原单」。期内恰好足额到账且链上最终确认后，系统按预存面额记入采购余额，即可采购。在「对账流水」核实入账，供货方另行归集并承担费用。断线、部分付款或待复核时按原编号和金额查原单，勿重复付款。
 3. **下游先导入一款。** 进入「对接管理 → 商品映射 → 从上游导入」，选择连接和商品。每笔采购限同一 SKU 的 **1–10 件**。独角 v1.6.2 导入时不带入限购，请在本地商品编辑页手动设「单次最小购买数量」为 1、「单次最大购买数量」为 10 或更低。核对映射、库存、售价、折扣和采购余额后再上架。目录同步不预留库存。
 4. **双方核对首单。** 先在下游买 1 件。下游核收后发起采购，CloudShop 同时扣减余额、分配库存并记一笔供货流水。下游在「采购单管理」确认状态为「已交付」，买家能在原单取码。用独角的「本地订单号（子）」查 CloudShop 的「下游参考号」，或用「上游订单号」查「本店订单号」，确认只扣一次、库存减 1。
 
 例如预存 10 USDT，采购 1 件单价 2.50 USDT 的商品，余额剩 7.50 USDT。若买家实付折合 4 USDT，零售价差为 1.50 USDT，尚未扣除收款、换汇等费用。买家付款不会自动补充采购余额，连接汇率仅用于计价。
+
+**Reconciliation.** A final, exact payment received before the deposit deadline credits the face amount. The supplier can sweep later. A 10 USDT deposit followed by one 2.50 USDT purchase leaves 7.50 USDT. The downstream buyer’s payment never replenishes that balance. If the purchase response is lost, reconcile the original reference before retrying with the same credentials, SKU and quantity.
 
 ## 查单、暂停和调价
 

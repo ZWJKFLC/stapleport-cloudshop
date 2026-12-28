@@ -2,7 +2,7 @@ import { api } from './api.js'
 import { discardNotice, questionEditor, questionPayload } from './manual-fields.js'
 import { disabledTiers } from './promotions.js'
 import { saleEditor, stopsSale } from './sale.js'
-import { amount, belowCost, idPattern, money, Problem, required, validId } from './values.js'
+import { amount, belowCost, idPattern, money, Problem, required, validId, retailMinimum } from './values.js'
 import {
   badge,
   banner,
@@ -317,7 +317,7 @@ export function productEditor(ctx, item, source = '自有商品', upstream) {
         field('单价', 'price', { ...priceAttrs, value: item?.price }),
         field('分类（可选）', 'category', { value: item?.category, maxlength: 32 }),
       ),
-      hint('每单实付至少 1 USDT。收款方承担归集费。'),
+      hint('每单实付至少 ' + retailMinimum + ' USDT。收款方承担归集费。'),
       item?.source === 'local' && div(
         'row sale-link',
         button('限时活动价', 'coupon', () => sale.focus(), 'compact'),

@@ -1,19 +1,21 @@
 import { h, t, box, note, icon, message, price, dateText, copyButton, textBlock, warning } from './ui.js'
 import { now } from './api.js'
 import { BASKET, paymentView, remainingTime, inTelegram, subtotal } from './model.js'
+import { orderMarket, tokenName } from './markets.js'
+import { contractCode, denomination, marketLabel, networkLabel } from './market-picker.js'
 
 const labels = {
-  creating: t('正在创建收款单', 'Preparing payment'),
-  pending: t('等待付款', 'Awaiting payment'),
-  partial: t('部分到账', 'Partial payment'),
-  confirming: t('等待链上最终确认', 'Awaiting on-chain finality'),
-  paid: t('已收款，等待发货', 'Paid, awaiting delivery'),
-  procuring: t('正在备货', 'Preparing delivery'),
-  delivered: t('已发货', 'Delivered'),
-  expired: t('付款时间已过', 'Payment window closed'),
-  review: t('等待人工核实', 'Under review'),
+  creating: ['正在创建收款单', 'Preparing payment'],
+  pending: ['等待付款', 'Awaiting payment'],
+  partial: ['部分到账', 'Partial payment'],
+  confirming: ['等待链上最终确认', 'Awaiting on-chain finality'],
+  paid: ['已收款，等待发货', 'Paid, awaiting delivery'],
+  procuring: ['正在备货', 'Preparing delivery'],
+  delivered: ['已发货', 'Delivered'],
+  expired: ['付款时间已过', 'Payment window closed'],
+  review: ['等待人工核实', 'Under review'],
 }
-export const stateLabel = (state) => labels[state]
+export const stateLabel = (state) => t(...labels[state])
 
 function stateHelp(order, view) {
   if (view.overdue || order.state === 'expired')
@@ -34,10 +36,13 @@ function stateHelp(order, view) {
       )
     case 'confirming':
       if (order.fulfillment === 'manual')
-        return t('请勿重复付款。链上确认后，商家将按购买要求交付。', 'Do not pay again. The seller will fulfill your order after on-chain confirmation.')
+        return t(
+          '请勿重复付款。链上最终确认后，商家即可按购买要求交付，无需等待归集。',
+          'Do not pay again. The seller can deliver after on-chain finality without waiting for a sweep.',
+        )
       return t(
-        '请勿重复付款。有效期内精确足额到账并获链上最终确认后，即发货或启动采购，无需等待归集。',
-        'Do not pay again. Once the exact amount reaches on-chain finality within the payment window, delivery or procurement starts without waiting for funds to be swept.',
+        '请勿重复付款。不同网络的最终确认时间不同。截止前准确到账的款项，在链上最终确认后即发货或启动采购，无需等待归集。',
+        'Do not pay again. Confirmation times vary by network. If the exact amount arrived by the deadline, delivery or procurement starts at finality without waiting for a sweep.',
       )
     case 'paid':
     case 'procuring':
@@ -67,9 +72,11 @@ function stateHelp(order, view) {
   }
 }
 
+export const paymentAssets = { qr: () => import('/assets/qr.mjs') }
+
 async function showQR(container, order, allowed) {
   try {
-    const { default: qr } = await import('/assets/qr.mjs')
+    const { default: qr } = await paymentAssets.qr()
     if (!allowed() || !container.isConnected) return
     const image = qr(0, 'M')
     image.addData(order.address)
@@ -90,9 +97,13 @@ async function showQR(container, order, allowed) {
   }
 }
 
-function transfer(order) {
-  const allowed = () => !document.hidden && !inTelegram() && paymentView(order, now()).canPay
+function canShowPayment(order) {
+  return !document.hidden && !inTelegram() && paymentView(order, now()).canPay
+}
+
+function transfer(order, market) {
   const qr = box('qr-frame', box('sk'))
+  const allowed = () => qr.isConnected && canShowPayment(order)
   showQR(qr, order, allowed)
   return box(
     'transfer',
@@ -107,7 +118,7 @@ function transfer(order) {
     ),
     box(
       'due',
-      price(order.amount),
+      price(order.amount, tokenName(market)),
       copyButton(order.amount, t('复制金额', 'Copy amount'), 'copy-amount', allowed),
     ),
     box(
@@ -115,8 +126,11 @@ function transfer(order) {
       qr,
       box(
         'stack',
-        box('network', icon('stack'), 'BSC · BEP-20'),
-        h('p', {}, t('仅接收 BNB Smart Chain 上的 USDT。', 'Send only USDT on BNB Smart Chain.')),
+        box('network', icon('stack'), h('strong', { translate: 'no' }, marketLabel(market))),
+        h('p', { class: 'market-caution' }, t(
+          '仅用本单指定的网络和币种。选错网络或代币可能造成资金损失。',
+          'Use only this network and token. Sending on another network or using the wrong token may result in lost funds.',
+        )),
         note(
           t(
             '二维码只含本单地址，金额需自行填写。请核对到账金额与应付金额一致。',
@@ -124,6 +138,14 @@ function transfer(order) {
           ),
         ),
       ),
+    ),
+    box(
+      'market-check',
+      h('span', {}, t(
+        '代币合约仅供核对，请勿向合约转账。',
+        'Check the token contract below. Do not send funds to this contract.',
+      )),
+      contractCode(market),
     ),
     box(
       'address',
@@ -135,12 +157,56 @@ function transfer(order) {
       h('code', { 'data-testid': 'order-address', translate: 'no', dir: 'ltr' }, order.address),
     ),
     note(
-      t(
-        '有效期内精确足额到账并获链上最终确认后，即发货或启动采购，无需等待归集。请勿复用地址或重复付款。',
-        'Delivery or procurement starts as soon as the exact amount reaches on-chain finality within the payment window. No sweep is required first. Never reuse an address or pay twice.',
-      ),
+      order.fulfillment === 'manual'
+        ? t(
+            '请按时足额付款。链上最终确认后，商家即可处理，无需等待归集。请勿复用地址或重复付款。',
+            'Pay the exact amount on time. The seller can proceed at finality without waiting for a sweep. Never reuse an address or pay twice.',
+          )
+        : t(
+            '请按时足额付款。链上最终确认后即发货或启动采购，无需等待归集。请勿复用地址或重复付款。',
+            'Pay the exact amount on time. Delivery or procurement starts at finality without waiting for a sweep. Never reuse an address or pay twice.',
+          ),
     ),
   )
+}
+
+const foldedHere = new Set()
+
+function paymentDetails(order, market) {
+  const key = 'cloudshop:payment-hidden:' + order.id + ':' + market.id
+  let folded = foldedHere.has(key)
+  try {
+    folded ||= sessionStorage.getItem(key) === '1'
+  } catch {}
+  const content = box('stack')
+  const toggle = h('button', { type: 'button', class: 'btn', 'data-testid': 'payment-toggle' })
+  function render() {
+    toggle.setAttribute('aria-expanded', String(!folded))
+    toggle.textContent = folded
+      ? t('确认未转账，重新查看付款信息', 'I haven’t sent funds. Show payment details')
+      : t('我已转账，收起付款信息', 'I’ve sent funds. Hide payment details')
+    if (!folded) return content.replaceChildren(transfer(order, market))
+    content.replaceChildren(
+      box('network', icon('stack'), marketLabel(market)),
+      h('p', { class: 'description', role: 'status' }, t(
+        '付款信息已在此标签页收起。尚未核实到账，页面可见时会继续自动核验。请勿重复转账。',
+        'Payment details are hidden in this tab. Payment has not been verified. Checks continue while this page is visible. Do not pay again.',
+      )),
+    )
+  }
+  toggle.addEventListener('click', () => {
+    if (!toggle.isConnected || !canShowPayment(order)) return
+    folded = !folded
+    if (folded) foldedHere.add(key)
+    else foldedHere.delete(key)
+    try {
+      if (folded) sessionStorage.setItem(key, '1')
+      else sessionStorage.removeItem(key)
+    } catch {}
+    render()
+  })
+  render()
+  return box('stack', content, toggle)
 }
 
 function delivered(order, codes, description) {
@@ -223,6 +289,9 @@ function basketDelivery(order) {
 }
 
 export function paymentSection(order, view, offline) {
+  const market = orderMarket(order)
+  if (!market) return warning(message({ code: 'mismatch' }))
+  const token = tokenName(market)
   const status = view.overdue ? 'expired' : order.state
   const blocked = inTelegram()
   const pay = view.canPay && !offline && !blocked
@@ -235,20 +304,21 @@ export function paymentSection(order, view, offline) {
       box('state-icon', icon(status === 'delivered' ? 'check' : statusClass ? 'alert' : 'clock')),
       stateLabel(status),
     ),
-    pay ? transfer(order) : h('p', { class: 'description' }, stateHelp(order, view)),
+    !pay && box('network', icon('stack'), marketLabel(market)),
+    pay ? paymentDetails(order, market) : h('p', { class: 'description' }, stateHelp(order, view)),
     blocked && view.canPay && warning(message({ code: 'telegram_blocked' })),
     view.short &&
       warning(
         t(
-          `已核实 ${order.received} USDT，尚差 ${view.short} USDT。`,
-          `Verified ${order.received} USDT. The shortfall is ${view.short} USDT.`,
+          `已核实 ${order.received} ${token}，尚差 ${view.short} ${token}。`,
+          `Verified ${order.received} ${token}. The shortfall is ${view.short} ${token}.`,
         ),
       ),
     view.excess &&
       warning(
         t(
-          `多付 ${view.excess} USDT。请联系商家核实差额。`,
-          `Overpaid by ${view.excess} USDT. Please contact support.`,
+          `多付 ${view.excess} ${token}。请联系商家核实差额。`,
+          `Overpaid by ${view.excess} ${token}. Please contact support.`,
         ),
       ),
     status === 'delivered' && order.fulfillment !== 'manual' &&
@@ -288,6 +358,9 @@ function basketSummary(items) {
 }
 
 export function orderSummary(order) {
+  const market = orderMarket(order)
+  if (!market) return warning(message({ code: 'mismatch' }))
+  const token = tokenName(market)
   const volume = typeof order.tierDiscount === 'string' && order.tierDiscount !== '0'
   const coupon = typeof order.couponDiscount === 'string' && order.couponDiscount !== '0'
   const basket = order.productId === BASKET
@@ -306,13 +379,15 @@ export function orderSummary(order) {
       volume && line(t('数量优惠', 'Volume savings'), '−' + order.tierDiscount + ' USDT'),
       coupon && line(t('优惠码减免', 'Coupon savings'), '−' + order.couponDiscount + ' USDT'),
       !volume && !coupon && line(t('优惠', 'Discount'), `${order.discount !== '0' ? '−' : ''}${order.discount} USDT`),
-      line(t('应付', 'Total due'), price(order.amount)),
-      line(t('已核实到账', 'Verified received'), order.received + ' USDT'),
-      line(t('支付网络', 'Network'), 'BNB Smart Chain · BEP-20'),
+      line(t('应付', 'Total due'), price(order.amount, token)),
+      line(t('已核实到账', 'Verified received'), order.received + ' ' + token),
+      line(t('支付网络', 'Network'), networkLabel(market)),
+      line(t('代币合约（仅供核对）', 'Token contract for verification'), contractCode(market)),
       line(t('下单时间', 'Created'), dateText(order.createdAt)),
       Number.isSafeInteger(order.expiresAt) && line(t('付款截止', 'Pay by'), dateText(order.expiresAt, true)),
       line(t('查单截止', 'Access until'), dateText(order.accessUntil, true)),
     ),
+    denomination(market),
     box(
       'reference',
       box(

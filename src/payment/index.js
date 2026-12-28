@@ -1,14 +1,17 @@
+import { MIN_RETAIL } from '../basic.js'
+import { BSC_USDT, selectMarket } from './market.js'
 import {
   HUB,
-  USDT,
+  checkFreshness,
   deadlineEvidence,
   evidence,
   isHash,
+  openingEvidence,
   pathFor,
   payoutAddress,
   receiptDetails,
 } from './evm.js'
-import { failure, requireValue, transport } from './transport.js'
+import { failure, requireValue, retryTime, transport } from './transport.js'
 
 export { payoutAddress }
 export { validateRpcUrl } from './transport.js'
@@ -27,39 +30,43 @@ function units(input) {
 
 function terms(input, client, options) {
   const { channel, amount, createdAt } = input
+  const market = client.market ?? BSC_USDT
   const hub = options.testHub === undefined ? HUB : payoutAddress(options.testHub)
   const treasury = payoutAddress(input.treasury)
   requireValue(
     treasury !== hub &&
+      treasury !== market.token &&
       typeof channel === 'string' &&
       /^[a-f0-9]{32}$/.test(channel) &&
       typeof amount === 'string' &&
-      /^[1-9]\d{0,59}(?:\.\d{1,6})?$/.test(amount) &&
+      /^(?:0|[1-9]\d{0,59})(?:\.\d{1,6})?$/.test(amount) &&
       timestamp(createdAt) &&
-      createdAt <= client.now() + 15000,
+      createdAt <= client.now() + (client.market ? 0 : 15000),
     'invalid_payment',
   )
   const [whole, fraction = ''] = amount.split('.')
-  const due = BigInt(whole + fraction.padEnd(18, '0'))
-  requireValue(due < maxUnits, 'invalid_payment')
-  return { channel, amount, createdAt, hub, treasury, path: pathFor(channel), due }
+  const due = BigInt(whole + fraction.padEnd(market.decimals, '0'))
+  const floor = BigInt(MIN_RETAIL) * 10n ** BigInt(market.decimals - 6)
+  requireValue(due >= floor && due < maxUnits, 'invalid_payment')
+  return { channel, amount, createdAt, hub, treasury, path: pathFor(channel), due, market }
 }
 
-function validateOrder(order, terms, now) {
+function validateOrder(order, terms, client) {
   const issued = order.created_at?.ms
   const expiresAt = order.expires_at?.ms
-  const { treasury, channel, due, createdAt, path, hub } = terms
+  const { treasury, channel, due, createdAt, path, hub, market } = terms
   requireValue(
     order.kind === 'order' &&
+      (!client.market || order.collection_mode == null) &&
       validId(order.id) &&
       !order.id.startsWith('local_') &&
-      order.chain_id === 56 &&
+      order.chain_id === market.chainId &&
       order.channel === channel &&
       same(order.path, path) &&
       same(order.treasury, treasury) &&
-      same(order.token?.address, USDT) &&
-      order.token.symbol === 'USDT' &&
-      order.token.decimals === 18 &&
+      same(order.token?.address, market.token) &&
+      order.token.symbol === market.symbol &&
+      order.token.decimals === market.decimals &&
       order.token.is_native === false &&
       order.received_base === '0' &&
       order.expect_amount === due.toString() &&
@@ -67,14 +74,14 @@ function validateOrder(order, terms, now) {
       timestamp(issued) &&
       timestamp(expiresAt) &&
       issued >= createdAt - 15000 &&
-      issued <= now + 15000 &&
+      issued <= client.now() + (client.market ? 0 : 15000) &&
       expiresAt > issued &&
       expiresAt - issued <= ttl &&
       expiresAt > createdAt,
     'order_mismatch',
   )
   const address = payoutAddress(order.wallet_address)
-  requireValue(address !== treasury && address !== hub, 'order_mismatch')
+  requireValue(address !== treasury && address !== hub && address !== market.token, 'order_mismatch')
   return { ...terms, createdAt: Math.max(issued, createdAt), expiresAt, address, collectId: order.id }
 }
 
@@ -94,26 +101,52 @@ function localInvoice(requested) {
   return { ...requested, collectId: 'local_' + requested.channel, expiresAt: requested.createdAt + ttl }
 }
 
+function boundId(requested, mode, { collectId, address, expiresAt }) {
+  const { market, channel, treasury, createdAt, due } = requested
+  const fields = [
+    'cloudshop-market-v1', collectId, mode, market.chainId, market.token, market.decimals,
+    channel, treasury, createdAt, due.toString(), address, expiresAt,
+  ]
+  return collectId + '.' + pathFor(JSON.stringify(fields)).slice(2)
+}
+
 export async function issuePayment(input, options = {}) {
   const { mode = 'hosted' } = input
-  const client = transport(options, mode)
-  const requested = terms(input, client, options)
+  const client = transport(options, mode, selectMarket(input))
+  let requested = terms(input, client, options)
+  const digest = options.policyDigest
+  if (digest !== undefined) {
+    requireValue(
+      mode === 'hosted' && [31391, 31393].includes(client.market?.chainId) &&
+        typeof options.fetch === 'function' && options.fetch !== globalThis.fetch &&
+        typeof digest === 'string' && /^0x[0-9a-f]{64}$/.test(digest) && BigInt(digest) !== 0n,
+      'invalid_options',
+    )
+  }
   let invoice = localInvoice(requested)
+  if (client.market) requireValue(invoice.expiresAt > client.now(), 'channel_conflict')
   if (mode === 'hosted') {
     const order = await client.order(null, {
-      chain_id: 56,
+      chain_id: requested.market.chainId,
       kind: 'order',
-      token: USDT,
+      token: requested.market.token,
       treasury: requested.treasury,
       channel: requested.channel,
       expect_amount: requested.amount,
+      ...(digest === undefined ? {} : { authorization: digest }),
     })
-    invoice = validateOrder(order, requested, client.now())
+    if (digest !== undefined) {
+      requireValue(order.policy?.digest === digest && order.policy.request_id === requested.channel &&
+        order.id === 'pc_' + requested.channel && order.channel !== requested.channel, 'order_mismatch')
+      requested = terms({ ...input, channel: order.channel }, client, options)
+    }
+    invoice = validateOrder(order, requested, client)
     requireValue(
       order.status === 'pending' &&
         order.executed == null &&
         order.funded_at == null &&
-        order.arrived !== true &&
+        (client.market ? order.arrived == null || order.arrived === false : order.arrived !== true) &&
+        (!client.market || order.listed == null || order.listed === false) &&
         (order.live_received == null || units(order.live_received) === 0n) &&
         (order.live_balance == null || units(order.live_balance) === 0n) &&
         (order.actual_amount == null || units(order.actual_amount) === 0n),
@@ -127,12 +160,16 @@ export async function issuePayment(input, options = {}) {
     snapshot.received === 0n && expiresAt > Math.max(client.now(), snapshot.time),
     'channel_conflict',
   )
-  return { collectId, address: snapshot.address, expiresAt }
+  const issued = { collectId, address: snapshot.address, expiresAt }
+  if (!client.market) return issued
+  const { chainId, token, decimals } = client.market
+  const bound = boundId(requested, mode, issued)
+  return { ...issued, collectId: digest === undefined ? bound : bound + '.' + requested.channel, market: { chainId, token, decimals } }
 }
 
 async function hostedOrder(client, saved) {
   const order = await client.order(saved.collectId)
-  const invoice = validateOrder(order, saved, client.now())
+  const invoice = validateOrder(order, saved, client)
   requireValue(
     invoice.collectId === saved.collectId &&
       invoice.address === saved.address &&
@@ -170,8 +207,10 @@ async function settlementInfo(client, invoice, latest, order) {
     const record = order ?? (await hostedOrder(client, invoice)).order
     if (!isHash(record.executed?.tx)) return {}
     return await receiptDetails(client, invoice, latest, record.executed.tx.toLowerCase())
-  } catch {
-    return {}
+  } catch (error) {
+    if (error.code === 'chain_changed') throw failure('chain_unavailable')
+    const retry = retryTime(error, client.now())
+    return retry ? { receiptRetryAt: retry } : {}
   }
 }
 
@@ -179,6 +218,12 @@ async function verify(client, invoice, latest, hint, order, verified) {
   const { due, expiresAt, createdAt } = invoice
   const { time, received, swept } = latest
   let proof = latest
+  if (client.market && time + 999 < createdAt) {
+    requireValue(!verified, 'chain_unavailable')
+    if (received !== 0n) return result('review', latest, 'invalid_evidence')
+    if (client.now() < expiresAt && hint.amount === 0n && !hint.signaled) return result('pending', latest)
+    return result('confirming', latest, 'awaiting_finality')
+  }
   if (verified) {
     requireValue(received >= due, 'chain_unavailable')
   } else {
@@ -209,6 +254,14 @@ async function verify(client, invoice, latest, hint, order, verified) {
     }
     if (proof.time + 999 < createdAt || proof.time >= expiresAt)
       return result('review', latest, 'invalid_evidence')
+    if (client.market) {
+      try {
+        await openingEvidence(client, invoice, latest)
+      } catch (error) {
+        if (error.code === 'invalid_evidence') return result('review', latest, 'invalid_evidence')
+        throw error
+      }
+    }
   }
   const reason = received > due ? 'additional_payment' : undefined
   const state = swept >= due ? 'collected' : 'funded'
@@ -223,10 +276,22 @@ async function verify(client, invoice, latest, hint, order, verified) {
   return payment
 }
 
+export function channelFor({ channel, market, mode, collectId }) {
+  if (mode !== 'hosted' || ![31391, 31393].includes(market?.chainId) || collectId == null) return channel
+  const match = /^pc_([0-9a-f]{32})\.[0-9a-f]{64}\.([0-9a-f]{32})$/.exec(collectId)
+  if (!match) return channel
+  requireValue(match[1] === channel && match[2] !== channel, 'order_mismatch')
+  return match[2]
+}
+
 export async function checkPayment(input, options = {}) {
-  const { mode = 'hosted', verified = false, collectId, expiresAt } = input
-  const client = transport(options, mode)
-  const requested = terms(input, client, options)
+  const { mode = 'hosted', verified = false, expiresAt } = input
+  const client = transport(options, mode, selectMarket(input))
+  const channel = channelFor({ ...input, mode })
+  const requested = terms({ ...input, channel }, client, options)
+  const collectId = client.market && typeof input.collectId === 'string'
+    ? input.collectId.split('.', 1)[0]
+    : input.collectId
   requireValue(
     validId(collectId) &&
       timestamp(expiresAt) &&
@@ -236,6 +301,8 @@ export async function checkPayment(input, options = {}) {
   )
   const address = payoutAddress(input.address)
   let invoice = { ...requested, address, mode, collectId, expiresAt }
+  const suffix = channel === input.channel ? '' : '.' + channel
+  requireValue(!client.market || boundId(requested, mode, invoice) + suffix === input.collectId, 'invalid_payment')
   let order
   try {
     if (mode === 'hosted') {
@@ -247,7 +314,13 @@ export async function checkPayment(input, options = {}) {
     }
     const hint = observed(order, client.now(), expiresAt)
     const latest = await evidence(client, invoice)
-    return await verify(client, invoice, latest, hint, order, verified)
+    const payment = await verify(client, invoice, latest, hint, order, verified)
+    checkFreshness(client, latest)
+    if (!client.market || !['funded', 'collected'].includes(payment.state)) return payment
+    const { chainId, token, decimals } = invoice.market
+    const { hub, treasury, path, channel } = invoice
+    const verifiedFor = Object.freeze({ mode, chainId, token, decimals, hub, treasury, path, channel })
+    return { ...payment, verifiedFor }
   } catch (error) {
     if (
       ['chain_unavailable', 'chain_rate_limited', 'collect_unavailable', 'collect_rate_limited'].includes(

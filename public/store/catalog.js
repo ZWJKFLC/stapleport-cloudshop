@@ -2,6 +2,7 @@ import { h, t, box, icon, link, empty, note, textBlock, message, productPath, wa
 import { cover, productArt } from './art.js'
 import { filterProducts, inTelegram, maximum } from './model.js'
 import { productPrice, saleDetails } from './sale.js'
+import { tokenName } from './markets.js'
 
 export function notice(shop) {
   return shop.notice && box('notice', icon('announce'), textBlock('p', 'multiline', shop.notice))
@@ -64,6 +65,12 @@ function productCard(product, index) {
 
 export function storefront(shop) {
   const long = shop.name.length > 15
+  const markets = shop.markets
+  const networks = new Set(markets?.map(({ network }) => network))
+  const payment = markets?.length
+    ? [...new Set(markets.map(tokenName))].join(' / ') + ' · ' +
+      (networks.size === 1 ? markets[0].network : t(networks.size + ' 条链', networks.size + ' networks'))
+    : 'USDT · BSC'
   return box(
     'hero',
     cover(),
@@ -74,7 +81,7 @@ export function storefront(shop) {
       shop.headline && shop.headline !== t('数字商店', 'Digital store') && textBlock('p', 'headline', shop.headline),
       box(
         'features',
-        h('span', {}, icon('stack'), 'USDT · BSC'),
+        h('span', {}, icon('stack'), payment),
         h('span', {}, icon('code'), t('网页交付', 'Web delivery')),
         h('span', {}, icon('message'), t('订单售后', 'Order support')),
       ),

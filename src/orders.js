@@ -1,3 +1,4 @@
+import { purchaseMarket, requestedMarket } from './markets.js'
 import { answersInput, manualAnswer } from './manual-fields.js'
 import { salePrice } from './sale.js'
 import { referralStatement, validReferral } from './referrals.js'
@@ -19,7 +20,7 @@ import {
   text,
   unseal,
   tag,
-  UNIT,
+  retailPrice,
   WEEK,
 } from './basic.js'
 import { couponCode, opened } from './catalog.js'
@@ -34,6 +35,7 @@ async function match(ctx, row, terms) {
   if (!row) return
   requireThat(
     (terms.items ? sameBasket(row, terms) : row.product === terms.product) &&
+      (row.market ?? null) === terms.marketId &&
       row.qty === terms.quantity &&
       row.price === terms.price &&
       row.coupon === terms.coupon &&
@@ -58,17 +60,18 @@ async function existing(ctx, hash) {
 }
 async function orderTerms(ctx, data) {
   const basket = data.productId === BASKET || data.items !== undefined
-  const details = basket ? basketInput(data) : {
+  const details = basket ? basketInput(ctx, data) : {
     product: safeId(data.productId),
-    price: micro(data.price),
+    price: retailPrice(ctx, data.price),
     quantity: integer(data.quantity, 1, 10),
   }
   return {
     ...details,
+    marketId: requestedMarket(data),
     referral: validReferral(data.referral) ? data.referral : null,
     coupon: data.coupon ? await checkoutCode(ctx, couponCode(data.coupon)) : null,
     now: nowOf(ctx),
-    expected: data.expectedAmount == null ? null : micro(data.expectedAmount, UNIT, MAX_PRICE * 10),
+    expected: data.expectedAmount == null ? null : retailPrice(ctx, data.expectedAmount, MAX_PRICE * 10),
     version: data.version == null ? null : integer(data.version, 0, Number.MAX_SAFE_INTEGER),
     answers: answersInput(data, basket),
     answer: text(data.answer, 240),
@@ -77,7 +80,8 @@ async function orderTerms(ctx, data) {
 
 async function calculate(ctx, terms) {
   const shop = await opened(ctx)
-  if (terms.items) return quoteBasket(ctx, terms, shop)
+  const choice = purchaseMarket(ctx, shop, terms.marketId)
+  if (terms.items) return { ...(await quoteBasket(ctx, terms, shop)), ...choice }
   const p = await productRow(ctx, terms.product, true)
   requireThat(p, 404, 'not_found')
   p.price = salePrice(p, terms.now)
@@ -87,18 +91,18 @@ async function calculate(ctx, terms) {
   requireThat(p.stock === null || p.stock >= terms.quantity, 409, 'out_of_stock')
   const quote = await quotePromotion(ctx, p, terms.quantity, terms.coupon)
   requireThat(terms.expected === null || terms.expected === quote.amount, 409, 'price_changed')
-  return { p, shop, quote }
+  return { p, shop, quote, ...choice }
 }
 
 export async function orderQuote(ctx, data) {
-  const { p, quote, items } = await calculate(ctx, await orderTerms(ctx, data))
+  const { p, quote, items, market } = await calculate(ctx, await orderTerms(ctx, data))
   requireThat(!p.stock_issue, 409, 'out_of_stock')
   const prices = Object.fromEntries(Object.entries(quote).map(([key, n]) => [key, amount(n)]))
-  return items ? { ...prices, items } : prices
+  return { ...prices, ...(items ? { items } : {}), ...(market ? { market } : {}) }
 }
 
 async function reserve(ctx, hash, terms, ip) {
-  const { shop, p, quote, choices } = await calculate(ctx, terms)
+  const { shop, p, quote, choices, market } = await calculate(ctx, terms)
   const response = manualAnswer(p, terms)
   const generation = p.origin === 'local' ? null : await preflight(ctx, p)
   const order = id('o_')
@@ -107,8 +111,8 @@ async function reserve(ctx, hash, terms, ip) {
   const create = sql(
     ctx.db,
     `INSERT INTO orders(id,proof,product,name,amount,price,qty,discount,coupon,origin,
-    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated,reference)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated,reference${market ? ',market' : ''})
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${market ? ',?' : ''}
     WHERE ? IS NOT NULL OR EXISTS(SELECT 1 FROM products WHERE id=? AND updated=?)`,
     order,
     hash,
@@ -135,6 +139,7 @@ async function reserve(ctx, hash, terms, ip) {
     now,
     now,
     choices ?? null,
+    ...(market ? [market.id] : []),
     choices ?? null,
     p.id,
     p.updated,
@@ -149,7 +154,7 @@ async function reserve(ctx, hash, terms, ip) {
 
 export async function createOrder(ctx, request, hash, data) {
   const terms = await orderTerms(ctx, data)
-  requireThat((!terms.items && !terms.coupon?.startsWith('!')) || terms.expected !== null)
+  requireThat((!terms.marketId && !terms.items && !terms.coupon?.startsWith('!')) || terms.expected !== null)
   let row = await match(ctx, await existing(ctx, hash), terms)
   if (!row) {
     const ip = await tag(ctx, 'buyer-ip', request.headers.get('cf-connecting-ip') || 'local')

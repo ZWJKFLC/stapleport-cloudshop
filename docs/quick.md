@@ -1,5 +1,9 @@
 # 用 Cloudflare 部署自己的数字商店
 
+**CloudShop 0.3.0** 新店默认只收 BSC USDT，零售底价 0.1 USDT。下方按钮使用公开分支的当前版本。固定版本请用[源码快捷部署](#源码快捷部署)，已有店铺先读[原店升级](migration.md#原店升级)。
+
+**CloudShop 0.3.0** starts with BSC USDT and a 0.1 USDT retail minimum. Both buttons follow the public branches. For a fixed version, use the [source instructions](#quick-deployment-from-source). Read the [upgrade guide](migration.md#upgrading-an-existing-store) before updating an existing store.
+
 | 新店入口 · Deploy | 必填项 · Required fields |
 | --- | --- |
 | **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
@@ -15,7 +19,7 @@ Both forms use the same store software. Only the second form supports a read-onl
 
 [English quick start](#english-quick-start) · [手动 D1 安装](dashboard.md) · [从上架到交付](retail.md) · [首页](../README.md)
 
-**CloudShop 0.2.0** · [开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [从源码部署](#源码快捷部署)
+[开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [从源码部署](#源码快捷部署)
 
 开正式店前，先决定用本人收款钱包签名认领，还是用 Cloudflare Data Studio 认领。
 
@@ -38,6 +42,8 @@ Both forms use the same store software. Only the second form supports a read-onl
 | --- | --- |
 | `SHOP_TREASURY` | 两个入口都必填。填完整的 BSC 收款公开地址 `0x…`，用 Data Studio 认领。若希望新店首次可用本人钱包认领，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 BotFather 给本店专用机器人的完整 Token，或填小写 `skip`。从源码部署可以省略此项 |
+
+**0.2.0 历史验证范围。** 2026-12-28，在已绑定 GitHub 的 Workers Free 账号跑通了两个新店入口、测试钱包签名认领、管理钥匙重登和 BSC 只读自检。普通地址的认领码流程在本机验证。此次未使用主网资金。0.3.0 的多链收款另做本地模拟测试。
 
 首次发布后，若 `workers.dev` 短暂显示 404，先确认构建已成功、访问的是新 Worker 的正式网址。等几十秒再刷新，无需重复建店。若一直打不开，请检查该 Worker 的「设置 → 域和路由」及构建日志。
 
@@ -86,9 +92,9 @@ Both forms use the same store software. Only the second form supports a read-onl
 
 ## 源码快捷部署
 
-手里已有 0.2.0 源码包时，可以直接用 Wrangler 创建新店，无需公开仓库。已有店铺请走[原店升级](migration.md#原店升级)。解压后进入有 `package.json` 和 `wrangler.jsonc` 的目录，使用 Node.js 22.13 或更高版本，建议 Node 24。
+核对 `package.json` 中的 `version` 为 `0.3.0`。可以用 Wrangler 直接创建新店，无需公开仓库。已有店铺请走[原店升级](migration.md#原店升级)。解压后进入有 `package.json` 和 `wrangler.jsonc` 的目录，使用 Node.js 22.13 或更高版本，建议 Node 24。
 
-1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。不要更改两个类名和存储绑定名。保存这份配置供日后升级使用。
+1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。保留 `SHOP_STORE` → `ShopStore`、`SHOP_VAULT` → `ShopVault` 及原迁移标签 `v1`。该标签用于创建 SQLite 对象，店铺数据库版本另查 `app_meta`。保存这份配置供日后升级使用。
 2. 依次运行下面的命令。登录时在浏览器核对 Cloudflare 账号。若提示覆盖已有 Worker，请先停止并检查名称。
 
 ```sh
@@ -101,11 +107,17 @@ npm run deploy
 3. 在自己的 [Cloudflare 控制台](https://dash.cloudflare.com/) 打开 Workers & Pages 中的新 Worker，在 Settings → Variables and Secrets 添加上文的收款地址及可选机器人令牌，类型选 [Secret](https://developers.cloudflare.com/workers/configuration/secrets/)，点 Deploy 保存。无需额外建 D1 或 Cron。
 4. 配置生效后，打开部署输出的网址加 `/admin`，按[部署和认领](#部署和认领)中的步骤认领。此路线上不用再点 GitHub 部署按钮。
 
+### 新店收款设置
+
+0.3.0 在空库直接建立 v3，零售底价为 0.1 USDT，默认只收 BSC USDT。首次认领用的钱包签名仍在 BSC 56。已有 v2 店可保留原来的 1 USDT 底价。需要降低底价或增加收款选项时，先由店主[启用小额零售](migration.md#小额零售升级)。只在 BSC 收 USDT 时无需升级至 v4。
+
+如需[其他网络与币种](markets.md)，在「店铺设置 → 收款网络与币种（可选）」保留 BSC USDT 并至少增选一项。逐链核对同一收款地址与代币，勾选确认项，输入管理钥匙并确认保存。委托收款需先为每条网络配置[相应的 RPC](payment.md#选择收款方式)。首次保存升至 v4，在「开店自检」逐项检查，再到店面核对结账选项。自检只读，无法证明钱包归属、实单支付或归集能力。商品以 USDT 标价，USDC 按相同面额支付，款项留在原链。零售底价与自动归集门槛分别计算。
+
 ## 遇到问题
 
 - **首次连接 GitHub**。如果授权后回到选仓库页面，重新打开刚才选的[单栏表单](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web)或[双栏表单](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop)，从已连接账户中选择自己的 GitHub。不要选择已有店铺或将令牌填入构建命令。
 - **看不到配置或找不到表**。核对源仓库、分支、默认 `wrangler.jsonc` 和 `SHOP_TREASURY`。先访问本店 `/admin`，按提示修正配置后重试。确认选中对应的 ShopStore 和名称 `store`。可参考 [Cloudflare Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)。
-- **部署时地址或 Token 填错**。新店首次初始化会检查格式，不能确认地址归属。连接机器人时才会调用 Telegram 验证令牌。已开店后重新部署不会覆盖已保存的钱包，在「店铺设置」用管理钥匙确认更换。历史订单保留原收款路径。换 Token 后按[配对说明](telegram.md)重新连接。
+- **部署时地址或 Token 填错**。新店首次初始化会检查格式，不能确认地址归属。连接机器人时才会调用 Telegram 验证令牌。已开店后重新部署不会覆盖已保存的钱包，在「店铺设置」用管理钥匙确认更换。v4 店先在收款选项中只保留 BSC USDT 并保存，再换地址、重新核对其他收款选项。停用选项后仍为 v4，历史订单保留原收款路径。换 Token 后按[配对说明](telegram.md)重新连接。
 - **看不到钱包认领按钮**。核对版本和首次配置。建店后给地址补加 `eoa:` 或重新部署都不会开启钱包认领。请用 Data Studio 认领码或已备份的管理钥匙。
 - **认领中断、丢失认领码或管理钥匙**。先刷新后台核对状态。若未保存管理钥匙且原码已失效，仅限店主在原店的 Data Studio 中运行下方 SQL。重发会立即作废旧认领码并关闭钱包认领。复制查询返回的新码，回本店后台重新取得原管理钥匙。此操作无法使已泄露的管理钥匙失效。
 
@@ -118,13 +130,15 @@ UPDATE shop_activation SET activation_code='claim_'||lower(hex(randomblob(32))) 
 
 ## English quick start
 
-[Try CloudShop 0.2.0](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) without an account or a wallet. The demo creates no orders and accepts no payments.
+[Try CloudShop](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) without an account or a wallet. The demo creates no orders and accepts no payments.
 
 The [web store form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) needs only a BSC payout address. The [Telegram or demo form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) also requires a dedicated [BotFather](https://t.me/BotFather) token or lowercase `skip`. To deploy a read-only demo, enter `demo` in both fields of the second form. The one-field form does not accept `demo`.
 
-For an [existing store](migration.md#原店升级), back up the code, full database, settings and keys before updating the original Worker. Preserve its storage bindings. The first database check, including a scheduled run, upgrades the original public v1 database to v2. Switching back to older code will not undo the database upgrade.
+**Historical checks for 0.2.0.** On 2026-12-28, both deployment flows were tested on Workers Free with GitHub already connected. Checks covered test-wallet claims, admin key sign-in and read-only BSC checks. The plain-address claim code flow was tested locally. No mainnet funds were used. The 0.3.0 multi-network tests used separate local simulations.
 
-1. Copy the public address of a wallet you control on BNB Smart Chain (chain ID 56). Only BSC USDT is supported. Never enter a private key or seed phrase.
+For an [existing store](migration.md#upgrading-an-existing-store), back up the code, full database, settings and keys before updating the original Worker. Preserve its storage bindings. The first database check, including a scheduled run, upgrades the original public v1 database to v2. Switching back to older code will not undo the database upgrade.
+
+1. Copy the public address of a wallet you control on BNB Smart Chain (chain ID 56). The default payment option is BSC USDT. Never enter a private key or seed phrase.
 2. Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name. Set `SHOP_TREASURY` to your full `0x…` address. Only for a new store, enter `eoa:0x…` to let the signer of that address claim admin access once. The second form also requires `TELEGRAM_BOT_TOKEN`. Keep real tokens in Worker secrets.
 3. Check that the build succeeded. If the new `workers.dev` URL shows a 404, verify the production URL and retry after a few seconds. If the problem persists, check Domains & Routes and the build log. Open your store’s HTTPS `/admin` page and claim it once using either available method.
    - **Wallet** (`eoa:` only). Use a self-custodied personal account (EOA) in a mobile wallet browser or a desktop browser with a wallet extension. Select BSC mainnet (56), click 「用收款钱包认领」 and connect the exact payout account. Verify the domain, address, chain and purpose, then sign the SIWE message within five minutes. This grants admin access without moving funds or approving spending. Decline any transaction or approval request. Multisigs, contract wallets and exchange addresses are unsupported.
@@ -135,9 +149,15 @@ For an [existing store](migration.md#原店升级), back up the code, full datab
 
 **Add Telegram later.** Save your dedicated bot token as the Worker secret `TELEGRAM_BOT_TOKEN`. Go to `/admin#telegram`, click 「连接我的机器人」 then 「去私聊配对」. Within ten minutes, tap Start in that private chat. Return to the same dashboard, check the Telegram user ID and submit the six-digit code.
 
-For a **new 0.2.0 store without Git**, extract the source and choose an unused Worker name in `wrangler.jsonc`, keeping the class names and bindings. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 24. Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
+### Quick deployment from source
 
-**Preparing a listing**
+**New store without Git.** Confirm `package.json` shows version `0.3.0`. Choose an unused Worker name in `wrangler.jsonc` and keep the ShopStore and ShopVault classes, bindings and migration tag `v1`. The app tracks its own schema in `app_meta`. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 22.13 or later (24 recommended). Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
+
+**Checkout.** A new 0.3.0 store starts on v3 with a 0.1 USDT retail minimum and BSC USDT as the default. Wallet claims still use chain 56. Existing v2 stores can keep the 1 USDT minimum. Before adding more payment options, the owner must [opt in to the lower minimum](migration.md#upgrading-an-existing-store). Staying on v3 requires no action.
+
+For [additional payment options](markets.md), keep BSC USDT and add at least one option in 「店铺设置 → 收款网络与币种（可选）」. Verify the same payout address on each chain and check the token. Configure a [per-chain RPC](payment.md#modes-rpcs-and-checks) first for delegated payments. Tick the acknowledgement, enter the admin key and confirm the save to upgrade to v4. Run 「开店自检」 for each option and check the storefront. Read-only checks cannot establish wallet ownership or prove real payments or sweeps. USDC uses the same face amount as the USDT price. Funds stay on the selected chain. Automatic sweep thresholds are separate from the retail minimum. Save BSC USDT alone before changing wallets, then verify the options again. This keeps v4 and preserves existing order routes.
+
+### Preparing a listing
 
 - For [manual delivery](retail.md#人工交付与售后), choose 「买家需求 → 自定义表单」. Add 1–5 required or optional fields using short text, long text or a dropdown. Questions and options are public. Never request credentials. After payment confirmation, open 「待人工交付 → 查看买家需求」 to read the buyer’s answers.
 - For your own automatically delivered codes or supplier items, open 「搜索展示 → 英文商品页」. [Write the English name, description and any variant name](retail.md#英文商品页) for each SKU. Search titles and snippets are optional. Check `/en/p/PRODUCT_ID` against `/p/PRODUCT_ID` after publishing. The cart, orders and support requests keep the original name. Source text changes hide the translation until you review and republish it under 「待复核」. Manual items use the original page only.

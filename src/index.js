@@ -1,3 +1,5 @@
+import { collectionEstimate } from './collection-estimate.js'
+import { saveMarkets } from './markets.js'
 import { shopChanges } from './changes.js'
 import { categories } from './categories.js'
 import { costs } from './costs.js'
@@ -11,7 +13,7 @@ import { bulkProducts } from './bulk.js'
 import { claimLoyalty, loyaltySettings } from './loyalty.js'
 import { adminTeam, teamApi } from './team.js'
 import { bodyOf, json, nowOf, Problem, requireThat } from './basic.js'
-import { authorize, buyerHash, login, logout, missingDatabase, ready, webOnly } from './auth.js'
+import { authorize, buyerHash, enableMicroRetail, login, logout, missingDatabase, ready, webOnly } from './auth.js'
 import {
   appearance,
   changeTreasury,
@@ -99,6 +101,12 @@ async function writeAdmin(ctx, path, data) {
   if (['/inventory/lookup', '/inventory/disable', '/inventory/restore'].includes(path))
     return writeInventory(ctx, path, data)
   switch (path) {
+    case '/collection/estimate':
+      return collectionEstimate(ctx, shop, data)
+    case '/payment-markets':
+      return saveMarkets(ctx, shop, data)
+    case '/retail/minimum':
+      return enableMicroRetail(ctx, data)
     case '/media':
       return writeMedia(ctx, data)
     case '/articles':
@@ -108,7 +116,7 @@ async function writeAdmin(ctx, path, data) {
     case '/tiers':
       return saveTiers(ctx, data)
     case '/checks':
-      return checks(ctx, shop)
+      return checks(ctx, shop, data)
     case '/treasury':
       return changeTreasury(ctx, data)
     case '/products/bulk':
@@ -298,6 +306,8 @@ function errorResponse(error) {
   for (const [pattern, code, status] of [
     [/\bquota\b|thread_limit/, 'rate_limited', 429],
     [/shop_limit/, 'shop_limit', 409],
+    [/market_changed/, 'market_changed', 409],
+    [/market_change_treasury/, 'market_change_treasury', 409],
     [/stale_shop/, 'shop_paused', 409],
     [/stale_product/, 'price_changed', 409],
     [/basket_unavailable/, 'basket_unavailable', 409],

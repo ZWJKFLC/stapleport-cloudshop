@@ -1,3 +1,5 @@
+import { legacyMarket, orderMarket } from './markets.js'
+
 export const WEEK = 7 * 86400_000
 export const BASKET = 'p_basket'
 export const STATES = [
@@ -15,7 +17,9 @@ export const TERMINAL = new Set(['expired', 'review', 'delivered'])
 export const validId = (id) => typeof id === 'string' && /^[a-z0-9_]{1,100}$/.test(id)
 export const validBasketId = (id) => typeof id === 'string' && /^p_[a-f0-9]{32}$/.test(id)
 export const validProof = (token) => typeof token === 'string' && /^wc_[a-f0-9]{64}$/.test(token)
-const wei = 10n ** 18n
+const retailDecimals = 6
+const retailScale = 10n ** BigInt(retailDecimals)
+const floor = retailScale / 10n
 
 export function validMedia(path, productId = null) {
   if (typeof path !== 'string') return false
@@ -23,17 +27,19 @@ export function validMedia(path, productId = null) {
   return productId === null ? owner === 'logo' : owner !== 'logo' && owner === productId
 }
 
-function units(value) {
-  if (typeof value !== 'string' || !/^\d{1,78}(?:\.\d{1,18})?$/.test(value)) return null
+function units(value, decimals = retailDecimals) {
+  if (typeof value !== 'string' || value.length > 100 || !/^\d{1,78}(?:\.\d+)?$/.test(value)) return null
   const [whole, fraction = ''] = value.split('.')
-  return BigInt(whole) * wei + BigInt(fraction.padEnd(18, '0'))
+  if (fraction.length > decimals) return null
+  return BigInt(whole + fraction.padEnd(decimals, '0'))
 }
 
-function decimal(value) {
-  const tail = String(value % wei)
-    .padStart(18, '0')
+function decimal(value, decimals = retailDecimals) {
+  const scale = 10n ** BigInt(decimals)
+  const tail = String(value % scale)
+    .padStart(decimals, '0')
     .replace(/0+$/, '')
-  return String(value / wei) + (tail ? '.' + tail : '')
+  return String(value / scale) + (tail ? '.' + tail : '')
 }
 
 export function subtotal(price, quantity) {
@@ -46,12 +52,17 @@ function retailUnits(value) {
   return typeof value === 'string' && /^(?:0|[1-9]\d{0,7})(?:\.\d{1,6})?$/.test(value) ? units(value) : null
 }
 
+export function validDue(value) {
+  const amount = retailUnits(value)
+  return amount !== null && amount >= floor && amount <= 10_000_000n * retailScale
+}
+
 export function validPricing({ price, tiers = [], sale }) {
   let previous = retailUnits(price)
-  if (previous === null || previous < wei || previous > 1_000_000n * wei) return false
+  if (previous === null || previous < floor || previous > 1_000_000n * retailScale) return false
   if (sale !== undefined) {
     const regular = retailUnits(sale?.regularPrice)
-    if (regular === null || regular <= previous || regular > 1_000_000n * wei) return false
+    if (regular === null || regular <= previous || regular > 1_000_000n * retailScale) return false
     if (!Number.isSafeInteger(sale.endsAt) || sale.endsAt < 1 || sale.endsAt > 253402300799999) return false
   }
   if (!Array.isArray(tiers) || tiers.length > 9) return false
@@ -60,7 +71,7 @@ export function validPricing({ price, tiers = [], sale }) {
     const count = tier?.quantity
     const value = retailUnits(tier?.price)
     if (!Number.isInteger(count) || count <= threshold || count > 10) return false
-    if (value === null || value >= previous || value * BigInt(count) < wei) return false
+    if (value === null || value >= previous || value * BigInt(count) < floor) return false
     threshold = count
     previous = value
   }
@@ -112,8 +123,8 @@ function validDiscount(base, quantity, coupon, result) {
   const code = retailUnits(result?.couponDiscount)
   if ([base, amount, unitPrice, discount, tier, code].includes(null)) return false
   return (
-    amount >= wei &&
-    amount <= 10_000_000n * wei &&
+    amount >= floor &&
+    amount <= 10_000_000n * retailScale &&
     base === amount + discount &&
     base === unitPrice * BigInt(quantity) + tier &&
     discount === tier + code &&
@@ -130,7 +141,7 @@ export function basketTotals(items) {
     const quantity = BigInt(row.quantity)
     const line = retailUnits(row.amount)
     const original = retailUnits(row.price) * quantity
-    if (line === null || line < wei || line > original || line % (quantity * (wei / 1_000_000n))) return null
+    if (line === null || line < floor || line > original || line % quantity) return null
     base += original
     amount += line
   }
@@ -159,7 +170,8 @@ function validBasketResult(result, expected, coupon, original) {
   )
 }
 
-export function validQuote({ productId, items, price, quantity, coupon }, result) {
+export function validQuote({ productId, items, price, quantity, coupon, marketId }, result) {
+  if (orderMarket(result)?.id !== (marketId ?? legacyMarket.id)) return false
   if (productId === BASKET) {
     return validBasketItems(items) && validBasketResult(result, items, !!coupon)
   }
@@ -189,10 +201,15 @@ export function validBasketOrder(order, expected) {
   return order.codes.length === count
 }
 
+export function validPaymentAmounts(order, market) {
+  return !!market && validDue(order.amount) && units(order.received, market.decimals) !== null
+}
+
 export function paymentView(order, now) {
   const { state, address, expiresAt, accessUntil } = order
-  const amount = units(order.amount)
-  const paid = units(order.received)
+  const market = orderMarket(order)
+  const amount = market && units(order.amount, market.decimals)
+  const paid = market && units(order.received, market.decimals)
   const balance = amount === null || paid === null ? null : amount - paid
   const expired = !Number.isSafeInteger(expiresAt) || expiresAt <= now
   const locked = !Number.isSafeInteger(accessUntil) || accessUntil <= now
@@ -201,14 +218,13 @@ export function paymentView(order, now) {
     !expired &&
     state === 'pending' &&
     paid === 0n &&
-    amount >= wei &&
-    /^[1-9]\d{0,7}(?:\.\d{1,6})?$/.test(order.amount) &&
-    amount <= 10_000_000n * wei &&
+    validDue(order.amount) &&
     typeof address === 'string' &&
-    /^0x(?!0{40}$)[0-9a-fA-F]{40}$/.test(address)
+    /^0x(?!0{40}$)[0-9a-fA-F]{40}$/.test(address) &&
+    address.toLowerCase() !== market.token.toLowerCase()
   const overdue = expired && ['creating', 'pending', 'partial'].includes(state)
-  const short = balance !== null && balance > 0n && paid > 0n ? decimal(balance) : null
-  const excess = balance !== null && balance < 0n ? decimal(-balance) : null
+  const short = balance !== null && balance > 0n && paid > 0n ? decimal(balance, market.decimals) : null
+  const excess = balance !== null && balance < 0n ? decimal(-balance, market.decimals) : null
   const codes =
     !locked && state === 'delivered' && Array.isArray(order.codes)
       ? order.codes.filter((code) => typeof code === 'string' && !!code.trim())

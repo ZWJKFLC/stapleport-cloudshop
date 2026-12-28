@@ -1,3 +1,4 @@
+import { marketColumn, marketInfo, marketSettings } from './markets.js'
 import { canClaim } from './loyalty.js'
 import { all, amount, nowOf, one, requireThat, run, safeId, seal, text, unseal, WEEK } from './basic.js'
 import { coupons, deliveredCodes, getShop, listProducts, rpcConfigured } from './catalog.js'
@@ -58,6 +59,7 @@ export async function reply(ctx, row, data, merchant = false) {
 
 function summary(ctx, row) {
   return {
+    ...marketInfo(row),
     id: row.id,
     name: row.name,
     quantity: row.units ?? row.qty,
@@ -102,6 +104,7 @@ export async function buyerView(ctx, row) {
     : row.state === 'delivered' && !options.fulfillment ? await deliveredCodes(ctx, row.id, row.product, row.qty) : []
   return {
     order: {
+      ...marketInfo(row),
       id: row.id,
       name: row.name,
       productId: items ? BASKET : row.product,
@@ -150,7 +153,7 @@ export async function orders(ctx, params = new URLSearchParams()) {
   }
   const rows = await all(
     ctx.db,
-    `SELECT id,name,qty,amount,received,state,created,ticket,origin,verified,swept,
+    `SELECT id,name,qty,amount,received,state,created,ticket,origin,verified,swept,${marketColumn(ctx)},
       CASE WHEN origin='local' AND product IS NULL THEN
         (SELECT sum(qty) FROM cart_lines c WHERE c.order_id=orders.id) END AS units,
       EXISTS (SELECT 1 FROM manual_orders m WHERE m.order_id=orders.id) AS manual,
@@ -220,9 +223,12 @@ export async function dashboard(ctx) {
       (SELECT count(*) FROM orders WHERE origin='local' AND state='paid' AND verified IS NOT NULL) AS manual
       FROM totals WHERE id=1`,
   )
+  const shop = await getShop(ctx, true)
   return {
+    ...marketSettings(ctx, shop),
+    retailMinimum: amount(ctx.minRetail),
     rpcConfigured: rpcConfigured(ctx),
-    shop: await getShop(ctx, true),
+    shop,
     products: await listProducts(ctx, true),
     suppliers: await suppliers(ctx),
     dealers: await dealers(ctx),

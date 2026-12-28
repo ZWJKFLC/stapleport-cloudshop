@@ -1,5 +1,5 @@
 import { api } from './api.js'
-import { Problem, amount, message, money, newReference, payable, refPattern, validId } from './values.js'
+import { Problem, depositAmount, message, money, newReference, payable, refPattern, validId } from './values.js'
 import {
   act, badge, banner, code, copyLine, decision, div, el, facts, field, fold, form, heading, hint,
   label, link, panel, priceAttrs, read, row, stack, submit, summary, titleBar,
@@ -21,7 +21,7 @@ const deadline = new Intl.DateTimeFormat('zh-CN', {
 
 function attempt(reference, value) {
   if (typeof reference !== 'string' || !refPattern.test(reference)) throw new Problem('invalid_reference')
-  return { reference, amount: amount(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') }
+  return { reference, amount: depositAmount(value).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') }
 }
 
 function savedAttempt(key) {
@@ -44,7 +44,7 @@ export function checkDeposit(info, request, previous) {
   if (!info || typeof request?.reference !== 'string' || !refPattern.test(request.reference))
     throw new Problem('uncertain')
   const received = units(info.received)
-  const expected = units(amount(request.amount))
+  const expected = units(depositAmount(request.amount))
   const changed = previous && (
     previous.id !== info.id || units(previous.amount) !== expected ||
     (previous.address && (previous.address !== info.address || previous.expiresAt !== info.expiresAt)) ||
@@ -181,7 +181,7 @@ export function depositPage(ctx, dealer) {
       'dealer-deposit',
       async (target) => {
         if (create.hidden) return
-        const value = amount(read(target, 'amount'))
+        const value = depositAmount(read(target, 'amount'))
         if (!(await confirmAmount(value))) return
         confirmed = true
         latest = attempt(newReference(), value)

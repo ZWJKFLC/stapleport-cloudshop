@@ -4,6 +4,7 @@ import {
   id,
   integer,
   micro,
+  retailPrice,
   nowOf,
   one,
   Problem,
@@ -16,6 +17,8 @@ import {
   text,
   unseal,
 } from './basic.js'
+import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
+import { shopMarkets, supported } from './markets.js'
 import { payoutAddress, validateRpcUrl } from './payment/index.js'
 import { mediaFields } from './media.js'
 import { confirm, missingDatabase, ready } from './auth.js'
@@ -47,6 +50,7 @@ export async function getShop(ctx, admin = false) {
     open: !!open,
     ...(row.theme && row.theme !== 'night' ? { theme: row.theme } : {}),
     ...mediaFields(ctx, row, true),
+    ...shopMarkets(row, admin),
     ...(admin ? { treasury, paymentMode: row.payment_mode } : {}),
   }
 }
@@ -110,14 +114,17 @@ export async function saveShop(ctx, data) {
       409,
       'conflict',
     )
+    if (existing.markets && mode !== existing.paymentMode)
+      requireThat(existing.markets.every((m) => supported(ctx, mode, existing.treasury, m)), 409, 'market_unavailable')
     const result = await run(
       ctx.db,
       `UPDATE shop SET name=?,headline=?,notice=?,support=?,open=?,payment_mode=?,updated=?
-      WHERE id=1 AND treasury=?`,
+      WHERE id=1 AND treasury=? AND ${existing.markets ? 'market_revision=?' : '(SELECT version FROM app_meta WHERE id=1)<?'}`,
       ...fields,
       mode,
       now,
       existing.treasury,
+      existing.marketVersion ?? marketVersion,
     )
     requireThat(result.meta.changes, 409, 'conflict')
     return { ok: true }
@@ -216,7 +223,7 @@ export async function migrateStock(ctx, data) {
   const name = text(data.name, 80, 1)
   const category = text(data.category, 32)
   const description = text(data.description, 800)
-  const price = micro(data.price)
+  const price = retailPrice(ctx, data.price)
   const current = await one(ctx.db, 'SELECT * FROM products WHERE migration_sku=?', sku)
   if (current) {
     requireThat(
@@ -265,7 +272,7 @@ export async function product(ctx, data, setup = null) {
     text(data.name, 80, 1),
     text(data.category, 32),
     text(data.description, 800),
-    micro(data.price),
+    retailPrice(ctx, data.price),
     flag(data.active, true),
   ]
   const wholesale = data.wholesale == null || data.wholesale === '' ? null : micro(data.wholesale, 1)

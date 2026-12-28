@@ -1,7 +1,7 @@
 import { api } from './api.js'
 import {
   Problem,
-  amount,
+  depositAmount,
   message,
   money,
   newReference,
@@ -58,14 +58,14 @@ export function storedTopup(storage, id) {
     const saved = JSON.parse(raw)
     if (typeof saved?.reference !== 'string' || !refPattern.test(saved.reference))
       throw new Problem('invalid_reference')
-    return { reference: saved.reference, amount: amount(saved.amount) }
+    return { reference: saved.reference, amount: depositAmount(saved.amount) }
   } catch {
     throw new Problem('invalid_reference')
   }
 }
 
 export function rememberTopup(storage, id, value) {
-  const attempt = { amount: amount(value), reference: newReference() }
+  const attempt = { amount: depositAmount(value), reference: newReference() }
   const key = 'cloudshop.topup.' + validId(id)
   storage.setItem(key, JSON.stringify(attempt))
   const saved = storedTopup(storage, id)
@@ -177,7 +177,7 @@ export async function topupPage(ctx, supplier) {
   function view(info, reference) {
     const current = latest?.reference === reference
     const canonical = (value) =>
-      amount(value)
+      depositAmount(value)
         .replace(/(\.\d*?)0+$/, '$1')
         .replace(/\.$/, '')
     if (current && canonical(info.amount) !== canonical(latest.amount)) throw new Problem('invalid_reference')
@@ -233,7 +233,7 @@ export async function topupPage(ctx, supplier) {
   const editor = form(
     'topup',
     async (target) => {
-      const value = amount(read(target, 'amount'))
+      const value = depositAmount(read(target, 'amount'))
       if (
         !(await decision(
           '申请预存单？',

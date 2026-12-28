@@ -1,5 +1,5 @@
 import { api } from './api.js'
-import { amount, idPattern, message, money, Problem } from './values.js'
+import { amount, idPattern, message, money, Problem, retailMinimum } from './values.js'
 import {
   badge,
   banner,
@@ -110,7 +110,7 @@ function validatedProduct(record, line) {
   try {
     price = normalizedPrice(record.price)
   } catch {
-    throw new MigrationFault(line, 'price 须填写 1 至 1,000,000 的 USDT 售价，最多 6 位小数，不含币种符号。')
+    throw new MigrationFault(line, 'price 须填写 ' + retailMinimum + ' 至 1,000,000 的 USDT 售价，最多 6 位小数，不含币种符号。')
   }
   return { sku: record.sku, name, category, description, price }
 }
@@ -300,7 +300,7 @@ function guide() {
     '商品名，最多 80 字',
     '分类，可空，最多 32 字',
     '商品说明，可空，最多 800 字',
-    'USDT 单价，1 至 1,000,000，最多 6 位小数',
+    'USDT 单价，' + retailMinimum + ' 至 1,000,000，最多 6 位小数',
     '每行一条本店独占的未售卡密，最多 500 字。请勿将卡密填入其他列',
   ]
   return panel(

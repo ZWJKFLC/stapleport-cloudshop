@@ -23,11 +23,11 @@ import {
   summary,
   titleBar,
 } from './ui.js'
-import { message, modeNames, money, timestamp, validId } from './values.js'
+import { marketName, marketSymbol, message, modeNames, money, timestamp, validId } from './values.js'
+import { BSC_USDT, nativeSymbol } from './sweep-markets.js'
 import {
   HUB,
   LIMIT,
-  USDT,
   SweepError,
   address,
   asHash,
@@ -39,16 +39,17 @@ import {
 import { previewSweep, requireProvider, verifySweep } from './sweep-wallet.js'
 import { forgetSweep, pendingSweep, sendSweep } from './sweep-pending.js'
 
-const amount = (sum) => money(decimal(sum))
-const bnb = (sum) => money(decimal(sum), 'BNB')
-const total = (rows) => rows.reduce((sum, entry) => sum + units(entry.balance), 0n)
+const network = (market) => marketName(market) + ' · 链 ID ' + market.chainId
+const amount = (sum, market) => money(decimal(sum, market.decimals), marketSymbol(market))
+const total = (rows, market) => rows.reduce((sum, entry) => sum + units(entry.balance, market.decimals), 0n)
+const selfSweepNotice = 'SelfSweep 参数仅支持 BSC USDT。此网络和代币尚未验证兼容性，请使用钱包手动归集。'
 const issue = (error) => (error instanceof SweepError ? error.message : message(error))
 const results = {
   pending: '交易尚未最终确认。请稍后查看，避免重复归集。',
   reverted: '交易执行失败。钱包可能已支付网络费，请复查通道余额。',
   empty: '交易已执行，但没有归集转账。可能已有其他人归集，请复查余额。',
   review: '到账金额、路径或事件与预览不符。请核实交易明细和国库到账。',
-  confirmed: '交易已最终确认，归集事件和 USDT 转账与预览一致。',
+  confirmed: '交易已最终确认，归集事件和代币转账与预览一致。',
 }
 
 export async function refreshOrders(entries, post = api) {
@@ -64,7 +65,8 @@ export async function refreshOrders(entries, post = api) {
 }
 
 export function selfSweepConfig(entries) {
-  const { treasury } = sweepGroup(entries)
+  const { treasury, market } = sweepGroup(entries)
+  check(market === BSC_USDT, selfSweepNotice)
   const channels = entries.map((entry) => entry.channel)
   check(
     new Set(channels).size === channels.length &&
@@ -74,34 +76,39 @@ export function selfSweepConfig(entries) {
 }
 
 function review({ group, from, estimate, gasPrice, fee, gasLimit, logic, height }) {
+  const { market } = group
+  const native = nativeSymbol(market)
+  const symbol = marketSymbol(market)
+  const base = market.chainId === 8453
   return decision(
     '复核手动归集',
     stack(
-      row(badge('BSC · 56'), badge(group.entries.length + ' 个通道'), badge('模拟通过', 'mint')),
+      row(badge(network(market)), badge(group.entries.length + ' 个通道'), badge('模拟通过', 'mint')),
       facts(
-        summary('预计转入国库', label(amount(group.total))),
+        summary('预计转入国库', label(amount(group.total, market))),
         summary('国库地址', code(group.treasury)),
+        summary('代币合约', code(market.token)),
         summary('签名钱包', code(from)),
-        summary('协议费 / 垫付', '0 USDT / 0 BNB'),
-        summary('预计网络费', bnb(estimate * gasPrice)),
-        summary('请求的费用上限', bnb(fee)),
+        summary('协议费 / 垫付', '0 ' + symbol + ' / 0 ' + native),
+        summary(base ? '预计执行费' : '预计网络费', money(decimal(estimate * gasPrice), native)),
+        summary(base ? '请求的执行费上限' : '请求的费用上限', money(decimal(fee), native)),
       ),
-      hint('签名钱包用 BNB 支付网络费。Gas 限额预留 20% 余量。请在钱包核对实际费率与合约地址。'),
+      base && banner('上述执行费未含 Base 的 L1 数据费和运营费。请在钱包核对总费用。'),
+      hint('签名钱包用 ' + native + ' 支付网络费。Gas 限额预留 20% 余量。请核对钱包中的网络、费用和合约地址。'),
       div('tight', hint('调用 collectLean 的合约'), code(HUB)),
       fold(
         '交易参数和通道',
         facts(
-          summary('USDT', code(USDT)),
           summary('归集实现', code(logic)),
           summary('复核区块', BigInt(height).toString()),
           summary('Gas 限额', gasLimit.toString()),
           summary('单价', gasPrice + ' wei'),
-          summary('转出 BNB', '0'),
+          summary('转出 ' + native, '0'),
         ),
         group.entries.map((entry) =>
           div(
             'tight',
-            row(code(entry.id), label(money(entry.balance))),
+            row(code(entry.id), label(money(entry.balance, symbol))),
             code(entry.address),
             code(entry.path),
           ),
@@ -111,12 +118,12 @@ function review({ group, from, estimate, gasPrice, fee, gasLimit, logic, height 
       banner('合约按执行时的通道余额全额转入指定国库。若已有自动归集，可能只花费网络费。'),
     ),
     '到钱包确认交易',
-    false,
   )
 }
 
 function pendingPanel(ctx, item) {
   const group = sweepGroup(item.entries)
+  const { market } = group
   const status = el('div', { role: 'status' })
   const hashInput = field('钱包中的交易哈希', 'hash', {
     placeholder: '0x…',
@@ -134,7 +141,9 @@ function pendingPanel(ctx, item) {
         check(/^0x(?!0{64}$)[\da-f]{64}$/i.test(value), '请从钱包复制完整的交易哈希。')
         status.replaceChildren(banner('正在核验交易和最终确认区块…', 'neutral'))
         const state = await verifySweep(requireProvider(window.ethereum), { ...item, hash: asHash(value) })
-        status.replaceChildren(banner(results[state], state === 'confirmed' ? 'good' : 'warn'))
+        status.replaceChildren(
+          banner(marketName(market) + ' · ' + results[state], state === 'confirmed' ? 'good' : 'warn'),
+        )
         if (state === 'pending') return
         const close = act('复查订单并结束本次核对', 'check', async () => {
           try {
@@ -160,7 +169,8 @@ function pendingPanel(ctx, item) {
         !(await decision(
           '确认钱包已无待处理交易？',
           stack(
-            label(amount(group.total)),
+            row(badge(network(market)), label(amount(group.total, market))),
+            div('tight', hint('代币合约'), code(market.token)),
             code(group.treasury),
             banner(
               '请先在钱包核实交易已取消、已替换并最终确认，或确实未发送。若仍在等待，请勿解除本机保护。',
@@ -183,7 +193,12 @@ function pendingPanel(ctx, item) {
   )
   return panel(
     heading('本机归集记录', badge(item.hash ? '待核对' : '结果未知', 'amber')),
-    row(label(amount(group.total)), hint(item.entries.length + ' 笔 · ' + timestamp(item.at))),
+    row(
+      badge(network(market)),
+      label(amount(group.total, market)),
+      hint(item.entries.length + ' 笔 · ' + timestamp(item.at)),
+    ),
+    div('tight', hint('代币合约'), code(market.token)),
     div('tight', hint('国库地址'), code(group.treasury), hint('签名钱包'), code(item.from)),
     !item.hash && banner('钱包尚未返回有效哈希，请检查钱包活动，勿重复发起。'),
     hash,
@@ -192,8 +207,9 @@ function pendingPanel(ctx, item) {
   )
 }
 
-function orderChoice(item, input) {
+function orderChoice(item, input, market) {
   const id = validId(item.id)
+  const symbol = marketSymbol(market)
   return div(
     'record tight',
     div(
@@ -204,14 +220,14 @@ function orderChoice(item, input) {
         input,
         div('tight', label(item.name), row(code(id), hint(timestamp(item.createdAt)))),
       ),
-      row(badge(modeNames.get(item.paymentMode) ?? '待核对'), label(money(item.balance))),
+      row(badge(modeNames.get(item.paymentMode) ?? '待核对'), label(money(item.balance, symbol))),
     ),
     fold(
       '查看通道',
       div('tight', hint('订单收款地址'), code(item.address)),
       facts(
-        summary('累计到账', money(item.received)),
-        summary('已归集', money(item.swept)),
+        summary('累计到账', money(item.received, symbol)),
+        summary('已归集', money(item.swept, symbol)),
         summary('核验区块', item.block),
         summary('区块哈希', code(item.blockHash)),
         summary('通道路径', code(item.path)),
@@ -221,7 +237,7 @@ function orderChoice(item, input) {
   )
 }
 
-function groupPanel(ctx, treasury, rows, blocked) {
+function groupPanel(ctx, { treasury, market, rows }, blocked) {
   const selected = () => rows.filter((_, index) => checks[index].checked)
   const controls = el('fieldset', { class: 'stack' })
   const info = label('')
@@ -316,9 +332,10 @@ function groupPanel(ctx, treasury, rows, blocked) {
   )
   function update() {
     const chosen = selected()
-    info.textContent = '已选 ' + chosen.length + ' 笔 · ' + amount(total(chosen))
+    info.textContent = '已选 ' + chosen.length + ' 笔 · ' + amount(total(chosen, market), market)
     preview.disabled = blocked || !chosen.length
-    refresh.disabled = clear.disabled = config.disabled = !chosen.length
+    refresh.disabled = clear.disabled = !chosen.length
+    config.disabled = market !== BSC_USDT || !chosen.length
     checks.forEach((box) => {
       box.disabled = !box.checked && chosen.length >= LIMIT
     })
@@ -329,15 +346,20 @@ function groupPanel(ctx, treasury, rows, blocked) {
     div('spread', row(info), row(all, clear)),
     div(
       'records',
-      rows.map((item, i) => orderChoice(item, checks[i])),
+      rows.map((item, i) => orderChoice(item, checks[i], market)),
     ),
     div('spread', config, row(refresh, preview)),
+    ...(market === BSC_USDT ? [] : [hint(selfSweepNotice)]),
     report,
   )
   const current = address(ctx.data.shop.treasury) === treasury
   return panel(
-    heading(current ? '当前国库' : '历史国库', badge(amount(total(rows)))),
-    code(treasury),
+    heading(network(market), badge(amount(total(rows, market), market))),
+    facts(
+      summary(current ? '当前国库' : '历史国库', code(treasury)),
+      summary('代币合约', code(market.token)),
+      summary('网络费币种', nativeSymbol(market)),
+    ),
     !current && banner('这些订单仍会归集到下单时的国库，请核对地址。'),
     controls,
   )
@@ -348,10 +370,18 @@ export async function sweepPage(ctx) {
   const query = cursor && cursor.length <= 512 ? '?' + new URLSearchParams({ cursor }) : ''
   const { rows, next } = await api('/sweep' + query)
   const groups = new Map()
+  const balances = new Map()
+  const invalid = []
   for (const item of rows) {
-    const treasury = address(item.treasury)
-    if (!groups.has(treasury)) groups.set(treasury, [])
-    groups.get(treasury).push(item)
+    try {
+      const { treasury, market, total } = sweepGroup([item])
+      const key = market.id + '/' + treasury
+      if (!groups.has(key)) groups.set(key, { treasury, market, rows: [] })
+      groups.get(key).rows.push(item)
+      balances.set(market, (balances.get(market) ?? 0n) + total)
+    } catch (error) {
+      invalid.push(banner(['订单 ', code(item?.id), ' · ', issue(error)], 'bad'))
+    }
   }
   let pending
   try {
@@ -364,12 +394,17 @@ export async function sweepPage(ctx) {
     )
   }
   return stack(
-    titleBar('资金归集', '足额核收后即可发货。可稍后合并归集，也可继续接单。', badge('BSC · USDT', 'mint')),
+    titleBar('资金归集', '足额核收后即可发货。可稍后分批归集，也可继续接单。'),
     pending,
+    invalid,
     rows.length
       ? panel(
-          heading('本页待归集', label(amount(total(rows)))),
-          hint('每次选择同一国库的 1 至 10 笔。手动归集的协议费和垫付额均为 0，签名钱包另付 BNB 网络费。'),
+          heading('本页待归集', label(groups.size + ' 组')),
+          balances.size > 0 &&
+            facts([...balances].map(([market, sum]) => summary(marketName(market), amount(sum, market)))),
+          groups.size > balances.size && hint('以上按网络和代币汇总，包含不同国库。请在各组分别核对收款地址。'),
+          invalid.length > 0 && hint('金额仅包含已核对网络、代币和通道的订单。'),
+          hint('每次选择同一网络、代币合约和国库的 1 至 10 笔。手动归集的协议费和垫付额均为 0，签名钱包另付网络费。'),
           hint('官方或自托管服务可能已归集。先复查所选订单，再决定是否使用钱包。'),
         )
       : panel(
@@ -380,7 +415,7 @@ export async function sweepPage(ctx) {
             link('查看订单', '#orders', 'receipt'),
           ),
         ),
-    [...groups].map(([treasury, group]) => groupPanel(ctx, treasury, group, !!pending)),
+    [...groups.values()].map((group) => groupPanel(ctx, group, !!pending)),
     (cursor || next) &&
       div(
         'row end',

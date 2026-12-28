@@ -116,7 +116,7 @@ function displayData(ctx, path, shop, products) {
   return {
     path,
     time,
-    shop: { name, headline, notice, support, open, theme: shop.theme, logo: logo?.url, logoAlt: logo?.alt },
+    shop: { name, headline, notice, support, open, markets: shop.markets, theme: shop.theme, logo: logo?.url, logoAlt: logo?.alt },
     products: products.map((p) => ({
       id: p.id,
       stock: p.stock,

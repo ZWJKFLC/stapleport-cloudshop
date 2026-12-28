@@ -31,6 +31,7 @@ export function reportParams(input) {
     from: validDay,
     to: validDay,
     product: (v) => /^p_[a-f0-9]{32}$/.test(v),
+    market: (v) => /^[1-9]\d{0,9}\/0x[a-f0-9]{40}$/.test(v),
     status: (v) => statuses.has(v),
     cursor: (v) => /^\d{1,15}\.o_[a-f0-9]{32}$/.test(v),
   }
@@ -51,7 +52,11 @@ export function reportParams(input) {
 export async function requestReport(filters, coupon = '', csv = false) {
   const params = reportParams(filters)
   const suffix = params.size ? '?' + params : ''
-  if (!csv && !coupon) return api('/reports' + suffix)
+  const check = (result) => {
+    if ((result?.filters?.market ?? null) !== params.get('market')) throw new Problem('conflict')
+    return result
+  }
+  if (!csv && !coupon) return check(await api('/reports' + suffix))
   if (typeof coupon !== 'string' || (coupon && coupon !== vip && !/^[A-Z0-9_-]{3,24}$/.test(coupon)))
     throw new Problem('bad_request')
   const path = '/api/admin/reports' + (csv ? '/orders.csv' : '') + suffix
@@ -72,12 +77,13 @@ export async function requestReport(filters, coupon = '', csv = false) {
       if (!response.ok || !/^text\/csv(?:;|$)/i.test(response.headers.get('content-type')))
         throw new Problem('unavailable')
       if (coupon && response.headers.get('x-report-scope') !== 'coupon') throw new Problem('conflict')
+      if (response.headers.get('x-report-market') !== params.get('market')) throw new Problem('conflict')
       return response
     }
     const result = await response.json()
     if (!response.ok) throw new Problem(result?.error || 'unavailable', response.status)
     if (result?.couponFilter !== coupon) throw new Problem('conflict')
-    return result
+    return check(result)
   } catch (error) {
     if (error instanceof Problem) throw error
     throw new Problem('unavailable')

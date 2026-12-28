@@ -1,6 +1,10 @@
-import { createSchema, fromVersionOne, schemaVersion as version } from '../migrations/upgrade.js'
+import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
+import { fromVersionOne, schemaVersion as previous } from '../migrations/upgrade.js'
+import { createSchema, schemaVersion as version, upgradeRetail } from '../migrations/retail-v3.js'
 import {
   adminKey,
+  MIN_RETAIL,
+  UNIT,
   digest,
   id,
   json,
@@ -42,12 +46,30 @@ async function checkSchema(ctx, meta, fingerprint) {
   if (meta.version === 1) {
     const rows = await ctx.db.batch([
       ...fromVersionOne.map((query) => sql(ctx.db, query)),
-      sql(ctx.db, 'UPDATE app_meta SET version=? WHERE id=1 AND version=1 AND key_tag=?', version, fingerprint),
+      sql(ctx.db, 'UPDATE app_meta SET version=? WHERE id=1 AND version=1 AND key_tag=?', previous, fingerprint),
       sql(ctx.db, 'SELECT * FROM app_meta WHERE id=1'),
     ])
     meta = rows.at(-1).results[0]
   }
-  requireThat(meta?.version === version && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
+  requireThat([previous, version, marketVersion].includes(meta?.version) && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
+  ctx.marketSchema = meta.version === marketVersion
+  ctx.minRetail = meta.version === previous ? UNIT : MIN_RETAIL
+}
+
+export async function enableMicroRetail(ctx, data) {
+  await confirm(ctx, data.key)
+  requireThat(data.minimum === '0.1')
+  if (ctx.minRetail === UNIT) {
+    const fingerprint = await tag(ctx, 'schema', 'v1')
+    try {
+      await upgradeRetail(ctx.db, fingerprint)
+    } catch {
+      const meta = await one(ctx.db, 'SELECT version,key_tag FROM app_meta WHERE id=1')
+      requireThat([version, marketVersion].includes(meta?.version) && same(meta.key_tag, fingerprint), 409, 'retail_upgrade_failed')
+    }
+    ctx.minRetail = MIN_RETAIL
+  }
+  return { ok: true, minimum: '0.1' }
 }
 
 export async function bootstrap(ctx) {
@@ -57,6 +79,10 @@ export async function bootstrap(ctx) {
     meta = await one(ctx.db, 'SELECT * FROM app_meta WHERE id=1')
   } catch (err) {
     if (!missingDatabase(err)) throw err
+  }
+  if (!meta && await one(ctx.db, "SELECT 1 FROM sqlite_master WHERE name IN ('products','orders') LIMIT 1")) {
+    meta = await one(ctx.db, 'SELECT * FROM app_meta WHERE id=1')
+    requireThat(meta, 503, 'key_mismatch')
   }
   if (!meta) {
     const rows = await ctx.db.batch([
@@ -72,7 +98,7 @@ export async function bootstrap(ctx) {
 export async function ready(ctx, { upgrade = true } = {}) {
   shopSecret(ctx.env)
   const row = await one(ctx.db, 'SELECT version,key_tag FROM app_meta WHERE id=1')
-  if (!upgrade) requireThat(row?.version === version, 401, 'invalid_api_key')
+  if (!upgrade) requireThat([previous, version, marketVersion].includes(row?.version), 401, 'invalid_api_key')
   await checkSchema(ctx, row, await tag(ctx, 'schema', 'v1'))
 }
 
