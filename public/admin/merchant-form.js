@@ -45,7 +45,7 @@ function review(body, rule) {
     ),
     !pause && terms(body, market),
     pause ? banner(pauseNotice) : auto
-      ? banner('满足条件的订单可由签名 Worker 自动发起交易，每批最多 10 笔。付费钱包将实际支出 ' +
+      ? banner('自动归集执行器将为满足条件的订单发起交易，每批最多 10 笔。付费钱包将实际支出 ' +
         nativeSymbol(market) + '，交易失败也可能产生网络费。')
       : banner('仅检查和模拟，不签名、不发交易。已提交的交易仍需核对。', 'neutral'),
   ), title, auto || pause)

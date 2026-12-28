@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [Worker 请求及 CPU](https://developers.cloudflare.com/workers/platform/limits/) | 每日 100,000 次请求，每次 HTTP 或定时触发的 CPU 时间 10 ms | 页面、API、查单、服务端渲染、加密及定时工作。等待数据库或网络响应的时间不计入 CPU |
 | [Workers 静态资源](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) | 直接由静态服务命中的请求免费 | Wrangler 版分离静态 JS、CSS 和二维码模块。控制台粘贴版内嵌的资源必须经过 Worker |
-| [SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 每日 100,000 次请求、13,000 GB-s，SQL 每日读 5,000,000 行、写 100,000 行，总存储 5 GB | 快捷版的 ShopStore、ShopVault 和 Alarm 还需看请求数、持续时间和调度。每个浏览器请求可能调用多个对象 |
+| [SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 每日 100,000 次请求、13,000 GB-s，SQL 每日读 5,000,000 行、写 100,000 行，总存储 5 GB | 快捷版的 ShopStore、ShopVault、SweepExecutor 和 Alarm 还需看请求数、持续时间和调度。每个浏览器请求可能调用多个对象 |
 | [D1 读写](https://developers.cloudflare.com/d1/platform/pricing/) | 每日读 5,000,000 行、写 100,000 行，账号总存储 5 GB | 查询扫描的行、索引和触发器更新均要计入，按 UTC 日重置 |
 | [D1 单库限制](https://developers.cloudflare.com/d1/platform/limits/) | 单库最多 500 MB，每账号 10 个数据库，每次 Worker 调用最多 1,000 次 D1 查询 | 每店使用一个独立库。`batch()` 算一次查询，内部语句仍按实际行数计量 |
 
@@ -20,7 +20,8 @@
 
 - **迁移与存储。** [v2 → v3](migration.md#小额零售升级) 重建五张表，预留临时空间、读写额度与执行时间。首次[开通更多收款选项](migration.md#多链收款升级)升至 v4，给订单和店铺加列，创建回执索引及保护触发器。索引创建成本随历史订单增加。先在同等数据量的副本上核对。
 - **网络请求。** 新零售订单按所选网络与币种核验。带选项的单次建单或验款调用在支付模块内各最多发出 40 次 HTTP 请求。托管订单请求计入其中，标准 JSON-RPC 一批算一次，委托 `/api/rpc` 每个调用各算一次。后续复查、自检、托管归集估算及供应商请求另计。节点还可能按方法或计算量计费。详情见[请求预算](payment.md#核验证据与请求预算)和[网络清单](markets.md)。
-- **调度与回执。** 全店共用原 Alarm 或 Cron。v4 定时检查在没有到期归集任务时，还会查询待补回执。托管订单已足额归集但缺回执时，符合条件的订单最多再自动复查 5 次，继续缺失会标为 `receipt_missing`。每次复查占用调度机会。分网络查看最终确认延迟、限流、历史区块可用性、未决订单与缺失回执。0.1 USDT 是零售底价，小额订单仍可能需要手动归集。
+- **调度与回执。** 全店验款和查回执共用原 Alarm 或 Cron。v4 定时检查在没有到期归集任务时，还会查询待补回执。托管订单已足额归集但缺回执时，符合条件的订单最多再自动复查 5 次，继续缺失会标为 `receipt_missing`。每次复查占用调度机会。分网络查看最终确认延迟、限流、历史区块可用性、未决订单与缺失回执。0.1 USDT 是零售底价，小额订单仍可能需要手动归集。
+- **自动归集。** 0.5.0 快捷版一个应用共三个 SQLite Durable Object 类，[内置执行器](merchant-sweep.md#内置自动归集执行器)复用店铺 Alarm，无需 Cron。配置后还需计算执行器调用、运行时长、数据库读写和 RPC。独立部署另加一个私有 Worker、一个 SQLite Durable Object 类和一个 Cron。D1 店铺自身的 Cron 保留。下方历史样本未包含自动归集执行器。
 
 ## English capacity notes
 
@@ -28,7 +29,8 @@ The free-plan table records limits consulted on 2026-12-27. Check the account’
 
 - Allow space, time and read/write headroom for the five-table rebuild on v2 → v3 and the new columns, receipt index and triggers on v3 → v4. Test against a similarly sized copy first.
 - For a selected network and token, each payment issue or verification call has an internal 40-HTTP-request budget including hosted order requests. A standard JSON-RPC batch counts once. Delegated `/api/rpc` counts each call. Add subsequent checks, estimates, retries and supplier requests separately. See [payment request budgets](payment.md#request-budgets-and-throttling).
-- All networks share the same Alarm or Cron. A minute offers at most one scheduled work item, about 1,440 opportunities per day. A single order can consume several. On v4, eligible fully swept hosted orders with no receipt get up to five additional automatic checks before `receipt_missing`. Monitor finality delays, throttling, historical reads, pending orders and receipts per network. A 0.1 USDT order may still require manual collection.
+- All networks share the same shop Alarm or Cron for payment and receipt checks. A minute offers at most one scheduled work item, about 1,440 opportunities per day. A single order can consume several. On v4, eligible fully swept hosted orders with no receipt get up to five additional automatic checks before `receipt_missing`. Monitor finality delays, throttling, historical reads, pending orders and receipts per network. A 0.1 USDT order may still require manual collection.
+- A 0.5.0 quick store uses three SQLite-backed Durable Object classes in one application. The [embedded executor](merchant-sweep.md#embedded-automatic-sweep-executor) reuses its Alarm without Cron. Include executor invocations, duration, database reads and writes, and RPC requests when configured. Standalone deployment adds a private Worker, one SQLite-backed Durable Object class and one Cron Trigger. D1 shops keep their own Cron. The historical samples below exclude automatic sweep executors.
 
 ## 可重复的测量
 

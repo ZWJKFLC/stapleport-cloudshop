@@ -27,9 +27,14 @@ const rules = marketCatalog.map((market) => ({
 }))
 const data = { treasury, now, signer, rules, jobs: [] }
 const fresh = { ...data, signer: null }
+const standalone = { embedded: false, configured: false, issue: null, kind: null }
+const embedded = { ...standalone, embedded: true }
+const quick = { ...fresh, executor: embedded }
+const connected = { ...data, executor: { ...embedded, configured: true, kind: 'embedded' } }
 const deploy = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/sweep'
 const workerOrigin = (name, account = 'owner') => 'https://' + [name, account, 'workers.dev'].join('.')
-const deployLink = (view) => view.querySelectorAll('a').find((a) => a.textContent === '部署私有签名 Worker')
+const deployTitle = '独立部署自动归集执行器'
+const deployLink = (view) => view.querySelectorAll('a').find((a) => a.textContent === deployTitle)
 const saved = { ok: true, version: 1 }
 
 class Control extends Element {
@@ -104,11 +109,12 @@ function acknowledge(form) {
   form.named('key').input(key)
 }
 
-test('the demo, older servers and a disconnected signer never ask for a key or trigger a wallet request', async (t) => {
-  const ui = environment(t, Response.json({ error: 'not_found' }, { status: 404 }), { ...data, signer: null })
+test('demo, older servers and Hosted without history never offer setup or request a key', async (t) => {
+  const ui = environment(t, Response.json({ error: 'not_found' }, { status: 404 }), quick)
   ui.ctx.demo = true
   const demo = await ui.render()
-  assert.match(demo.textContent, /只读演示.*npm run setup:sweep -- --shop <店铺 Worker 名> --treasury <收款地址>/)
+  assert.match(demo.textContent, /只读演示不连接自动归集执行器.*不会发起交易/)
+  assert.doesNotMatch(demo.textContent, /SWEEP_PRIVATE_KEY|npm run setup:sweep/)
   assert.equal(demo.querySelector('form'), undefined)
   assert.equal(deployLink(demo), undefined)
   assert.deepEqual(ui.calls, [])
@@ -118,15 +124,59 @@ test('the demo, older servers and a disconnected signer never ask for a key or t
   assert.equal(deployLink(legacy), undefined)
   ui.ctx.data.shop.paymentMode = 'hosted'
   const offline = await ui.render()
-  assert.match(offline.textContent, /原有的直连和委托订单.*待连接.*主动拉取.*无需 Stapleport 订单服务/)
+  assert.match(offline.textContent, /官方托管.*无需配置.*原有的直连和委托订单仍可手动归集/)
+  assert.doesNotMatch(offline.textContent, /SWEEP_PRIVATE_KEY|npm run setup:sweep|内置执行器|检查连接|待连接/)
   assert.equal(offline.querySelector('form'), undefined)
   assert.equal(offline.querySelector('input'), undefined)
   assert.equal(deployLink(offline), undefined)
   assert.deepEqual(ui.calls, [[endpoint, 'GET', undefined], [endpoint, 'GET', undefined]])
 })
 
-test('new direct and delegated shops copy only the signing project and public treasury to a fixed deployment flow', async (t) => {
-  const ui = environment(t, fresh, fresh)
+test('Hosted stores retain previous Direct and Delegated orders and can still pause previous rules', async (t) => {
+  const ui = environment(t,
+    { ...quick, rules: [rules[0], { ...rules[1], eligible: 3, total: '9' }] },
+    { ...connected, rules: [{ ...rules[1], mode: 'auto', signer: gas, version: 2 }] })
+  ui.ctx.data.shop.paymentMode = 'hosted'
+  ui.ctx.params.set('marketId', rules[1].marketId)
+  const manual = await ui.render()
+  assert.match(manual.textContent, /原有的直连和委托订单.*返回手动归集.*候选订单3 笔/)
+  assert.doesNotMatch(manual.textContent, /检查连接|添加一个 Secret|独立部署自动归集执行器/)
+  assert.equal(manual.querySelector('form'), undefined)
+  const active = await ui.render()
+  assert.match(active.textContent, /原有的直连和委托订单.*最近已连接.*自动执行.*暂停此规则/)
+  assert.ok(active.field('merchant-pause'))
+  assert.equal(deployLink(active), undefined)
+})
+
+test('quick Direct and Delegated stores show one optional Secret before the collapsed standalone alternative', async (t) => {
+  const ui = environment(t, quick, quick)
+  for (const mode of ['direct', 'delegated']) {
+    ui.ctx.data.shop.paymentMode = mode
+    const view = await ui.render()
+    const alternative = view.querySelector('details')
+    assert.equal(alternative.querySelector('summary').textContent, '备选方案 · 独立部署执行器')
+    assert.ok(!alternative.open)
+    const visible = view.textContent.split(alternative.textContent)[0]
+    assert.match(visible, /自动归集执行器.*内置 · 可选.*默认手动归集.*无需新建 Worker、另设 Cron.*SHOP_TREASURY.*自动去掉 eoa:/)
+    assert.match(visible, /Cloudflare.*一个 Secret.*店铺 Worker.*SWEEP_PRIVATE_KEY.*本店专用.*独立低余额 Gas 钱包私钥/)
+    assert.match(visible, /店铺代码可读取.*严禁使用收款钱包私钥.*切勿在本页输入私钥/)
+    assert.match(visible, /约 1 分钟.*检查连接.*核对收款地址和付费钱包地址.*按网络和代币.*仅观察.*模拟结果.*自动执行/)
+    assert.doesNotMatch(visible, /独立部署|SWEEP_TREASURY|npm run setup:sweep|私有 Git 仓库/)
+    assert.equal(view.querySelector('form'), undefined)
+    assert.deepEqual(view.querySelectorAll('input'), alternative.querySelectorAll('input'))
+    assert.equal(deployLink(alternative).getAttribute('href'), deploy)
+    assert.equal(alternative.field('sweep-project').value, 'my-shop-sweep')
+    assert.equal(alternative.field('sweep-treasury').value, treasury)
+    assert.equal(alternative.querySelectorAll('button').some((button) => button.textContent === '检查连接'), false)
+    await view.button('检查连接').click()
+  }
+  assert.deepEqual(ui.calls, [[endpoint, 'GET', undefined], [endpoint, 'GET', undefined]])
+  assert.deepEqual(ui.sync, [[], []])
+  assert.deepEqual(ui.copies, [])
+})
+
+test('D1 and legacy stores copy only the executor project and public treasury to a fixed deployment flow', async (t) => {
+  const ui = environment(t, { ...fresh, executor: standalone }, fresh)
   window.location = new URL(workerOrigin('my-shop') + '/admin?source=store#sweep?merchant=1&shopWorker=wrong')
   for (const mode of ['direct', 'delegated']) {
     ui.ctx.data.shop.paymentMode = mode
@@ -138,7 +188,8 @@ test('new direct and delegated shops copy only the signing project and public tr
     assert.equal(view.querySelector('details').open, false)
     assert.match(view.textContent, /店铺所在的 Cloudflare 账号.*私有 Git 仓库.*勿重复部署/)
     assert.match(view.textContent, /项目名.*-sweep.*SWEEP_TREASURY.*不加 eoa:/)
-    assert.match(view.textContent, /SWEEP_PRIVATE_KEY.*签名 Worker 的 Cloudflare Secret.*独立的低余额 Gas 钱包.*严禁使用收款钱包私钥、店铺密钥或助记词/)
+    assert.doesNotMatch(view.textContent, /内置执行器|内置 · 可选|备选方案|SHOP_TREASURY/)
+    assert.match(view.textContent, /SWEEP_PRIVATE_KEY.*独立执行器的 Cloudflare Secret.*独立低余额 Gas 钱包.*严禁使用收款钱包私钥、店铺密钥或助记词/)
     assert.match(view.textContent, /按项目名自动绑定.*Cron.*15 分钟.*默认手动归集.*仅观察/)
     const link = deployLink(view)
     assert.equal(link.getAttribute('href'), deploy)
@@ -172,7 +223,7 @@ test('custom hosts and preview URLs require the production Worker name and never
     assert.equal(input.value, '', origin)
     assert.equal(view.field('sweep-project'), undefined)
     assert.equal(deployLink(view), undefined)
-    assert.equal(view.button('部署私有签名 Worker').disabled, true)
+    assert.equal(view.button(deployTitle).disabled, true)
     input.input('store-99')
     assert.equal(view.field('sweep-project').value, 'store-99-sweep')
     assert.equal(deployLink(view).getAttribute('href'), deploy)
@@ -182,8 +233,8 @@ test('custom hosts and preview URLs require the production Worker name and never
       input.input(value)
       assert.equal(view.field('sweep-project'), undefined)
       assert.equal(deployLink(view), undefined)
-      if (value.length <= 57) assert.equal(view.button('部署私有签名 Worker').disabled, true)
-      else assert.doesNotMatch(view.textContent, /部署私有签名 Worker/)
+      if (value.length <= 57) assert.equal(view.button(deployTitle).disabled, true)
+      else assert.ok(!view.textContent.includes(deployTitle))
     }
   }
   assert.deepEqual(ui.copies, origins.map(() => 'revised-sweep'))
@@ -198,7 +249,7 @@ test('long shop names use local setup without truncating or reusing a stale proj
   assert.equal(input.value, 's'.repeat(58))
   assert.match(view.textContent, /超过 57 个字符.*本机配置.*npm run setup:sweep/)
   assert.equal(view.querySelector('details').open, true)
-  assert.doesNotMatch(view.textContent, /私有 Git 仓库|部署私有签名 Worker|SWEEP_PRIVATE_KEY|按项目名自动绑定/)
+  assert.doesNotMatch(view.textContent, /私有 Git 仓库|独立部署自动归集执行器|SWEEP_PRIVATE_KEY|按项目名自动绑定/)
   assert.equal(view.field('sweep-treasury').value, treasury)
   assert.equal(deployLink(view), undefined)
   input.input('s'.repeat(57))
@@ -212,30 +263,114 @@ test('long shop names use local setup without truncating or reusing a stale proj
   assert.equal(view.querySelector('details').open, true)
 })
 
-test('existing signers, sweep history and nonstandard Hubs never prompt for a second deployment', async (t) => {
-  const withRule = (patch) => ({ ...fresh, rules: [rules[0], { ...rules[1], ...patch }] })
-  const cases = [
-    data, { ...data, signer: { ...signer, lastSeen: now - 600001 } },
-    { ...data, signer: { ...signer, treasury: gas } }, withRule({ mode: 'observe', signer: gas }),
-    withRule({ mode: 'manual', version: 2 }), { ...fresh, jobs: [{ marketId: base.id, state: 'confirmed' }] },
-    withRule({ selfHub: gas }), withRule({ hubUnavailable: true }), withRule({ hubChanged: true }),
-    { ...fresh, rules: [] },
-  ]
+test('custom Hubs use the same shop source for standalone setup and can still use the built-in executor', async (t) => {
+  const custom = [{ selfHub: gas }, { hubUnavailable: true }, { hubChanged: true }]
+  const cases = custom.flatMap((patch) => [quick, fresh].map((store) =>
+    ({ ...store, rules: [rules[0], { ...rules[1], ...patch }] })))
   const ui = environment(t, ...cases)
   for (const item of cases) {
     const view = await ui.render()
     assert.equal(deployLink(view), undefined)
     assert.equal(view.named('shopWorker'), undefined)
-    assert.doesNotMatch(view.textContent, /部署私有签名 Worker|SWEEP_PRIVATE_KEY/)
-    assert.match(view.textContent, /勿重复部署.*npm run setup:sweep/)
-    if (item.rules[1]?.selfHub || item.rules[1]?.hubUnavailable || item.rules[1]?.hubChanged)
-      assert.match(view.textContent, /自管 Hub.*相同的源码和合约表/)
+    assert.match(view.textContent, /自管 Hub.*相同的源码和合约表.*npm run setup:sweep/)
+    if (item.executor?.embedded) {
+      assert.match(view.textContent, /内置 · 可选.*SWEEP_PRIVATE_KEY.*备选方案/)
+      assert.equal(view.querySelector('details').open, false)
+    } else {
+      assert.doesNotMatch(view.textContent, /内置 · 可选|备选方案/)
+      assert.equal(view.querySelector('details').open, true)
+    }
   }
 })
 
-test('manual is the initial saved mode and the first editable choice only observes until explicit confirmation', async (t) => {
-  const ui = environment(t, data, saved)
+test('existing connections and sweep history never prompt for a second deployment', async (t) => {
+  const withRule = (patch) => ({ ...quick, rules: [rules[0], { ...rules[1], ...patch }] })
+  const cases = [
+    data, { ...data, signer: { ...signer, lastSeen: now - 600001 } },
+    { ...data, signer: { ...signer, treasury: gas } }, withRule({ mode: 'observe', signer: gas }),
+    withRule({ mode: 'manual', version: 2 }), { ...quick, jobs: [{ marketId: base.id, state: 'confirmed' }] },
+    connected, { ...data, executor: { ...embedded, kind: 'standalone' } },
+    { ...data, executor: { ...standalone, kind: 'standalone' } },
+    { ...connected, signer: { ...signer, lastSeen: now - 600001 } },
+  ]
+  const ui = environment(t, ...cases, { ...quick, rules: [] })
+  for (const item of cases) {
+    const view = await ui.render()
+    assert.equal(deployLink(view), undefined)
+    assert.equal(view.named('shopWorker'), undefined)
+    assert.doesNotMatch(view.textContent, /独立部署自动归集执行器|添加一个 Secret|备选方案|npm run setup:sweep/)
+    assert.match(view.textContent, /切换执行器前.*所有网络和代币.*手动归集.*在途交易.*待确认和需人工复核.*停用旧执行器.*Cron.*超过 10 分钟.*已过期.*再接入/)
+    if (item.executor?.embedded) assert.match(view.textContent, /移除店铺的 SWEEP_PRIVATE_KEY Secret/)
+    else assert.doesNotMatch(view.textContent, /SWEEP_PRIVATE_KEY|内置版/)
+    if (item.signer) assert.match(view.textContent, item.executor?.kind === 'embedded'
+      ? /上次连接方式店铺内置/ : /上次连接方式独立部署/)
+  }
+  const empty = await ui.render()
+  assert.match(empty.textContent, /暂时没有可设置的网络和代币/)
+  assert.doesNotMatch(empty.textContent, /SWEEP_PRIVATE_KEY|npm run setup:sweep/)
+})
+
+test('pending, removed or malformed executor state cannot reuse an old connection or offer another setup', async (t) => {
+  const cases = [
+    [quick, { ...embedded, configured: true }, /已配置内置执行器.*约 1 分钟/],
+    [data, { ...embedded, kind: 'embedded' }, /已移除内置执行器的 Secret/],
+    [data, { ...embedded, kind: 'standalone', configured: true }, /等待首次连接/],
+    [data, { ...connected.executor, issue: 'private_error' }, /无法核对自动归集资料/],
+    [data, { ...connected.executor, kind: 'unknown' }, /无法核对自动归集资料/],
+    [data, { ...connected.executor, configured: 'true' }, /无法核对自动归集资料/],
+    [quick, null, /无法核对自动归集资料/],
+  ]
+  const ui = environment(t, ...cases.map(([store, executor]) => ({ ...store, executor })))
+  for (const [, , reason] of cases) {
+    const view = await ui.render()
+    assert.match(view.textContent, reason)
+    assert.match(view.textContent, /勿重复部署/)
+    assert.doesNotMatch(view.textContent, /private_error|最近已连接|添加一个 Secret|npm run setup:sweep/)
+    assert.equal(deployLink(view), undefined)
+    assert.equal(view.querySelector('form'), undefined)
+  }
+})
+
+test('configuration errors override recent contact and allow pausing without changing the saved API fields', async (t) => {
+  const problems = [
+    ['gas_key', /Gas 钱包私钥无效.*Cloudflare.*SWEEP_PRIVATE_KEY.*切勿在本页/],
+    ['gas_wallet', /Gas 钱包不能与收款钱包相同.*低余额钱包/],
+    ['invalid_treasury', /开店收款地址无效.*SHOP_TREASURY/],
+    ['treasury_changed', /SHOP_TREASURY 与本店收款地址不一致/],
+    ['executor_conflict', /执行器冲突.*请勿同时运行内置和独立执行器/],
+  ]
+  const cases = problems.map(([issue]) => ({
+    ...connected,
+    rules: [{ ...rules[0], mode: 'auto', signer: gas, version: 8 }],
+    executor: { ...connected.executor, issue, kind: issue === 'executor_conflict' ? 'standalone' : 'embedded' },
+  }))
+  const ui = environment(t, ...cases, { ok: true, version: 9 })
+  for (const [index, [issue, pattern]] of problems.entries()) {
+    const view = await ui.render()
+    assert.match(view.textContent, pattern)
+    assert.doesNotMatch(view.textContent, /最近已连接|添加一个 Secret|备选方案|npm run setup:sweep/)
+    assert.equal(view.field('merchant-rule'), undefined)
+    assert.equal(deployLink(view), undefined)
+    const state = merchantState(cases[index], { treasury })
+    assert.throws(() => merchantRequest(state, state.rules[0], key, fields), pattern)
+    const pause = view.field('merchant-pause')
+    assert.ok(pause)
+    if (issue === 'executor_conflict') {
+      assert.equal(view.querySelector('details').open, true)
+      pause.named('key').input(key)
+      pause.submit()
+      ui.document.dialog.button('暂停并改为手动归集').click()
+      await setImmediate()
+      assert.deepEqual(ui.calls.at(-1), [endpoint, 'POST', { key, version: 8, treasury, marketId: BSC_USDT.id, mode: 'manual' }])
+    }
+  }
+})
+
+test('the built-in executor keeps manual mode and defaults the editor to observe until explicit confirmation', async (t) => {
+  const ui = environment(t, connected, saved)
   const view = await ui.render()
+  assert.match(view.textContent, /最近已连接.*上次连接方式店铺内置.*核对收款地址和付费钱包地址/)
+  assert.ok(view.textContent.includes(treasury) && view.textContent.includes(gas))
   assert.match(view.textContent, /手动归集.*暂无归集交易/)
   const selector = view.named('marketId')
   assert.equal(selector.querySelectorAll('option').length, 7)
@@ -263,7 +398,11 @@ test('manual is the initial saved mode and the first editable choice only observ
   form.submit()
   ui.document.dialog.button('确认仅观察').click()
   await setImmediate()
-  assert.equal(ui.calls[1][2].mode, 'observe')
+  assert.deepEqual(ui.calls[1], [endpoint, 'POST', {
+    treasury, key, signer: gas, version: 0, mode: 'observe', marketId: BSC_USDT.id, minimum: '1',
+    delayMinutes: 30, intervalMinutes: 5, dailyLimit: 12, maxGasPriceWei: '100000001',
+    maxFeeWei: '200000000000001', acknowledged: true,
+  }])
   assert.equal(ui.sync[0][0], merchantRoute(BSC_USDT.id))
 })
 

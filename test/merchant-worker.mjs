@@ -18,9 +18,19 @@ const { Miniflare, convertV4MiniflareOptions } = wrangler('miniflare')
 const path = '/api/admin/merchant-sweep'
 const marketId = defaultMarket.id
 
-function bundle(main, net) {
+function bundle(main, net, trigger = false) {
+  const entry = trigger ? {
+    stdin: {
+      resolveDir: import.meta.dirname, contents: `
+        import { ShopStore as Store } from '../src/worker.js'
+        export { default, ShopVault, MerchantQueue, SweepExecutor } from '../src/worker.js'
+        export class ShopStore extends Store {
+          triggerAlarm() { return this.alarm() }
+        }`,
+    },
+  } : { entryPoints: [resolve(root, main)] }
   return buildSync({
-    entryPoints: [resolve(root, main)], bundle: true, write: false, format: 'esm',
+    ...entry, bundle: true, write: false, format: 'esm',
     target: 'es2022', external: ['cloudflare:workers'],
     define: net ? { 'Date.now': 'fixtureNow' } : {},
   }).outputFiles[0].text
@@ -32,7 +42,7 @@ function objects(config) {
     [name, { className: class_name, useSQLite: sqlite.has(class_name) }]))
 }
 
-async function runtime(t, quick, funded = false) {
+async function runtime(t, quick, funded = false, embedded = false) {
   const config = JSON.parse(readFileSync(resolve(root, quick ? 'wrangler.jsonc' : 'wrangler.d1.jsonc')))
   const treasury = randomAddress()
   const signing = sweepConfiguration(['--shop', config.name, '--treasury', treasury])
@@ -40,14 +50,16 @@ async function runtime(t, quick, funded = false) {
   const address = privateKeyToAccount(secret).address.toLowerCase()
   const shopKey = id('shop_') + id()
   const storage = quick ? {
-    bindings: { SHOP_TREASURY: treasury },
+    bindings: { SHOP_TREASURY: embedded && funded ? 'eoa:' + treasury : treasury },
     durableObjects: objects(config),
   } : { bindings: { SHOP_KEY: shopKey }, d1Databases: { DB: id('d1-') } }
   const hasSecret = (value) => JSON.stringify(value).toLowerCase().includes(secret.slice(2))
   const sensitive = (value) => hasSecret(value) || /0xf9[\da-f]{600,}/i.test(JSON.stringify(value))
   let leaked = false
   const net = funded ? chain(address, treasury) : null
-  const sources = new Map([config, signing].map((w) => [w, bundle(w.main, net)]))
+  const sources = new Map((embedded ? [config] : [config, signing]).map((w) => [w, bundle(w.main, net, embedded)]))
+  const engineWorker = embedded ? config.name : signing.name
+  const engineClass = embedded ? 'SweepExecutor' : 'MerchantSigner'
   const unexpected = []
   let orderId
   async function beforeSend(hash) {
@@ -65,7 +77,7 @@ async function runtime(t, quick, funded = false) {
       try {
         assert.ok(net, 'empty queue should not use RPC')
         assert.ok(!hasSecret([request.url, [...request.headers], await request.clone().text()]))
-        return await net.rpc(request, settings === signing, beforeSend)
+        return await net.rpc(request, settings === signing || (embedded && request.url === net.sweepUrl), beforeSend)
       } catch (err) {
         unexpected.push(err instanceof assert.AssertionError ? err : err.name)
         return new Response(null, { status: 503 })
@@ -77,13 +89,13 @@ async function runtime(t, quick, funded = false) {
     handleStructuredLogs(entry) { leaked ||= sensitive(entry) },
     workers: [
       { ...worker(config), ...storage },
-      {
+      ...embedded ? [] : [{
         ...worker(signing),
         durableObjects: objects(signing),
         bindings: { ...signing.vars, ['SWEEP_PRIVATE_KEY']: secret },
         serviceBindings: Object.fromEntries(signing.services.map(({ binding, service, entrypoint }) =>
           [binding, { name: service, entrypoint }])),
-      },
+      }],
     ],
   })
   const mf = new Miniflare(options())
@@ -113,21 +125,42 @@ async function runtime(t, quick, funded = false) {
     assert.ok(!sensitive([[...response.headers], body]), 'signing material in HTTP response')
     return response
   }
-  const signer = await mf.getWorker(signing.name)
+  const signer = embedded ? null : await mf.getWorker(signing.name)
   async function tick() {
+    if (embedded) {
+      const stores = await mf.getDurableObjectNamespace('SHOP_STORE', config.name)
+      return stores.getByName('store').triggerAlarm()
+    }
     const worker = await mf.getWorker(signing.name)
     const result = await worker.scheduled({ scheduledTime: Date.now(), cron: signing.triggers.crons[0] })
     assert.equal(result.outcome, 'ok')
   }
   const api = await client(send, { SHOP_KEY: shopKey })
   if (quick) {
-    assert.deepEqual(await api.admin('activation'), { stage: 'claim' })
+    assert.deepEqual(await api.admin('activation'), { stage: 'claim', ...(embedded && funded && { wallet: true }) })
     const [{ activation_code: code }] = await query('SELECT activation_code FROM shop_activation WHERE id=1')
     api.key = (await api.admin('activate', { code })).key
     await api.admin('login', { key: api.key })
     await tick()
     await error(api.request(path, undefined, 'admin'), 409, 'payment_mode_required')
     await api.admin('payment-mode', { paymentMode: 'direct' })
+    if (embedded) {
+      await tick()
+      assert.deepEqual(await query("SELECT 1 FROM sqlite_master WHERE name='merchant_signer'"), [])
+      const status = async () => (await api.admin('merchant-sweep')).executor
+      assert.deepEqual(await status(), { embedded: true, configured: false, issue: null, kind: null })
+      if (!funded) {
+        storage.bindings['SWEEP_PRIVATE_KEY'] = 'invalid'
+        await mf.setOptions(options())
+        await tick()
+        assert.equal((await status()).issue, 'gas_key')
+        assert.equal((await api.dash()).shop.paymentMode, 'direct')
+        assert.deepEqual(await query('SELECT 1 FROM merchant_signer'), [])
+      }
+      storage.bindings['SWEEP_PRIVATE_KEY'] = secret
+      if (funded) storage.bindings.SWEEP_RPC_URL_56 = net.sweepUrl
+      await mf.setOptions(options())
+    }
   } else {
     await api.open(merchant({ setup: true, treasury, paymentMode: 'direct' }))
     await tick()
@@ -135,7 +168,7 @@ async function runtime(t, quick, funded = false) {
   }
   assert.equal((await api.dash()).shop.paymentMode, 'direct')
   async function checkEngine() {
-    const engine = (await mf.getDurableObjectNamespace('SWEEP_ENGINE', signing.name)).getByName('signer')
+    const engine = (await mf.getDurableObjectNamespace('SWEEP_ENGINE', engineWorker)).getByName('signer')
     await assert.rejects(async () => engine.fetch(api.origin + '/tick', { method: 'POST' }),
       /does not export a fetch\(\) function/)
     const results = await Promise.all(Array.from({ length: 5 }, () => engine.tick()))
@@ -145,33 +178,35 @@ async function runtime(t, quick, funded = false) {
     await checkStorage()
   }
   async function checkStorage() {
-    const db = await mf.unsafeGetDurableObjectStorage(signing.name, 'MerchantSigner', { name: 'signer' })
+    const db = await mf.unsafeGetDurableObjectStorage(engineWorker, engineClass, { name: 'signer' })
     const tables = await db.exec("SELECT name FROM sqlite_master WHERE name <> '__miniflare_do_name'")
     assert.deepEqual(tables, [])
   }
   return {
-    api, query, tick, signer, treasury, address, quick, checkEngine, net, advance, checkStorage,
+    api, query, tick, signer, treasury, address, quick, embedded, checkEngine, net, advance, checkStorage,
     expectOrder(id) { orderId = id },
   }
 }
 
-async function checkHttp({ api, signer, address, treasury, quick }) {
+async function checkHttp({ api, signer, address, treasury, quick, embedded }) {
   const pull = { op: 'pull', address: randomAddress(), treasury }
-  await assert.rejects(async () => signer.fetch(api.origin + '/exchange', {
+  if (signer) await assert.rejects(async () => signer.fetch(api.origin + '/exchange', {
     method: 'POST', body: JSON.stringify(pull),
   }), /does not export a fetch\(\) function/)
   await error(api.request(path), 401, 'unauthorized')
   await error(api.request(path, pull), 401, 'unauthorized')
-  for (const route of ['/api/merchant-sweep', '/api/merchant/exchange', path + '/exchange']) {
+  for (const route of ['/api/merchant-sweep', '/api/merchant/exchange', path + '/exchange', '/api/embeddedExchange']) {
     await error(api.request(route, pull, 'admin'), 404, 'not_found')
   }
   await error(api.request(path, { ...pull, key: api.key }, 'admin'), 400, 'merchant_rule')
   const initial = await api.admin('merchant-sweep')
+  assert.deepEqual(initial.executor,
+    { embedded: quick, configured: embedded, issue: null, kind: quick ? null : 'standalone' })
   assert.equal(initial.signer?.address ?? null, quick ? null : address)
   assert.deepEqual(initial.rules.map((r) => [r.marketId, r.mode, r.version]), [[marketId, 'manual', 0]])
 }
 
-async function checkRules({ api, tick, query, treasury, address, quick }) {
+async function checkRules({ api, tick, query, treasury, address, quick, embedded }) {
   const base = { key: api.key, treasury, marketId }
   const limits = {
     signer: address, minimum: '1', delayMinutes: 0, intervalMinutes: 0, dailyLimit: 3,
@@ -181,6 +216,8 @@ async function checkRules({ api, tick, query, treasury, address, quick }) {
   if (quick) await error(api.request(path, observe, 'admin'), 409, 'merchant_not_ready')
   await tick()
   const connected = await api.admin('merchant-sweep')
+  assert.deepEqual(connected.executor,
+    { embedded: quick, configured: embedded, issue: null, kind: embedded ? 'embedded' : 'standalone' })
   assert.equal(connected.signer.address, address)
   assert.equal(connected.signer.treasury, treasury)
   assert.ok(connected.signer.lastSeen > 0 && connected.signer.lastSeen <= connected.now)
@@ -287,15 +324,29 @@ async function checkFunded({ api, query, tick, treasury, address, net, expectOrd
   assert.deepEqual(await query('SELECT order_id,hash FROM merchant_items'), [{ order_id: first.id, hash }])
 }
 
-for (const quick of [true, false]) {
-  const label = quick ? 'SQLite DO' : 'D1'
-  test('workerd/' + label + ' · scheduled MerchantSigner, private RPC, observe, auto and pause', async (t) => {
-    const shop = await runtime(t, quick)
+for (const [quick, embedded] of [[true, true], [true, false], [false, false]]) {
+  const label = embedded ? 'embedded' : quick ? 'SQLite DO' : 'D1'
+  test('workerd/' + label + ' · automatic sweep executor, private RPC, observe, auto and pause', async (t) => {
+    const shop = await runtime(t, quick, false, embedded)
     await checkHttp(shop)
     await checkRules(shop)
     await shop.checkEngine()
   })
   test('workerd/' + label + ' · delivery, hash before broadcast, receipt and daily limit', async (t) => {
-    await checkFunded(await runtime(t, quick, true))
+    await checkFunded(await runtime(t, quick, true, embedded))
   })
 }
+
+if (process.env.CLOUD_SHOP_TEST_ALARM === '1') test('embedded · first scheduled heartbeat without HTTP polling', async (t) => {
+  const { api, query, address } = await runtime(t, true, false, true)
+  const start = Date.now()
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    const [row] = await query('SELECT address,kind FROM merchant_signer')
+    if (!row) continue
+    assert.deepEqual(row, { address, kind: 'embedded' })
+    assert.equal((await api.admin('merchant-sweep')).rules[0].mode, 'manual')
+    return
+  } while (Date.now() - start < 85000)
+  assert.fail('no scheduled connection')
+})

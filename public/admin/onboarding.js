@@ -9,7 +9,7 @@ export const modeDetails = new Map([
 ])
 
 export const rpcSetup = '请在本店 Cloudflare Worker 的密钥中设置 SHOP_RPC_URL，填入独立的 BSC HTTPS JSON-RPC 地址，生效后刷新。'
-export const workerCollection = '钱包直连和委托收款由你自己的 Cloudflare Worker 建单和验款，无需 Stapleport 服务。你可以手动归集。若要自动执行，请在「资金归集」配置自己的签名 Worker，另行启用自动归集并设置延后条件。链上费用由独立的 Gas 钱包支付。'
+export const workerCollection = '直连和委托由本店 Cloudflare Worker 建单和验款，无需 Stapleport 服务。默认手动归集。开店后可在「资金归集」选配自动归集执行器，按网络和币种设置延后条件。网络费由独立的 Gas 钱包支付。'
 
 export function modeChoices(ctx, action) {
   action.disabled = true
@@ -44,7 +44,7 @@ export function modeChoices(ctx, action) {
     'panel stack setup-modes',
     heading('选择收款方案'),
     el('div', { class: 'mode-options', role: 'radiogroup', 'aria-label': '收款方案' }, choices),
-    hint(workerCollection),
+    hint(workerCollection + (ctx.data.shop ? '快捷版可用内置执行器，无需再部署。' : 'D1 版需独立部署执行器。')),
   )
 }
 

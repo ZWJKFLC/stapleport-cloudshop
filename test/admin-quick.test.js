@@ -439,8 +439,8 @@ test('after backup the owner must choose a mode before the checklist or Telegram
     ],
   )
   assert.match(app.textContent, /钱包直连.*自托管或第三方委托.*SHOP_RPC_URL.*官方托管/)
-  assert.match(app.textContent, /Cloudflare Worker.*无需 Stapleport 服务.*另行启用自动归集.*延后.*Gas 钱包/)
-  assert.doesNotMatch(app.textContent, /开店清单|连接我的机器人|admin_b2|claim_a1/)
+  assert.match(app.textContent, /Cloudflare Worker.*无需 Stapleport 服务.*默认手动归集.*开店后.*选配自动归集执行器.*延后.*Gas 钱包.*内置执行器.*无需再部署/)
+  assert.doesNotMatch(app.textContent, /开店清单|连接我的机器人|admin_b2|claim_a1|SWEEP_PRIVATE_KEY|独立部署/)
   const modes = app.querySelectorAll('[name=paymentMode]')
   assert.deepEqual(modes.map((el) => el.value), ['direct', 'delegated', 'hosted'])
   assert.ok(modes.every((el) => el.type === 'radio' && !el.checked && el.getAttribute('required') === ''))
@@ -489,6 +489,8 @@ test('the manual D1 form submits the selected mode alongside setup and merchant 
     { shop: { name: 'CloudShop', paymentMode: 'delegated', open: true }, products: [], suppliers: [], stats: { openTickets: 0 } })
   find('[name=key]').value = key
   await find('#login').fire()
+  assert.match(app.textContent, /默认手动归集.*开店后.*选配自动归集执行器.*D1 版需独立部署执行器/)
+  assert.doesNotMatch(app.textContent, /内置执行器|SWEEP_PRIVATE_KEY/)
   find('[name=name]').value = 'CloudShop'
   find('[name=treasury]').value = '0x' + '1'.repeat(40)
   assert.equal(find('[type=submit]').disabled, true)

@@ -20,6 +20,8 @@ const date = (value) => Number.isSafeInteger(value) && value > 0 ? timestamp(val
 const count = (value, suffix) => Number.isSafeInteger(value) && value >= 0 ? value + suffix : '—'
 const deployUrl = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/sweep'
 const workerName = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const verifyWallets = '核对收款地址和付费钱包地址，按网络和代币先选「仅观察」。确认模拟结果后，再逐项开启「自动执行」。'
+const alternative = '备选方案 · 独立部署执行器'
 
 function shopWorkerName() {
   const { hostname = '', protocol, port } = window.location ?? {}
@@ -39,20 +41,20 @@ function amount(value, market) {
   }
 }
 
-function setup(open) {
-  const help = fold('本机配置签名 Worker',
-    hint('1. 已有签名 Worker 请保留原项目和绑定，勿重复部署。首次配置时在本机店铺源码目录运行以下命令。替换两处占位内容，去掉尖括号。'),
+function localSetup({ custom = false, embedded = false } = {}) {
+  const help = fold(embedded ? alternative : '本机配置独立执行器',
+    custom && hint('自管 Hub 或合约配置有变时，须使用与店铺相同的源码和合约表。'),
+    hint('1. 已有执行器请保留原项目和绑定，勿重复部署。首次独立部署时在本机店铺源码目录运行以下命令。替换两处占位内容，去掉尖括号。'),
     code('npm run setup:sweep -- --shop <店铺 Worker 名> --treasury <收款地址>'),
-    hint('2. 命令只生成本机配置。核对账号和收款地址后，按终端提示配置独立的小额付费钱包。密钥只放在私有签名 Worker 的 Secret 中，切勿使用收款钱包的私钥。'),
-    hint('3. 私有 Worker 定时从本店主动拉取任务，无需 Stapleport 订单服务。等它首次连接后刷新本页，核对钱包并先选「仅观察」。'),
-    hint('4. 按网络和代币设置起归金额、验款后等待时间、提交间隔、每日批次和费用上限。观察结果正常后再开启自动执行。请勿同时用其他工具归集相同订单。'),
+    hint('2. 命令只生成本机配置。核对账号和收款地址后，按终端提示配置本店专用的低余额 Gas 钱包。私钥只放在独立执行器的 Cloudflare Secret 中，严禁使用收款钱包私钥。'),
+    hint('3. 连接后' + verifyWallets),
   )
-  help.open = open
+  help.open = custom && !embedded
   return help
 }
 
-function deployment(treasury, check) {
-  const help = setup(false)
+function deployment(treasury) {
+  const help = localSetup()
   const intro = hint('')
   const worker = field('店铺 Worker 名 · 请核对正式名称', 'shopWorker', {
     value: shopWorkerName(), placeholder: '从 Cloudflare 复制店铺 Worker 名，不含域名',
@@ -61,10 +63,10 @@ function deployment(treasury, check) {
   const project = el('div', { role: 'status' })
   const actions = row()
   const treasuryLine = copyLine('SWEEP_TREASURY · 本店公开收款地址，不加 eoa:', treasury, 'sweep-treasury', true)
-  const warning = banner('SWEEP_PRIVATE_KEY 只在签名 Worker 的 Cloudflare Secret 中填写。请用独立的低余额 Gas 钱包私钥，严禁使用收款钱包私钥、店铺密钥或助记词。')
-  const note = hint('按项目名自动绑定本店并配置 Cron，可能需等 15 分钟再检查连接。默认手动归集，连接后请先核对钱包并选「仅观察」。')
+  const warning = banner('SWEEP_PRIVATE_KEY 只在独立执行器的 Cloudflare Secret 中填写。请用本店专用的独立低余额 Gas 钱包私钥，严禁使用收款钱包私钥、店铺密钥或助记词。')
+  const note = hint('按项目名自动绑定本店并配置 Cron，可能需等 15 分钟再检查连接。默认手动归集。' + verifyWallets)
   const instructions = stack()
-  const title = '部署私有签名 Worker'
+  const title = '独立部署自动归集执行器'
   let localOnly
   function update() {
     const shop = worker.querySelector('input').value.trim()
@@ -72,12 +74,12 @@ function deployment(treasury, check) {
     if (localOnly !== long) {
       localOnly = long
       help.open = long
-      intro.textContent = (long ? '' : '用店铺所在的 Cloudflare 账号，勾选创建私有 Git 仓库。') + '已有签名端请检查连接，勿重复部署。'
+      intro.textContent = (long ? '' : '用店铺所在的 Cloudflare 账号，勾选创建私有 Git 仓库。') + '已有执行器请检查连接，勿重复部署。'
       instructions.replaceChildren(treasuryLine, ...(long ? [] : [warning, note]))
     }
     if (long) {
       project.replaceChildren(hint('店铺 Worker 名超过 57 个字符，请用下方本机配置，勿自行截短。'))
-      actions.replaceChildren(check)
+      actions.replaceChildren()
       return
     }
     const valid = workerName.test(shop)
@@ -85,38 +87,76 @@ function deployment(treasury, check) {
     const issue = shop ? '仅限小写字母、数字和连字符，首尾不能是连字符。'
       : '使用自定义域名或预览网址时，请手动填写正式店铺的 Worker 名。'
     project.replaceChildren(valid
-      ? copyLine('签名项目名 · 必须为店铺 Worker 名加 -sweep', name, 'sweep-project', name.length > 22)
+      ? copyLine('执行器项目名 · 必须为店铺 Worker 名加 -sweep', name, 'sweep-project', name.length > 22)
       : hint(issue))
     if (valid && name.length > 42) project.querySelector('textarea').setAttribute('rows', 3)
     actions.replaceChildren(valid ? storefront(title, deployUrl, 'button primary')
-      : el('button', { type: 'button', class: 'button primary', disabled: true }, title), check)
+      : el('button', { type: 'button', class: 'button primary', disabled: true }, title))
   }
   update()
-  return [intro, worker, project, actions, instructions, help]
+  return [intro, worker, project, instructions, actions, help]
+}
+
+function firstConnection({ treasury, executor, rules }, check) {
+  const custom = rules.some((rule) => rule.selfHub || rule.hubChanged || rule.hubUnavailable)
+  if (!executor.embedded) return panel(
+    heading('自动归集执行器', badge('独立部署')),
+    custom ? localSetup({ custom }) : deployment(treasury),
+    row(check),
+  )
+  return panel(
+    heading('自动归集执行器', badge('内置 · 可选')),
+    hint('默认手动归集。无需新建 Worker、另设 Cron 或再填收款地址。沿用开店时的 SHOP_TREASURY，自动去掉 eoa: 前缀。'),
+    div('tight',
+      label('1. 在 Cloudflare 添加一个 Secret'),
+      hint('打开店铺 Worker → 设置 → 变量和机密，新增以下名称的 Secret。'),
+      code('SWEEP_PRIVATE_KEY'),
+    ),
+    banner('值只填本店专用的独立低余额 Gas 钱包私钥。店铺代码可读取这项密钥。严禁使用收款钱包私钥，切勿在本页输入私钥。'),
+    div('tight', label('2. 保存后等约 1 分钟，点「检查连接」'), hint(verifyWallets)),
+    row(check),
+    custom ? localSetup({ custom, embedded: true }) : fold(alternative, deployment(treasury)),
+  )
+}
+
+function switchHelp(executor) {
+  const help = fold('切换执行器前',
+    hint('先将所有网络和代币的规则改为手动归集，核清全部在途交易，包括待确认和需人工复核的交易。暂停营业不会停止归集。'),
+    hint(executor.embedded
+      ? '停用旧执行器。内置版移除店铺的 SWEEP_PRIVATE_KEY Secret，独立版停用原 Cron 定时任务。'
+      : '停用旧执行器及其 Cron 定时任务。'),
+    hint('距上次连接超过 10 分钟并确认已过期后，再接入新执行器。' + verifyWallets),
+  )
+  help.open = executor.issue === 'executor_conflict'
+  return help
 }
 
 function connection(ctx, state) {
-  const { treasury, signer, jobs, rules } = state
-  const issue = state.connectionIssue()
-  const title = heading('私有签名 Worker', issue ? badge(signer ? '需检查' : '待连接', 'amber') : badge('最近已连接', 'mint'))
+  const { treasury, signer, executor, jobs, rules } = state
   const check = act('检查连接', 'refresh', () => ctx.sync())
-  const existing = signer || jobs.length || rules.some((rule) => rule.signer || rule.version || rule.mode !== 'manual')
-  const custom = rules.some((rule) => rule.selfHub || rule.hubChanged || rule.hubUnavailable)
-  const independent = ['direct', 'delegated'].includes(ctx.data.shop.paymentMode)
-  if (independent && !existing && !custom && rules.length) return panel(title, deployment(treasury, check))
+  const existing = executor.configured || executor.issue || signer || jobs.length ||
+    rules.some((rule) => rule.signer || rule.version || rule.mode !== 'manual')
+  if (ctx.data.shop.paymentMode === 'hosted' && !existing) {
+    if (!rules.some((rule) => rule.eligible > 0)) return null
+    return panel(heading('手动归集'), hint('请返回手动归集，按网络和代币查看并处理原有订单。'))
+  }
+  if (['direct', 'delegated'].includes(ctx.data.shop.paymentMode) && !existing && rules.length)
+    return firstConnection(state, check)
+  const issue = state.connectionIssue()
+  const status = issue ? badge(signer || executor.issue ? '需检查' : '待连接', 'amber') : badge('最近已连接', 'mint')
   return panel(
-    title,
+    heading('自动归集执行器', status),
     facts(
+      executor.kind && summary('上次连接方式', executor.kind === 'embedded' ? '店铺内置' : '独立部署'),
       summary('本店收款地址', code(treasury)),
-      signer && signer.treasury !== treasury && summary('Worker 收款地址', code(signer.treasury)),
+      signer && signer.treasury !== treasury && summary('执行器收款地址', code(signer.treasury)),
       summary('付费钱包', signer ? code(signer.address) : '待连接'),
       summary('上次连接', date(signer?.lastSeen)),
     ),
-    issue && banner(issue),
-    issue && existing && hint('请核对原签名 Worker 的绑定、收款地址和 Cron，勿重复部署。'),
-    issue && custom && hint('使用自管 Hub 或合约配置有变时，请在本机用与店铺相同的源码和合约表配置签名 Worker。'),
-    setup(!existing),
-    issue && row(check),
+    issue ? banner(issue, !signer && !executor.issue ? 'neutral' : 'warn') : hint(verifyWallets),
+    issue && existing && hint('请检查原有配置，勿重复部署。'),
+    row(check),
+    existing && switchHelp(executor),
   )
 }
 
@@ -154,7 +194,7 @@ function marketPanel(ctx, state, rule) {
       !!rule.nextAt && summary('最早再检查', date(rule.nextAt)),
     ),
     rule.hubUnavailable
-      ? banner('本链归集合约不可用。请检查店铺和签名 Worker 中固定的合约地址，现有规则只能暂停。')
+      ? banner('本链归集合约不可用。请检查店铺和自动归集执行器中固定的合约地址，现有规则只能暂停。')
       : rule.hubChanged && banner('归集合约已变更，自动调度已暂停。请核对新合约后重新保存规则。旧合约的订单请按原合约手动归集。'),
     rule.mode !== 'manual' && rule.signer && state.signer && rule.signer !== state.signer.address &&
       banner('付费钱包已更换。请确认新钱包归你控制，再更新规则。'),
@@ -210,22 +250,25 @@ function recentJobs(jobs) {
 }
 
 export async function merchantPanel(ctx) {
-  const title = titleBar('商家自动归集', '自有 Worker 只处理钱包直连和委托订单。官方托管订单沿用原规则。',
+  const title = titleBar('商家自动归集', '只处理钱包直连和委托订单。官方托管订单沿用原规则。',
     link('返回手动归集', '#sweep', 'back'))
-  if (ctx.demo) return stack(title, panel(banner('只读演示不连接签名 Worker，也不会发起交易。', 'neutral'), setup(true)))
+  if (ctx.demo) return stack(title, panel(banner('只读演示不连接自动归集执行器，也不会发起交易。', 'neutral')))
   let state
   try {
     state = merchantState(await api('/merchant-sweep'), ctx.data.shop)
   } catch (error) {
     const text = error.status === 404 ? '当前店铺版本未提供自动归集，请核对是否已更新店铺程序。' : merchantError(error)
-    return stack(title, panel(banner(text, 'bad'), row(act('重试', 'refresh', () => ctx.sync())), setup(false)))
+    return stack(title, panel(banner(text, 'bad'), row(act('重试', 'refresh', () => ctx.sync()))))
   }
+  const executorPanel = connection(ctx, state)
+  if (!executorPanel) return stack(title,
+    panel(banner('新订单使用官方托管，无需配置商家自动归集。原有的直连和委托订单仍可手动归集。', 'neutral')))
   const requested = ctx.params.get('marketId')
   const rule = requested === null ? state.rules[0] : state.rules.find((item) => item.marketId === requested)
   return stack(
     title,
     ctx.data.shop.paymentMode === 'hosted' && banner('新订单使用官方托管。这里仍可管理原有的直连和委托订单。', 'neutral'),
-    div('duo align-top', connection(ctx, state), marketPanel(ctx, state, rule)),
+    div('duo align-top', executorPanel, marketPanel(ctx, state, rule)),
     hint('仅处理足额验款且已交付的订单。每批按执行时的通道余额全额转入原收款地址。网络费由独立小额钱包另付，费用过高时等待下次检查。'),
     rule && ruleForm(ctx, state, rule),
     recentJobs(state.jobs),

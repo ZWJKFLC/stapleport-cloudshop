@@ -54,6 +54,7 @@ function context(env, options) {
     env,
     db: env.DB,
     quick: !!options.quick,
+    executor: options.executor,
     walletClaim: options.walletClaim,
     demo: !!options.demo,
     clock: options.clock ?? options.payment?.now,

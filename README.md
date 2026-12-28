@@ -1,44 +1,44 @@
-# CloudShop · 私有签名 Worker / Private signing Worker
+# CloudShop · 独立归集执行器 / Standalone sweep executor
 
 先[部署店铺](https://github.com/ZWJKFLC/stapleport-cloudshop)，再到店铺后台的「商家自动归集」核对项目名和收款地址。
-本分支仅部署签名端。请勿用来更新店铺。本店已有签名端时请保留原项目。
+本分支仅部署独立归集执行器。请勿用来更新店铺。已有独立执行器请保留原项目。切勿与内置执行器同时运行，切换前先暂停归集并核对待确认交易。
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/sweep)
 
 1. 选择同一个 Cloudflare 账号，勾选私有仓库，项目名填写店铺 Worker 名加 `-sweep`，例如 `my-shop-sweep`。
-2. 只在 Cloudflare 的 Secret 输入框填写公开收款地址 `SWEEP_TREASURY`（去掉 `eoa:`）和另一个专用小额 Gas 钱包的 `SWEEP_PRIVATE_KEY`。先备份，切勿使用收款钱包私钥。
+2. 只在独立归集执行器的 Cloudflare Secret 输入框填写公开收款地址 `SWEEP_TREASURY`（去掉 `eoa:`）和独立低余额 Gas 钱包的 `SWEEP_PRIVATE_KEY`。先备份，切勿使用收款钱包私钥或助记词。
 3. 保持默认构建和部署命令，回到店铺核对连接和付费钱包。默认手动。先仅观察，自动归集会花费链上 Gas。
 
-This branch deploys only the private signer. On the same Cloudflare account, create a private copy named after the existing store Worker plus `-sweep`. Enter the public payout address without `eoa:` and a dedicated, backed-up low-balance gas key only in Cloudflare Secrets. Keep the default commands. Check the connection in the store and observe first. Automatic execution costs gas.
+This branch deploys only the standalone sweep executor. Keep your existing executor if you have one. Never run both executors at once. Before switching, pause sweeps and check pending transactions.
 
-请先阅读[签名端说明 / Signer guide](docs/merchant-sweep.md)。店铺名超过 57 个字符或自管合约时用店铺源码手动配置。Use the store source for long names or custom contracts.
+On the same Cloudflare account, create a private copy named after the existing store Worker plus `-sweep`. Enter the public payout address without `eoa:` and a dedicated, backed-up low-balance gas key only in the executor’s Cloudflare Secrets. Never use the payout wallet key or a seed phrase. Keep the default commands. Check the connection in the store and observe first. Automatic execution costs gas.
+
+请先阅读[自动归集执行器说明 / Automatic sweep executor guide](docs/merchant-sweep.md)。店铺名超过 57 个字符或自管合约时用店铺源码手动配置。Use the store source for long names or custom contracts.
 
 ---
 
 # CloudShop · 用自己的 Cloudflare 账号开数字商店
 
-> **CloudShop 0.4.0** 新店开张前先选[钱包直连、自托管或第三方委托、官方托管](#三种收款方案)，没有预选项。直连和委托可在自己的 Cloudflare 账号建单、验款、交付，再手动归集或[按条件自动归集](docs/merchant-sweep.md)。
+**网页店只需填写一次 EVM 公开收款地址 `SHOP_TREASURY`。** 部署一个应用，认领店铺并备份管理钥匙，再选[收款方案](#三种收款方案)。直连与委托默认手动归集，开店后可按需启用[内置自动归集执行器](docs/merchant-sweep.md#内置自动归集执行器)或独立部署。
+
+**A web store needs just one public EVM payout address in `SHOP_TREASURY`.** Deploy one app, claim it, back up the admin key and choose a payment mode. Direct and Delegated start with manual sweeps. You can add [automatic sweeps](docs/merchant-sweep.md#english) later, either in the shop or in a separate deployment.
+
+> **[CloudShop v0.5.0 源码与 D1 安装包](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)**。网页店使用 `web` 分支，Telegram 或演示店使用 `main` 分支。仅在开店后选择[独立部署自动归集执行器](docs/merchant-sweep.md#独立部署自动归集执行器)时使用 `sweep` 分支。部署按钮跟随各分支的最新版本。
 >
-> 新店默认只收 BSC USDT，零售底价为 0.1 USDT。可从 [4 条网络的 7 种付款选项](docs/markets.md)中逐项开通。[原店升级](docs/migration.md#原店升级)保留原收款方案和历史订单，v2 老店保留 1 USDT 底价。升级不会开启自动归集。
->
-> **CloudShop 0.4.0** lets you choose Direct, Delegated or Hosted before opening. No mode is preselected. Direct and Delegated let your shop verify payments and deliver goods before you sweep manually or [automate sweeps](docs/merchant-sweep.md#english) in your own Cloudflare account.
->
-> New stores start with BSC USDT and a 0.1 USDT retail minimum. See [all seven payment options](docs/markets.md#english). [Upgrades](docs/migration.md#upgrading-an-existing-store) preserve the payment mode, earlier orders and the 1 USDT floor on v2. Upgrading alone never enables automation.
->
-> [v0.4.0 源码与 D1 安装包 · Source and D1 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0) · 下方按钮使用公开分支的当前版本。The buttons below follow the public branches.
+> **[CloudShop v0.5.0 source and D1 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)**. The deploy buttons follow the latest branch versions. Use `web` for a web store or `main` for Telegram or a demo. Use `sweep` only to add a [standalone sweep executor](docs/merchant-sweep.md#standalone-sweep-executor) to an existing store.
 
 | 新店入口 · Deploy | 必填项 · Required fields |
 | --- | --- |
-| **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
+| **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 填可收 BSC USDT 的 EVM 公开地址，机器人可稍后添加。<br>Use an EVM address that accepts BSC USDT. Add Telegram later. |
 | **Telegram 或演示店 · Telegram or demo**<br>[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) | 填收款地址，机器人栏填本店专用 Token 或小写 `skip`。<br>Enter the address and a dedicated bot token (or `skip`). |
 
 **部署前先选认领方式。** 填 `0x…`，从 Cloudflare Data Studio 取认领码。仅当你要授权自己的个人钱包签名取得整店管理权，才在首次部署时填 `eoa:0x…`。开店后再加前缀无效。
 
 **Choose before deploying.** Enter `0x…` for a Data Studio claim code. Use `eoa:0x…` only to grant the signer of your personal wallet one-time admin access to this new store. You cannot enable wallet claims later.
 
-两个入口使用同一套店铺代码。自建只读演示店请选择第二个入口，两栏都填小写 `demo`。单栏不能填 `demo`。
+两个入口使用同一套店铺代码。`web` 只填收款地址。`main` 可同时配置 Telegram，或两栏都填小写 `demo` 建只读演示店。单栏不能填 `demo`。
 
-Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
+Both forms use the same shop code. Use `web` for the address alone or `main` to add Telegram. For a read-only demo, enter `demo` in both fields on `main`.
 
 **自有域名或子域名 · USDT 与 USDC 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
 
@@ -62,7 +62,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 | 部署字段 | 填写内容 |
 | --- | --- |
-| `SHOP_TREASURY` | 两个入口都必填。填自己控制的 BNB Smart Chain 收款公开地址，`0x` 后接 40 个十六进制字符。仅在新店首次授权本人钱包认领时，加前缀写成 `eoa:0x…` |
+| `SHOP_TREASURY` | 两个入口都必填。填自己控制、可收 BSC USDT 的 EVM 公开地址，`0x` 后接 40 个十六进制字符。仅在新店首次授权本人钱包认领时，加前缀写成 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 [@BotFather](https://t.me/BotFather) 为本店专用机器人签发的完整 Token，或填小写 `skip` 稍后添加 |
 
 部署成功后打开本店网址。若新网址短暂显示 404，先核对正式域名，等几十秒再刷新，无需重复建店。点「前往后台开店」或直接访问 `/admin`。根据首次部署时的地址认领。
@@ -72,7 +72,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 认领成功后，立即把 `admin_` 管理钥匙备份到密码管理器。以后用它登录。钱包认领仅限一次。正式新店确认备份后，在 `/admin` 选择[收款方案](#三种收款方案)，点「确认方案并开店」。如需更改，可在「店铺设置」中切换，新方案仅用于之后的订单。
 
-无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。自建演示店永久只读，正式开店需另建部署。
+部署新店无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。自建演示店永久只读，正式开店需另建部署。
 
 [详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md) · [离线安装包与历史版本 / Releases](https://github.com/ZWJKFLC/stapleport-cloudshop/releases)
 
@@ -94,17 +94,22 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 ## 三种收款方案
 
-快捷版在认领并备份管理钥匙后选择收款方案，D1 版在首次开店表单中选择。确认前新店不接单。三种方案都从 BSC USDT 开始，后续可以另选网络和代币。
+快捷版在认领并备份管理钥匙后选择收款方案，D1 版在首次开店表单中选择。没有预选项，确认前新店不接单。默认只收 BSC USDT，零售底价为 0.1 USDT。可从 [4 条网络的 7 种付款选项](docs/markets.md)中逐项开通。升级保留原收款方案和历史订单，v2 老店保留 1 USDT 底价。
 
 | 后台选择 | 建单与验款 | 归集选择 |
 | --- | --- | --- |
-| 钱包直连 | 本店 Worker 建单，用内置公共 RPC 验款 | 手动归集，或由本店私有签名 Worker 按条件自动归集 |
+| 钱包直连 | 本店 Worker 建单，用内置公共 RPC 验款 | 默认手动归集，开店后可选自动归集 |
 | 自托管或第三方委托 | 本店 Worker 建单，用[按网络配置的独立只读 RPC](docs/payment.md#选择收款方式)验款。先设置 `SHOP_RPC_URL` 才可选 | 同上。只读节点不负责签名 |
 | 官方托管 | 在 Stapleport 订单服务登记、查单，店铺独立核对链上证据 | 符合预算和执行条件时由官方执行器代归集，也可手动处理 |
 
 前两种方案的建单、验款和归集无需 Stapleport 后端，仍需区块链节点和链上 Collect Hub 合约。默认使用公用 Hub。如需自行管理合约，可独立部署兼容合约，或使用已有的[商家自有 Hub](docs/merchant-hub.md)，在构建源码时固定地址。旧单仍按原合约核验，使用不同 Hub 的订单分批归集。
 
-直连与委托默认手动归集。需要[商家自动归集](docs/merchant-sweep.md)时，先部署店铺，再到「资金归集 → 商家自动归集」点「部署私有签名 Worker」。在同一 Cloudflare 账号按后台显示的项目名部署，使用本店专用的低余额 Gas 钱包。切勿把收款钱包私钥交给店铺或签名 Worker。连接后按网络和代币设置起归金额、等待时间与费用上限，先选「仅观察」核对模拟结果，再决定是否自动执行。
+**开店后选配[商家自动归集](docs/merchant-sweep.md)。** 直连和委托的订单可以先交付，再按金额、时间和费用条件归集。托管单不进商家队列，演示店禁用。仅选择收款方案、更新程序或新增密钥都不会启用新规则。
+
+- **快捷版内置**。在 Cloudflare 的店铺 Worker → Settings → Variables and Secrets 中只新增一个 Secret `SWEEP_PRIVATE_KEY`，使用本店专用的低余额 Gas 钱包私钥。沿用 `SHOP_TREASURY`，去掉可选的 `eoa:` 后须与后台收款地址一致。无需另填地址、再部署应用或设置 Cron。**能更新店铺 Worker 代码的人也能通过新代码读取这个 Secret。**
+- **[独立部署自动归集执行器](docs/merchant-sweep.md#独立部署自动归集执行器)**。D1 版或需要严格隔离密钥时，使用同一账号中的私有 Worker，单独设置 `SWEEP_TREASURY` 和 `SWEEP_PRIVATE_KEY`。请单独限制该 Worker 的编辑和发布权限，店铺 Worker 不保存归集私钥。
+
+**严禁使用收款钱包私钥，勿在店铺页面输入任何私钥。** 内置配置保存后等约一分钟，到「资金归集 → 商家自动归集」检查连接和两个钱包。按网络和代币先选「仅观察」，核对模拟和旧单后再逐项开启自动执行。内置和独立部署共用 `SweepKit`、店铺任务队列和交易检查。两种部署只能选一种，[切换前先暂停规则、核账，再停用旧执行器](docs/merchant-sweep.md#切换执行器)。暂停营业不会暂停归集。
 
 每笔使用独立地址。下单后换地址或切换模式只影响之后的新单。有效期内恰好足额到账并获链上最终确认后，店铺按商品类型发卡、启动采购或等待店主交付。少付、超付、迟付或证据不一致时请核对原订单。过期后才查单时会回查截止区块。归集前的款在订单地址上，不能计为已经转入收款钱包的净收入。一次手动归集最多选 10 条网络、代币、Hub 和收款钱包都相同的路径，签名人需在该网络持有 BNB 或 ETH 支付网络费用。官方执行可能扣除垫付费用。开启官方托管后，可在「店铺设置 → 试算自动归集门槛」核对当前门槛。试算不会改变收费或授予扣款权限。详见[验款规则](docs/payment.md)和[核对归集](docs/sweep.md)。
 
@@ -131,7 +136,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 | | 快捷版 | 手动版 |
 | --- | --- | --- |
-| 存储与定时任务 | SQLite Durable Objects 与 Alarm | D1 与 Cron |
+| 存储与定时任务 | SQLite Durable Objects 与 Alarm，0.5.0 的 ShopVault、ShopStore、SweepExecutor 共三个类，无需 Cron | D1 与 Cron |
 | 密钥 | 独立的 ShopVault 随机生成，收款地址和 Bot Token 均不能解密库存 | 用 [shop-keys.html](shop-keys.html) 离线生成，另行备份 `SHOP_KEY` |
 | 入口 | [网页店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) · [Telegram 或演示店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) · [用本版源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
 
@@ -140,28 +145,33 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 ## 免费额度与运行边界
 
 - [Workers Free](https://developers.cloudflare.com/workers/platform/limits/)、[SQLite Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) 和 [D1](https://developers.cloudflare.com/d1/platform/pricing/) 均有账号额度。源码部署将静态文件交给 Workers Assets，粘贴版由 Worker 同时提供脚本和样式。访问量、查单次数和数据库增长都会影响可用量。两版可参考 [SQLite Durable Objects 和 D1 本地测量、估算与告警](docs/capacity.md)。
-- 店铺每分钟的任务优先处理一笔到期工作，验款、采购、归集追踪和库存轮查共用调度。它是小店的兜底，流量集中时要检查积压。另配签名 Worker 时还要计入一个 Cron 和一个 SQLite Durable Object 类的用量。免费计划不覆盖链上费用、第三方资源、商品成本或自购域名。
+- 店铺每分钟的任务优先处理一笔到期工作，验款、采购、归集追踪和库存轮查共用调度。它是小店的兜底，流量集中时要检查积压。独立部署自动归集执行器时还要计入一个 Cron 和一个 SQLite Durable Object 类的用量。免费计划不覆盖链上费用、第三方资源、商品成本或自购域名。
 - 每店最多 200 款商品、50 个上游、200 个分销商和 500 个普通优惠码。店主可给[客服和库存员](docs/retail.md#员工与店主提醒)分配独立账号。买家凭会员码享受复购折扣。店铺不提供储值钱包、自动退款、跨币种自动换汇或 Telegram 内数字商品交易。
 - 「分销授权 → 推广渠道」最多可建 100 个渠道。买家在同一标签页打开推广链接后，来源最长保留 24 小时。店主可[导出渠道订单明细](docs/retail.md#推广渠道与预计佣金)。只有已核收并交付的零售单才按下单时的比例估算佣金，系统不会自动结算或转账。
 - 自有自动发卡和上游商品可按规格手写[英文商品页](docs/retail.md#英文商品页)及搜索标题、摘要。原文变更后，英文页暂停公开，复核后再发布。人工交付商品仅用原文页。
 - 可选三种店面配色，管理[帮助文章、店标与商品封面](docs/retail.md#帮助文章与图片)。在[搜索展示](docs/retail.md#店面外观与搜索展示)核对中英文规范网址、结构化数据、站点地图和 `/llms.txt`。订单、取码、工单、员工入口和商家后台禁缓存、禁索引。收录、引用和排名取决于外部平台。
-- 快捷版请保留 ShopStore、ShopVault 和原 Worker，手动版请保留 D1 备份、原 `SHOP_KEY`。两者都要备份订单资料及原程序。密钥与数据库绑定，丢失后可能无法恢复库存。切勿将真实卡密、签名密钥或买家凭证放入示例、日志或截图。
+- 快捷版请保留原 Worker、ShopStore、ShopVault、SweepExecutor 及其绑定，手动版请保留 D1 备份、原 `SHOP_KEY`。两者都要备份订单资料及原程序。密钥与数据库绑定，丢失后可能无法恢复库存。切勿将真实卡密、签名密钥或买家凭证放入示例、日志或截图。
 
 ## English overview
 
-**CloudShop 0.4.0** starts new stores on database v3 with BSC USDT and a 0.1 USDT retail minimum. Existing v2 stores keep their 1 USDT floor until the owner opts in. After a backup, the owner can [enable additional networks and try the fee calculator](docs/markets.md#english). The first additional option upgrades the store to v4. Across four networks there are seven options, including Base USDC. Buyers pay the same numeric amount in the selected token. Funds stay on that network.
+**CloudShop 0.5.0** starts new stores on database v3 with BSC USDT and a 0.1 USDT retail minimum. Existing v2 stores keep their 1 USDT floor until the owner opts in. After a backup, the owner can [enable additional networks and try the fee calculator](docs/markets.md#english). The first additional option upgrades the store to v4. Across four networks there are seven options, including Base USDC. Buyers pay the same numeric amount in the selected token. Funds stay on that network.
 
 **Before taking orders**, choose Direct, Delegated or Hosted. Quick stores prompt after the claim and key backup. [D1 stores](docs/dashboard.md#english-d1-guide) prompt in the setup form. Existing stores keep their settings, and earlier orders retain their original mode, network, token, Hub and treasury.
 
 Direct uses built-in public nodes. Delegated requires your own [independent read RPCs](docs/payment.md#modes-rpcs-and-checks), starting with `SHOP_RPC_URL` for BSC. Both modes create and verify orders and sweep on your Cloudflare account without a Stapleport backend. Both still use RPCs and an on-chain Collect Hub. The default is the shared Hub. For control over contract administration, deploy or reuse a [compatible Hub you manage](docs/merchant-hub.md#english) and pin its address at build time. Earlier orders retain their Hub for verification. Sweep different Hubs separately.
 
-Direct and Delegated start with manual sweeps. After deploying your shop, open `/admin#sweep?merchant=1` and select 「部署私有签名 Worker」 to [deploy a private signer](docs/merchant-sweep.md#english) in the same Cloudflare account. Copy the exact project name from the dashboard. Use a separate low-balance gas wallet and keep your treasury key out of both Workers. Set thresholds, delays and fee limits per network and token. Observe simulations before enabling automation. Hosted uses the official order service and its collection terms.
+**Optional [automatic sweeps](docs/merchant-sweep.md#english)** for Direct and Delegated can run after fulfillment. Hosted uses the official order service and stays outside this queue. Demos disable automation. Choosing a mode, upgrading or adding a key alone never enables a new rule.
+
+- **Embedded in quick stores**. Add just one Secret, `SWEEP_PRIVATE_KEY`, under the shop Worker’s Settings → Variables and Secrets in Cloudflare. Use a dedicated low-balance gas wallet. The executor reuses `SHOP_TREASURY`, which must match the shop’s saved payout address after removing any `eoa:` prefix. The app uses three SQLite-backed Durable Object classes and Alarms without another deployment or Cron. **Anyone who can update the shop Worker can deploy code that reads this Secret.**
+- **[Standalone sweep executor](docs/merchant-sweep.md#standalone-sweep-executor)**. For D1 or strict key isolation, use a private Worker in the same account with its own `SWEEP_TREASURY` and `SWEEP_PRIVATE_KEY`. Restrict who can edit and deploy this Worker separately. Keep the gas wallet key out of the shop Worker.
+
+**Never use the payout wallet key or enter private keys on a shop page.** Allow about a minute after saving the embedded Secret, then open `/admin#sweep?merchant=1` to check the connection and both wallets. Observe simulations first, review earlier orders and explicitly enable each network and token. Both deployments share `SweepKit`, the shop queue and transaction checks. Use only one executor and [reconcile before switching](docs/merchant-sweep.md#switch-executors). Pausing sales leaves sweeps active.
 
 Payment finality, delivery and collection are tracked separately. [Checking a late receipt](docs/sweep.md#english) does not repeat delivery. Small payments may require a manual sweep. Fee previews grant no authority to debit funds. Testing of [capped hosted fee authorization](docs/markets.md#optional-hosted-fee-authorization) and execution has been limited to isolated environments and local forks. **Capped debits remain disabled in production.**
 
 [Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop to your own Cloudflare account. For a web store, use the [one-field form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web). Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name.
 
-Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quick.md#english-quick-start) once with your own personal wallet (EOA), prefix the address with `eoa:`. Otherwise, use Data Studio. Back up the `admin_` key in a password manager. You can add a Telegram bot later.
+Set `SHOP_TREASURY` to your public EVM address that can receive BSC USDT. To [claim a new store](docs/quick.md#english-quick-start) once with your own personal wallet (EOA), prefix the address with `eoa:`. Otherwise, use Data Studio. Back up the `admin_` key in a password manager. You can add a Telegram bot later.
 
 - Write [English product pages](docs/retail.md#英文商品页) and search snippets for each variant of an automatically delivered code or a supplier item. You can also publish [English announcements, buying guides and FAQs](docs/retail.md#英文帮助文章). Changes to the original copy hide the translation until you review and republish it.
 - Publish [category guides](docs/retail.md#分类选购页) for either storefront. Choose how much stock detail to show without affecting checkout.
@@ -183,7 +193,7 @@ Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quic
 | `npm run test:sqlite` | 在本地 SQLite Durable Object 中验证触发器、并发库存、回滚与交付 |
 | `npm run test:legacy` | 旧店升级与库存、订单兼容 |
 | `npm run test:markets` | SQLite DO 与 D1 验证小额店开启多网络、老单兼容和并发下单 |
-| `npm run test:merchant` | 本地 workerd 验证 SQLite DO 和 D1 店铺连接私有签名 Worker、仅观察、定时归集、回执重查和每日上限。使用模拟链和临时钱包，无需真实密钥或余额 |
+| `npm run test:merchant` | 本地 workerd 验证快捷版内置与独立部署、D1 版独立部署、仅观察、定时归集、回执重查和每日上限。使用模拟链和临时钱包，无需真实密钥或余额 |
 | `npm run test:worker` | 部署构建结果在本地 workerd 和临时 D1 的完整 HTTP 验证 |
 | `npm run test:telegram` | 店主机器人在本地 workerd 和临时 D1 的配对、菜单、解绑，Telegram 使用模拟服务 |
 | `npm run test:capacity:do` | 测量 SQLite Durable Object 的单品、合单、报表和库存批次行数 |

@@ -9,7 +9,7 @@ const changed = (condition) => requireThat(condition, 409, 'merchant_changed')
 const valid = (condition) => requireThat(condition, 400, 'merchant_rule')
 const integer = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max
 const positive = (value, max) => typeof value === 'string' && /^[1-9]\d{0,17}$/.test(value) && BigInt(value) <= max
-const signerOf = (db) => one(db, 'SELECT address,treasury,seen AS lastSeen FROM merchant_signer WHERE id=1')
+const signerOf = (db) => one(db, 'SELECT address,treasury,seen AS lastSeen,kind FROM merchant_signer WHERE id=1')
 const fields = new Set(['key', 'treasury', 'marketId', 'version', 'mode', 'signer', 'acknowledged', 'minimum',
   'delayMinutes', 'intervalMinutes', 'dailyLimit', 'maxGasPriceWei', 'maxFeeWei', 'selfHub'])
 
@@ -21,6 +21,24 @@ function limits(data) {
     return micro(data.minimum, 1, 10000000000000)
   } catch {
     throw new Problem(400, 'merchant_rule')
+  }
+}
+
+async function executorState(ctx, shop, signer) {
+  const embedded = !!ctx.executor?.embedded
+  const configured = !!ctx.executor?.configured
+  const kind = signer?.kind ?? null
+  const status = (issue = null) => ({ embedded, configured, kind, issue })
+  if (!configured) return status()
+  if (!embedded || kind === 'standalone') return status('executor_conflict')
+  try {
+    const identity = await ctx.executor.inspect()
+    if (['gas_key', 'gas_wallet', 'invalid_treasury'].includes(identity?.issue)) return status(identity.issue)
+    if (identity?.treasury !== shop.treasury) return status('treasury_changed')
+    if (signer && signer.address !== identity.address) return status('executor_conflict')
+    return status()
+  } catch {
+    return status('executor_conflict')
   }
 }
 
@@ -37,7 +55,9 @@ async function settings(ctx, shop, now) {
   rules.forEach((rule) => enabled.add(rule.market))
   const jobs = new Map([...pending, ...recent].map((row) => [row.hash, jobDetails(row)]))
   return {
-    treasury: shop.treasury, now, signer, jobs: [...jobs.values()],
+    treasury: shop.treasury, now, executor: await executorState(ctx, shop, signer),
+    signer: signer && { address: signer.address, treasury: signer.treasury, lastSeen: signer.lastSeen },
+    jobs: [...jobs.values()],
     rules: marketCatalog.filter((m) => enabled.has(m.id)).map((market) => {
       const stored = rules.find((r) => r.market === market.id)
       const row = stored?.treasury === shop.treasury ? stored : null
@@ -77,6 +97,8 @@ async function save(ctx, shop, data, now) {
   changed(hub && hub !== treasury && (hub === HUB ? !Object.hasOwn(data, 'selfHub') : hub === data.selfHub))
   const signed = await signerOf(db)
   requireThat(signed && signed.lastSeen <= now && signed.lastSeen >= now - 600000, 409, 'merchant_not_ready')
+  const executor = await executorState(ctx, shop, signed)
+  requireThat(!executor.issue && executor.configured === (signed.kind === 'embedded'), 409, 'merchant_not_ready')
   requireThat(signed.address === data.signer && signed.treasury === treasury && signed.address !== treasury,
     409, 'merchant_signer')
   if (!(shop.markets ?? [defaultMarket]).includes(market))
@@ -88,7 +110,7 @@ async function save(ctx, shop, data, now) {
     SELECT ?,?,?,?,?+1,?,?,?,?,?,?,?,?
       WHERE (SELECT treasury FROM shop WHERE id=1)=?
         AND COALESCE((SELECT version FROM merchant_rules WHERE market=?),0)=?
-        AND EXISTS(SELECT 1 FROM merchant_signer WHERE id=1 AND address=? AND treasury=? AND seen>=?)
+        AND EXISTS(SELECT 1 FROM merchant_signer WHERE id=1 AND address=? AND treasury=? AND kind=? AND seen>=?)
         AND NOT EXISTS(SELECT 1 FROM merchant_jobs WHERE market=? AND ${active})
     ON CONFLICT(market) DO UPDATE SET treasury=excluded.treasury,signer=excluded.signer,hub=excluded.hub,
       mode=excluded.mode,minimum=excluded.minimum,delay=excluded.delay,interval=excluded.interval,
@@ -96,7 +118,7 @@ async function save(ctx, shop, data, now) {
       lease=NULL,expires=0,snapshot=NULL,next_at=0,checked=NULL,reason=NULL
     RETURNING version`, marketId, market.chainId, treasury, signed.address, version, mode, minimum, data.delayMinutes,
   data.intervalMinutes, data.dailyLimit, data.maxGasPriceWei, data.maxFeeWei, hub, treasury, marketId, version,
-  signed.address, treasury, now - 600000, marketId)
+  signed.address, treasury, signed.kind, now - 600000, marketId)
   changed(saved)
   return { ok: true, version: saved.version }
 }

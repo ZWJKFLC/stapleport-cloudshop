@@ -1,9 +1,9 @@
 {
   "name": "stapleport-cloud-shop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
-  "description": "Private CloudShop signing Worker. Use your existing store Worker name followed by -sweep.",
+  "description": "Private CloudShop standalone sweep executor. Use your existing store Worker name followed by -sweep.",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -28,7 +28,7 @@
         "description": "项目名用店铺 Worker 名加 -sweep。填公开收款地址，去掉 eoa:。Add -sweep to the store Worker name. Enter the payout address without eoa:."
       },
       "SWEEP_PRIVATE_KEY": {
-        "description": "仅填独立小额 Gas 钱包的 0x 私钥，请先备份。切勿使用收款钱包或助记词。Only a separate, backed-up low-balance gas key. Never use the payout wallet or a seed phrase."
+        "description": "仅填独立低余额 Gas 钱包的 0x 私钥，请先备份。切勿使用收款钱包私钥或助记词。Use a separate, backed-up low-balance gas key. Never use the payout wallet key or a seed phrase."
       }
     }
   }

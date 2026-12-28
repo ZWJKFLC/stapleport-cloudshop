@@ -128,7 +128,7 @@ export function chain(from, treasury) {
     return Response.json(results)
   }
   return {
-    rpc, mine, marketId: '56/' + token,
+    rpc, mine, marketId: '56/' + token, sweepUrl: url(true),
     fund(wallet) { funded.set(wallet, height + 1) },
     advance(seconds) { height += seconds },
     hash: () => tx?.hash,
