@@ -2,6 +2,7 @@ import { api } from './api.js'
 import { checksPanel } from './checks.js'
 import { collectionEstimate } from './collection-estimate.js'
 import { svg } from './icons.js'
+import { modeChoices, modeDetails, rpcSetup, workerCollection } from './onboarding.js'
 import { paymentMarkets, walletLabel } from './payment-markets.js'
 import { adminKey, amount, modeNames, paymentMode, Problem, required, wallet } from './values.js'
 import {
@@ -134,22 +135,15 @@ export function loginShell(content) {
   )
 }
 
-function modePicker(ctx, collapsed = false) {
+function modePicker(ctx) {
   const mode = ctx.data.shop?.paymentMode ?? 'hosted'
   const configured = ctx.data.rpcConfigured === true
   const picker = field('收款方案', 'paymentMode', { value: mode, choices: [...modeNames] })
   const select = picker.querySelector('select')
   select.querySelector('[value=delegated]').disabled = !configured
   const note = hint('')
-  const caption = el('span')
-  const explain = new Map([
-    ['hosted', '通过 Stapleport 订单服务建单与查单。满足执行条件时可代归集，也可自行归集。'],
-    ['direct', '由本店通过只读 RPC 验款，无需官方订单服务。按需用钱包签名归集。'],
-    ['delegated', '本店通过你配置的独立 RPC 验款。归集另行安排，可自行签名。'],
-  ])
   function update() {
-    caption.textContent = '高级选项 · ' + modeNames.get(select.value)
-    note.textContent = explain.get(select.value)
+    note.textContent = modeDetails.get(select.value)
   }
   select.addEventListener('change', update)
   update()
@@ -161,10 +155,8 @@ function modePicker(ctx, collapsed = false) {
       [...networks].map((id) => 'SHOP_RPC_URL_' + id).join('、') + '。')
     : configured
       ? hint('已配置独立 RPC。')
-      : hint(
-          '自托管或第三方委托需在 Cloudflare Worker 的密钥中配置 SHOP_RPC_URL，填写独立 HTTPS JSON-RPC 地址。',
-        )
-  return collapsed ? fold(caption, picker, note, rpc) : div('tight', picker, note, rpc)
+      : hint('自托管或第三方委托暂不可选。' + rpcSetup)
+  return div('tight', picker, note, rpc, hint(workerCollection))
 }
 
 export function setupSource(hash) {
@@ -247,6 +239,7 @@ export function setupPage(ctx, hash) {
     'setup',
     async (target) => {
       const shop = {
+        setup: true,
         name: required(read(target, 'name')),
         treasury: wallet(read(target, 'treasury')),
         headline: '',
@@ -275,12 +268,12 @@ export function setupPage(ctx, hash) {
         create: (codes) => api('/shop', { ...shop, firstProduct: { ...item, codes } }),
       })
     },
+    modeChoices(ctx, action),
     panel(
-      heading(row(badge('01', 'mint'), '店铺与收款')),
+      heading(row(badge('01', 'mint'), '店铺与收款地址')),
       field('店铺名称', 'name', { required: true, maxlength: 48, placeholder: '买家看到的店名' }),
       treasuryField(),
       field('售后联系方式（可选）', 'support', { maxlength: 160, placeholder: '邮箱或其他公开联系方式' }),
-      modePicker(ctx, true),
       preview,
     ),
     panel(
@@ -297,7 +290,7 @@ export function setupPage(ctx, hash) {
     progressArea(),
     div(
       'setup-action',
-      div('tight', div('safety', icon('shield'), hint('核对收款地址即可开店，请勿提交钱包私钥。')), review),
+      div('tight', div('safety', icon('shield'), hint('核对收款方案和地址，请勿提交钱包私钥。')), review),
       action,
     ),
   )
@@ -364,10 +357,13 @@ export function retailPanel(ctx) {
 export function settingsPage(ctx, section) {
   if (section === 'appearance') return import('./appearance.js').then(({ appearancePage }) => appearancePage(ctx))
   const { shop, paymentMarkets: markets } = ctx.data
+  const policies = !ctx.demo && markets && ctx.data.retailMinimum === '0.1' && shop.paymentMode === 'hosted'
+  if (section === 'policy' && policies) return import('./policy.js').then(({ policyPage }) => policyPage(ctx))
   const multi = markets?.enabled?.length > 1
   const settings = form(
     'settings',
     async (target) => {
+      const selected = read(target, 'paymentMode')
       const updated = {
         name: required(read(target, 'name')),
         treasury: shop.treasury,
@@ -375,13 +371,15 @@ export function settingsPage(ctx, section) {
         notice: read(target, 'notice'),
         support: read(target, 'support'),
         open: checked(target, 'open'),
-        paymentMode: paymentMode(read(target, 'paymentMode'), ctx.data.rpcConfigured),
       }
+      if (selected !== shop.paymentMode) updated.paymentMode = paymentMode(selected, ctx.data.rpcConfigured)
       if (
-        updated.paymentMode !== (shop.paymentMode ?? 'hosted') &&
+        updated.paymentMode &&
         !(await decision(
           '切换收款方案？',
-          '新订单将使用' + modeNames.get(updated.paymentMode) + '，已有订单仍按原方案核对。',
+          '新订单将使用' + modeNames.get(updated.paymentMode) + '，已有订单仍按原方案核对。' +
+            (updated.paymentMode === 'hosted' || policies
+              ? '切换方案不会撤销限额归集授权。切回官方托管后，请核对同一收款地址的已有授权。' : ''),
           '确认切换',
           false,
         ))
@@ -418,7 +416,10 @@ export function settingsPage(ctx, section) {
       if (
         !(await decision(
           '变更收款地址？',
-          stack(hint('请逐字核对新地址。仅影响此后创建的订单。'), code(next)),
+          stack(
+            hint('请逐字核对新地址。仅影响此后创建的订单。'), code(next),
+            policies && hint('换址不会撤销旧钱包的授权。请先核对已有授权，更换地址后只能管理新钱包的授权。'),
+          ),
           '确认变更',
         ))
       )
@@ -450,6 +451,7 @@ export function settingsPage(ctx, section) {
             : fold('更换收款地址', treasury),
           paymentMarkets(ctx),
           collectionEstimate(ctx),
+          policies && link('限额归集授权（可选）', '#settings/policy', 'shield'),
         ),
         panel(
           heading('管理钥匙'),

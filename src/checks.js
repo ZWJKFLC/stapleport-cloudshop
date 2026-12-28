@@ -1,7 +1,8 @@
 import { gatewayOptions, purchaseMarket, requestedMarket } from './markets.js'
 import { scheduleTable } from '../migrations/0001.js'
 import { id, nowOf, one, run } from './basic.js'
-import { HUB, evidence, pathFor, payoutAddress } from './payment/evm.js'
+import { evidence, pathFor, payoutAddress } from './payment/evm.js'
+import { paymentHub } from './payment/hub.js'
 import { transport } from './payment/transport.js'
 
 const interval = 300000
@@ -42,7 +43,7 @@ async function probe(options, mode, treasury, market) {
     const client = transport(options, mode, market)
     const { block, time } = await evidence(client, {
       treasury: payoutAddress(treasury),
-      hub: options.testHub === undefined ? HUB : payoutAddress(options.testHub),
+      hub: options.testHub === undefined ? paymentHub(mode, market) : payoutAddress(options.testHub),
       path: pathFor(id()),
     })
     return { ok: true, block, time }

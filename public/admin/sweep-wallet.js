@@ -1,5 +1,4 @@
 import {
-  HUB,
   LEAN,
   SweepError,
   address,
@@ -111,21 +110,21 @@ async function finalizedHead(provider, market) {
 }
 
 async function contracts(provider, group, from, block) {
-  const { market } = group
+  const { market, hub } = group
   const view = (to, data) => request(provider, 'eth_call', [{ to, data }, block])
   const code = (addr) => request(provider, 'eth_getCode', [addr, block])
-  const [hub, token, version, decimals, result, settings, totals] = await Promise.all([
-    code(HUB),
+  const [hubCode, token, version, decimals, result, settings, totals] = await Promise.all([
+    code(hub),
     code(market.token),
-    view(HUB, '0xe51a9fea'),
+    view(hub, '0xe51a9fea'),
     view(market.token, '0x313ce567'),
-    view(HUB, '0x9ccfa66f' + LEAN.slice(2).padEnd(64, '0')),
-    view(HUB, '0x4b1dcfeb' + pad(group.treasury)),
-    view(HUB, totalsCall(group)),
+    view(hub, '0x9ccfa66f' + LEAN.slice(2).padEnd(64, '0')),
+    view(hub, '0x4b1dcfeb' + pad(group.treasury)),
+    view(hub, totalsCall(group)),
   ])
   const issue = '无法确认 ' + market.network + ' 归集合约或所选代币精度，已停止操作。'
   check(
-    deployed(hub) && deployed(token) && version === '0x' + word(1) && decimals === '0x' + word(market.decimals),
+    deployed(hubCode) && deployed(token) && version === '0x' + word(1) && decimals === '0x' + word(market.decimals),
     issue,
   )
   const logic = abiAddress(result, issue)
@@ -142,7 +141,8 @@ async function contracts(provider, group, from, block) {
 export async function previewSweep(provider, rows, previous = null) {
   const group = sweepGroup(rows)
   const { market } = group
-  if (previous) check(previous.group.market === market && previous.provider === provider, changed)
+  if (previous) check(previous.group.market === market && previous.group.hub === group.hub &&
+    previous.transaction.to === group.hub && previous.provider === provider, changed)
   const from = await account(provider, market, !previous)
   if (previous) {
     check(
@@ -155,7 +155,7 @@ export async function previewSweep(provider, rows, previous = null) {
   const head = await headAt(provider, 'latest', market)
   const { logic, auth } = await contracts(provider, group, from, head.number)
   if (previous) check(previous.logic === logic && previous.auth === auth, changed)
-  const base = { from, to: HUB, value: '0x0', data: group.data }
+  const base = { from, to: group.hub, value: '0x0', data: group.data }
   const [gas, price, funds] = await Promise.all([
     request(provider, 'eth_estimateGas', [base], simulation),
     request(provider, 'eth_gasPrice'),
@@ -194,6 +194,7 @@ export async function verifySweep(provider, record) {
   const { market } = group
   const chainId = BigInt(market.chainId)
   check(!Object.hasOwn(record, 'marketId') || record.marketId === market.id)
+  check(!Object.hasOwn(record, 'selfHub') || record.selfHub === group.hub)
   await chain(provider, market)
   const receipt = await request(provider, 'eth_getTransactionReceipt', [hash])
   if (receipt === null) return 'pending'
@@ -202,7 +203,7 @@ export async function verifySweep(provider, record) {
     receipt &&
       asHash(receipt.transactionHash) === hash &&
       (receipt.chainId == null || quantity(receipt.chainId) === chainId) &&
-      address(receipt.to) === HUB &&
+      address(receipt.to) === group.hub &&
       address(receipt.from) === record.from &&
       quantity(receipt.blockNumber) > 0n,
     issue,
@@ -219,7 +220,7 @@ export async function verifySweep(provider, record) {
       (market.chainId === 56 || quantity(block.timestamp) <= quantity(final.timestamp)) &&
       tx &&
       asHash(tx.hash) === hash &&
-      address(tx.to) === HUB &&
+      address(tx.to) === group.hub &&
       address(tx.from) === record.from &&
       quantity(tx.chainId) === chainId &&
       quantity(tx.value) === 0n &&

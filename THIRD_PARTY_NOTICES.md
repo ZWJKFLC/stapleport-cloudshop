@@ -73,7 +73,7 @@ THE SOFTWARE.
 
 ## viem 2.58.15
 
-[上游项目](https://github.com/wevm/viem) · Cloudflare 一键版的[店主钱包认领](src/wallet-claim.js)使用该组件验证消息签名。以下为 npm 包中 `LICENSE` 的全文。
+[上游项目](https://github.com/wevm/viem) · [店主钱包认领](src/wallet-claim.js)使用该组件验证消息签名。[商家签名端](src/merchant/tx.js)用它处理独立付费钱包和归集交易。以下为 npm 包中 `LICENSE` 的全文。
 
 ```text
 MIT License
@@ -101,7 +101,7 @@ SOFTWARE.
 
 ## @noble/curves 1.9.1
 
-[上游项目](https://github.com/paulmillr/noble-curves) · Cloudflare 一键版的[店主钱包认领](src/wallet-claim.js)使用该组件验证消息签名。以下为 npm 包中 `LICENSE` 的全文。
+[上游项目](https://github.com/paulmillr/noble-curves) · [店主钱包认领](src/wallet-claim.js)和[商家签名端](src/merchant/tx.js)通过 viem 使用该组件。以下为 npm 包中 `LICENSE` 的全文。
 
 ```text
 The MIT License (MIT)

@@ -1,6 +1,6 @@
 # CloudShop 店间供货与 USDT 预存
 
-使用 CloudShop 0.3.0 互供时，两家店各自管理 Worker、数据库和收款钱包。零售店默认收 BSC USDT，开通[多链收款](markets.md)后可接受买家在订单中选定的网络和代币。供货店始终从该零售店的 **USDT 采购余额**扣批发价。两店的零售收款选项可以不同。
+两家 CloudShop 店互供时，各自管理 Worker、数据库和收款钱包。零售店默认收 BSC USDT，开通[多链收款](markets.md)后可接受买家在订单中选定的网络和代币。供货店始终从该零售店的 **USDT 采购余额**扣批发价。两店的零售收款选项可以不同。
 
 **Store-to-store supply.** Each shop manages its own wallet and retail payment options. Dealer deposits accept **BSC USDT only**, from 1 to 1,000,000 USDT with up to six decimal places. Each peer order covers one unit at a wholesale price of 0.000001 to 1,000,000 USDT. The supplier debits that price from the dealer’s USDT balance. Retail payments never automatically fund or convert that balance. Imported goods are sold individually, outside the cart, with no volume pricing or membership discounts. The retailer covers any coupon discount.
 

@@ -2,7 +2,8 @@ import { enableMarkets, schemaVersion as marketVersion } from '../migrations/pay
 import { confirm } from './auth.js'
 import { MIN_RETAIL, Problem, requireThat, run, tag } from './basic.js'
 import { markets } from './payment/market.js'
-import { validateRpcUrl } from './payment/transport.js'
+import { paymentHub } from './payment/hub.js'
+import { validateIndependentRpcUrl } from './payment/transport.js'
 
 const networks = { 1: 'Ethereum', 56: 'BSC', 8453: 'Base', 42161: 'Arbitrum One' }
 export const marketCatalog = Object.freeze(markets.map((m) => Object.freeze({
@@ -40,9 +41,10 @@ const rpcFor = (ctx, chainId) =>
 
 export function supported(ctx, mode, treasury, m) {
   if (treasury === m.token) return false
-  if (mode !== 'delegated') return true
   try {
-    return !!validateRpcUrl(rpcFor(ctx, m.chainId))
+    if (mode && paymentHub(mode, m) === treasury) return false
+    if (mode !== 'delegated') return true
+    return !!validateIndependentRpcUrl(rpcFor(ctx, m.chainId))
   } catch {
     return false
   }
@@ -90,7 +92,8 @@ export async function saveMarkets(ctx, shop, data) {
 
 export function requestedMarket(data) {
   requireThat(!['market', 'chainId', 'chain_id', 'token', 'decimals', 'symbol', 'network', 'hub', 'route',
-    'enableMarkets', 'rpcUrl', 'ordersUrl', 'mode', 'paymentMode', 'treasury', 'channel', 'path'].some((key) =>
+    'enableMarkets', 'rpcUrl', 'ordersUrl', 'mode', 'paymentMode', 'treasury', 'channel', 'path', 'selfHub', 'selfHubs',
+    'policy', 'policyDigest', 'authorization', 'shopId', 'allowDeferred', 'registration', 'release'].some((key) =>
     Object.hasOwn(data, key)), 400, 'invalid_market')
   if (!Object.hasOwn(data, 'marketId')) return null
   requireThat(byId.has(data.marketId), 400, 'invalid_market')
@@ -99,7 +102,10 @@ export function requestedMarket(data) {
 
 export function purchaseMarket(ctx, shop, id) {
   requireThat(!!ctx.marketSchema === !!shop.markets, 409, 'market_changed')
-  if (!shop.markets && id === null) return {}
+  if (!shop.markets && id === null) {
+    requireThat(supported(ctx, shop.paymentMode, shop.treasury, defaultMarket), 409, 'market_unavailable')
+    return {}
+  }
   requireThat(id !== null, 400, 'market_required')
   const market = shop.markets?.find((m) => m.id === id)
   requireThat(market, 409, 'market_changed')

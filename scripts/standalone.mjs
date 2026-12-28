@@ -113,12 +113,15 @@ const script = build(
   {
     stdin: {
       resolveDir: root,
-      contents: `import worker from './src/index.js'
+      contents: `import worker, { MerchantQueue } from './src/d1/index.js'
+      export { MerchantQueue }
       export default (${standalone})(worker, new Map(${JSON.stringify(assets)}))`,
     },
+    external: ['cloudflare:workers'],
     banner: { js: '/*! @noble/hashes\n' + mit + '\n*/' },
   },
-  (path) => path === 'public/admin/legacy-path.js' || /^(src|migrations|node_modules\/@noble\/hashes)\/[\w/-]+\.js$/.test(path),
+  (path) => ['public/admin/legacy-path.js','public/admin/merchant-hubs.js'].includes(path) ||
+    /^(src|migrations|node_modules\/@noble\/hashes)\/[\w/-]+\.js$/.test(path),
 )
 
 if (/(?:shop|admin)_[a-f\d]{64}/i.test(script)) throw new Error('文件中发现疑似密钥，已停止导出')

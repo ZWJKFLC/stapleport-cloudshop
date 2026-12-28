@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { buyerRequirements } from './manual-fields.js'
+import { BSC_USDT, knownMarket } from './sweep-markets.js'
 import {
   adminKey,
   idPattern,
@@ -83,6 +84,10 @@ const reasons = new Map(
     unverified_payment: '未能在期限内核实付款。',
     receipt_conflict: '确认记录与已有支付凭据不一致，请核实原单。',
     payment_conflict: '收款信息不一致，已停止自动交付。',
+    policy_rejected: '超出商家授权条件或名额用尽，请核对限额归集授权。',
+    policy_inactive: '授权已暂停或失效，请核对限额归集授权。',
+    policy_changed: '授权或费用规则已变更，请重新查询限额归集授权。',
+    policy_superseded: '原归集已被替代，请按原链记录人工复核，勿重复发卡或归集。',
     duplicate_code: '上游发来的卡密重复，请联系供应商。',
     supplier_mismatch: '上游采购记录与本单不一致，请先查单。',
     amount_mismatch: '上游实际金额与供货报价不符，请先核对扣款记录。',
@@ -228,6 +233,32 @@ export async function ordersPage(ctx, id) {
   )
 }
 
+function heldPayment(order) {
+  const hold = order.collectionHold
+  const market = Object.hasOwn(order, 'market') ? knownMarket(order.market) : BSC_USDT
+  if (!market || typeof hold.expired !== 'boolean' || hold.treasury !== order.treasury ||
+      (hold.verified !== undefined && typeof hold.verified !== 'boolean') ||
+      !/^0x[\da-f]{40}$/i.test(order.treasury) || !/^0x[\da-f]{40}$/i.test(order.address) ||
+      !/^[\da-f]{32}$/.test(hold.channel) || !/^0x[\da-f]{64}$/.test(hold.path))
+    return banner('归集核账信息不完整，请先核对原订单和链上记录，勿重复发卡或归集。')
+  return stack(
+    banner(hold.verified === false
+      ? '尚未核收，请按原链记录核对迟付、少付或多付并联系买家处理，勿重复采购或归集。'
+      : hold.expired
+        ? '已核收但未交付，已超过 7 天交付期，不会自动归集。请在原链核对订单地址款项，联系买家人工处理退款，勿重复发卡或归集。'
+        : '本单已核收，交付前不会自动归集。请先核对交付和采购记录，勿重复发卡或归集。'),
+    heading('原链核账', badge('只读')),
+    facts(
+      summary('付款网络', marketName(market) + ' · 链 ID ' + market.chainId),
+      summary('代币合约', code(market.token)),
+      summary('订单地址', code(order.address)),
+      summary('原收款钱包', code(hold.treasury)),
+      summary('通道编号', code(hold.channel)),
+      summary('通道路径', code(hold.path)),
+    ),
+  )
+}
+
 function orderDetail(ctx, order, back) {
   const path = '/orders/' + validId(order.id)
   const deposit = order.source === 'deposit'
@@ -280,11 +311,14 @@ function orderDetail(ctx, order, back) {
           facts(
             summary('已归集', payment(order.swept)),
             summary('归集净额', payment(order.net)),
+            Object.hasOwn(order, 'fee') && summary('已核实归集费', payment(order.fee)),
             summary('收款钱包', code(order.treasury)),
             summary('归集交易', code(order.tx)),
           ),
-          hint('交付无需等待归集。未能单独核实的净额和归集交易显示为横线。'),
-          link('前往资金归集', '#sweep', 'right', 'text-link'),
+          order.collectionHold ? heldPayment(order) : [
+            hint('交付无需等待归集。未能单独核实的净额、费用和归集交易显示为横线。'),
+            link('前往资金归集', '#sweep', 'right', 'text-link'),
+          ],
         ),
       ),
       stack(
@@ -309,8 +343,10 @@ function orderDetail(ctx, order, back) {
             hint('各项为阶梯优惠后的小计，整单优惠码减免另计。'),
           ),
           manual && buyerRequirements(order),
-          order.deliveryExpired && banner('买家查单权限已到期，无法再从订单页取回交付内容。请核对原订单并另行处理售后。', 'warn'),
-          order.canDeliver === true &&
+          order.deliveryExpired && !order.collectionHold &&
+            banner('买家查单权限已到期，无法再从订单页取回交付内容。请核对原订单并另行处理售后。', 'warn'),
+          order.canDeliver === true && order.collectionHold?.verified !== false &&
+            (!order.collectionHold || order.collectionHold.expired === false) &&
             (manual ? sendService(ctx, order, path) : manualDelivery(ctx, order, path)),
         ),
         !deposit && ticketPanel(ctx, order.ticket, path, order.ticketExpired),

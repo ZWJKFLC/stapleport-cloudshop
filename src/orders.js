@@ -1,4 +1,5 @@
-import { purchaseMarket, requestedMarket } from './markets.js'
+import { policyAtCheckout } from '../migrations/collection-policy.js'
+import { defaultMarket, purchaseMarket, requestedMarket, supported } from './markets.js'
 import { answersInput, manualAnswer } from './manual-fields.js'
 import { salePrice } from './sale.js'
 import { referralStatement, validReferral } from './referrals.js'
@@ -108,12 +109,13 @@ async function reserve(ctx, hash, terms, ip) {
   const order = id('o_')
   const now = nowOf(ctx)
   const answer = response ? await seal(ctx, 'answer:' + order, response) : null
+  const policy = policyAtCheckout(ctx, shop, (market ?? defaultMarket).id)
   const create = sql(
     ctx.db,
     `INSERT INTO orders(id,proof,product,name,amount,price,qty,discount,coupon,origin,
-    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated,reference${market ? ',market' : ''})
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${market ? ',?' : ''}
-    WHERE ? IS NOT NULL OR EXISTS(SELECT 1 FROM products WHERE id=? AND updated=?)`,
+    supplier,upstream,sku,cost,currency,generation,payment_mode,channel,treasury,created,expires,ip,due,updated,reference${market ? ',market' : ''}${policy.columns})
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?${market ? ',?' : ''}${policy.value}
+    WHERE (? IS NOT NULL OR EXISTS(SELECT 1 FROM products WHERE id=? AND updated=?))${policy.guard}`,
     order,
     hash,
     p.id,
@@ -140,6 +142,7 @@ async function reserve(ctx, hash, terms, ip) {
     now,
     choices ?? null,
     ...(market ? [market.id] : []),
+    ...policy.args,
     choices ?? null,
     p.id,
     p.updated,
@@ -175,6 +178,7 @@ export async function deposit(ctx, dealer, data) {
   let row = await find()
   if (!row && data.action === 'topup') {
     const shop = await opened(ctx)
+    requireThat(supported(ctx, shop.paymentMode, shop.treasury, defaultMarket), 409, 'market_unavailable')
     const now = nowOf(ctx)
     const proof = await digest('deposit:' + dealer.id + ':' + ref)
     try {

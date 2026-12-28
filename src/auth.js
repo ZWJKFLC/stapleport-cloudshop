@@ -1,4 +1,5 @@
 import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
+import { hasPolicies } from '../migrations/collection-policy.js'
 import { fromVersionOne, schemaVersion as previous } from '../migrations/upgrade.js'
 import { createSchema, schemaVersion as version, upgradeRetail } from '../migrations/retail-v3.js'
 import {
@@ -53,6 +54,7 @@ async function checkSchema(ctx, meta, fingerprint) {
   }
   requireThat([previous, version, marketVersion].includes(meta?.version) && same(meta.key_tag, fingerprint), 503, 'key_mismatch')
   ctx.marketSchema = meta.version === marketVersion
+  ctx.policySchema = meta.policies === 1
   ctx.minRetail = meta.version === previous ? UNIT : MIN_RETAIL
 }
 
@@ -97,7 +99,7 @@ export async function bootstrap(ctx) {
 
 export async function ready(ctx, { upgrade = true } = {}) {
   shopSecret(ctx.env)
-  const row = await one(ctx.db, 'SELECT version,key_tag FROM app_meta WHERE id=1')
+  const row = await one(ctx.db, `SELECT version,key_tag,${hasPolicies} AS policies FROM app_meta WHERE id=1`)
   if (!upgrade) requireThat([previous, version, marketVersion].includes(row?.version), 401, 'invalid_api_key')
   await checkSchema(ctx, row, await tag(ctx, 'schema', 'v1'))
 }
@@ -121,7 +123,7 @@ export async function authorize(ctx, request) {
   try {
     valid = await one(
       ctx.db,
-      `SELECT key_tag, version FROM sessions JOIN app_meta ON app_meta.id=1
+      `SELECT key_tag,version,${hasPolicies} AS policies FROM sessions JOIN app_meta ON app_meta.id=1
       WHERE hash=? AND expires>?`,
       hash,
       nowOf(ctx),

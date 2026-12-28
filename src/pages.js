@@ -111,12 +111,15 @@ ${staticPage ? '' : `<noscript>${en ? 'Enable JavaScript to order, collect a del
 function displayData(ctx, path, shop, products) {
   const time = nowOf(ctx)
   if (!shop) return { path, time, shop: null, products: [] }
-  const { name, headline, notice, support, open } = shop
+  const { name, headline, notice, support, open, paymentModeRequired } = shop
   const logo = imageOf(shop, true)
   return {
     path,
     time,
-    shop: { name, headline, notice, support, open, markets: shop.markets, theme: shop.theme, logo: logo?.url, logoAlt: logo?.alt },
+    shop: {
+      name, headline, notice, support, open, paymentModeRequired,
+      markets: shop.markets, theme: shop.theme, logo: logo?.url, logoAlt: logo?.alt,
+    },
     products: products.map((p) => ({
       id: p.id,
       stock: p.stock,
@@ -263,6 +266,14 @@ export async function page(ctx, path) {
       status: 404,
       display: displayData(ctx, path, shop, []),
       body: `<main class="stack"><a href="/">${escapeHtml(shop.name)}</a><h1>商品已下架或不存在</h1></main>`,
+    })
+  if (ctx.quick && shop.paymentModeRequired)
+    return html({
+      title: '商店尚未开张 · CloudShop',
+      quick: true,
+      display: displayData(ctx, path, shop, []),
+      body: '<main class="stack"><h1>商店尚未开张</h1><p>店主请进入后台认领店铺，备份管理钥匙并选择收款方案，再上架商品。</p>' +
+        '<p><a class="btn primary" href="/admin">前往后台开店</a></p></main>',
     })
   const render = productId ? productPage : catalogPage
   const visibleHelp = en ? englishHelp : articles

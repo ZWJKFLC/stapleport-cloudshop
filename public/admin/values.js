@@ -25,6 +25,7 @@ const messages = new Map(
     telegram_code: '配对码有误，请核对私聊中收到的 6 位数字。',
     telegram_mismatch: '机器人 Token 或店铺域名已变更，请先断开原连接，再重新配对。',
     rpc_required: '请先在 Cloudflare 里配置 SHOP_RPC_URL，或选择其他收款方案。',
+    payment_mode_required: '请先选择收款方案，再继续开店。',
     invalid_payment_mode: '收款方案无效，请刷新后重新选择。',
     invalid_market: '请核对收款网络与币种，保留 BSC USDT，并确认收款钱包可用。',
     market_unavailable: '收款方案与所选网络、币种不匹配。使用委托收款时，请先为每条已开通的网络配置独立 RPC。',
@@ -98,9 +99,9 @@ export const keyPattern = /^admin_[\da-f]{64}$/
 export const refPattern = /^[\da-f]{32}$/
 
 export const modeNames = new Map([
-  ['hosted', '官方托管'],
   ['direct', '钱包直连'],
   ['delegated', '自托管或第三方委托'],
+  ['hosted', '官方托管'],
 ])
 
 export function paymentMode(value, configured) {

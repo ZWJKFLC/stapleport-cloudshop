@@ -216,7 +216,7 @@ export function quickLogin(app, ctx, expired) {
       div(
         'safety',
         icon('shield'),
-        hint(demo ? '请勿转发或截图。' : '请勿转发或截图。稍后可在「店铺设置」连接 Telegram 机器人。'),
+        hint(demo ? '请勿转发或截图。' : '请勿转发或截图。首次开店需在登录后选择收款方案。稍后可在「店铺设置」连接 Telegram 机器人。'),
       ),
     )
     panel.querySelector('h1').focus()

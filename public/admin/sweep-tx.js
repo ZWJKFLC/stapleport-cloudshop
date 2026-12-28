@@ -1,5 +1,6 @@
 import { idPattern } from './values.js'
 import { BSC_USDT, knownMarket, marketCatalog } from './sweep-markets.js'
+import { pinnedHub } from './merchant-hubs.js'
 
 export const HUB = '0x16c171e909c29d86267150f004bdd26a6b0d2743'
 export const USDT = BSC_USDT.token
@@ -33,6 +34,21 @@ export function sweepMarket(item) {
   const market = Object.hasOwn(item, 'market') && knownMarket(item.market)
   check(market, marketError)
   return market
+}
+
+function sweepHub(item, market) {
+  if (!('selfHub' in item)) return HUB
+  const issue = '无法确认商家自有 Hub。请核对订单、网络和本店固定的归集合约地址。'
+  check(Object.hasOwn(item, 'selfHub') && Object.hasOwn(item, 'paymentMode') &&
+    (item.paymentMode === 'direct' || item.paymentMode === 'delegated'), issue)
+  let hub
+  try {
+    hub = pinnedHub(market.chainId, item.selfHub)
+  } catch {
+    throw new SweepError(issue)
+  }
+  check(hub !== HUB && hub !== USDT && !marketCatalog.some((m) => market.chainId === m.chainId && m.token === hub), issue)
+  return hub
 }
 
 export function units(text, decimals = 18) {
@@ -72,14 +88,17 @@ export function sweepGroup(rows) {
   check(Array.isArray(rows) && rows.length > 0 && rows.length <= LIMIT, '请选择 1 至 10 笔订单。')
   const treasury = address(rows[0]?.treasury)
   const market = sweepMarket(rows[0])
+  const hub = sweepHub(rows[0], market)
+  check(hub !== treasury, '收款国库不能是归集合约。')
   let total = 0n
   let received = 0n
   const entries = rows.map((item) => {
     check(address(item?.treasury) === treasury, '每笔交易仅支持一个国库。')
     check(sweepMarket(item) === market, '每笔交易仅支持同一网络、同一代币合约。')
+    check(sweepHub(item, market) === hub, '每笔交易仅支持同一个归集合约。')
     check(typeof item.id === 'string' && idPattern.test(item.id))
     const source = address(item.address)
-    check(![treasury, HUB, market.token, USDT].includes(source))
+    check(![treasury, HUB, hub, market.token, USDT].includes(source))
     const balance = units(item.balance, market.decimals)
     const paid = units(item.swept, market.decimals)
     const income = units(item.received, market.decimals)
@@ -89,6 +108,7 @@ export function sweepGroup(rows) {
     return {
       id: item.id,
       market,
+      ...(hub !== HUB && { selfHub: hub, paymentMode: item.paymentMode }),
       address: source,
       path: asHash(item.path),
       balance: item.balance,
@@ -100,7 +120,7 @@ export function sweepGroup(rows) {
   check(received <= MAX && unique(entries.map((r) => r.id)) && unique(entries.map((r) => r.address)))
   const paths = entries.map((r) => r.path)
   const data = encodeSweep(treasury, paths, market)
-  return { market, treasury, paths, total, received, entries, data }
+  return { market, hub, treasury, paths, total, received, entries, data }
 }
 
 export function totalsCall({ market, treasury, paths }) {
@@ -137,7 +157,7 @@ export function settlement(receipt, group) {
   const { market, treasury, total, paths, entries } = group
   const confirmed = new Set()
   const expected = new Map(entries.map((r) => [topic(r.address), '0x' + word(units(r.balance, market.decimals))]))
-  const hub = topic(HUB)
+  const hub = topic(group.hub)
   const dest = topic(treasury)
   const event = '0x' + word(total).repeat(2) + word(0) + word(128) + array(paths)
   let lean = false
@@ -156,7 +176,7 @@ export function settlement(receipt, group) {
     )
     const [kind, from, to] = log.topics.map((value) => value.toLowerCase())
     const source = address(log.address)
-    if (source === HUB && kind === EVENT) {
+    if (source === group.hub && kind === EVENT) {
       if (
         lean ||
         log.topics.length !== 3 ||

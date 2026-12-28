@@ -1,9 +1,10 @@
 import { api } from './api.js'
+import { bpsToPercent, percentToBps, smallOrder } from './policy-limits.js'
 import { BSC_USDT, knownMarket } from './sweep-markets.js'
 import { marketName, marketSymbol, message, money } from './values.js'
 import {
   badge, banner, code, control, div, el, facts, field, fieldError, fold, form, hint, label,
-  read, row, stack, submit, summary,
+  link, read, row, stack, submit, summary,
 } from './ui.js'
 
 const liveStates = new Map([
@@ -28,7 +29,6 @@ const positive = (value) => Number.isSafeInteger(value) && value > 0
 const instant = (value) => positive(value) && Number.isFinite(new Date(value).getTime())
 const bps = (value) => positive(value) && value <= 10000
 const percent = (value) => Math.floor(value / 100) + '.' + String(value % 100).padStart(2, '0') + '%'
-const share = (value) => /^[1-9]\d{0,4}$/.test(value) && bps(Number(value)) ? Number(value) : null
 
 function units(value, decimals = 6) {
   if (typeof value !== 'string' || !/^(0|[1-9]\d{0,77})(?:\.\d{1,18})?$/.test(value)) return null
@@ -68,6 +68,11 @@ function validPreview(quote, market, input) {
     return false
   const fee = value('totalFee')
   if (!value('cost') || fee !== value('cost') + value('reserve') + value('markup')) return false
+  if (market.chainId === 42161) {
+    const data = units(quote.arbitrum?.l1Data, market.decimals)
+    const execution = units(quote.arbitrum?.execution, market.decimals)
+    if (data === null || execution === null || execution + data !== value('cost')) return false
+  } else if (Object.hasOwn(quote, 'arbitrum')) return false
   if (quote.reason === 'absolute_cap' ? quote.minimum !== null : !units(quote.minimum)) return false
   if (quote.reason !== 'ok') return quote.estimatedNet === null
   const gross = units(input.amount, market.decimals)
@@ -84,6 +89,7 @@ function previewResult(quote, market, input) {
   if (quote?.state !== 'quoted' || !validPreview(quote, market, input))
     return hint('暂时无法核对试算报价，请稍后再试。')
   const price = (value) => money(value, marketSymbol(market))
+  const portion = (value) => value === '0' ? '<' + price('0.000001') : price(value)
   const ok = quote.reason === 'ok'
   return stack(
     row(label('下发规则试算'), badge('规则版本 ' + quote.version)),
@@ -101,6 +107,8 @@ function previewResult(quote, market, input) {
       '费用明细与试算条件',
       facts(
         summary('链上成本', price(quote.cost)),
+        quote.arbitrum && summary('其中 L2 执行费', portion(quote.arbitrum.execution)),
+        quote.arbitrum && summary('其中 L1 数据费', portion(quote.arbitrum.l1Data)),
         summary('执行缓冲', price(quote.reserve)),
         summary('加价', price(quote.markup)),
         summary('单笔费用上限', price(quote.maxFee)),
@@ -109,6 +117,7 @@ function previewResult(quote, market, input) {
         summary('规则最低订单额', price(quote.minGross)),
         summary('报价区块', '#' + quote.block),
       ),
+      quote.arbitrum && hint('L2 执行费和 L1 数据费按网络费占比分摊，已计入链上成本。实际扣费以归集回执为准。'),
       hint('规则与本次输入同时适用。单笔费用上限取较低值，最低净收取较高值。'),
     ),
   )
@@ -119,15 +128,18 @@ export function collectionEstimate(ctx) {
   if (!shop || !paymentMarkets) return null
   const title = '试算自动归集门槛'
   if (shop.paymentMode !== 'hosted') {
-    return fold(title, hint(shop.paymentMode === 'direct'
-      ? '钱包直连由你签名归集并自行支付链上费用，无需查询官方自动归集门槛。'
-      : '委托收款的归集和费用需另行约定，无需查询官方自动归集门槛。'))
+    return fold(
+      title,
+      hint('钱包直连和委托收款无需查询官方门槛。你可手动归集，或在自有 Worker 上启用自动归集并设置延后条件，链上费用由独立的 Gas 钱包支付。'),
+      link('查看资金归集', '#sweep', 'wallet', 'text-link'),
+    )
   }
   const { choices, enabled } = paymentMarkets
   if (!Array.isArray(choices) || !choices.every(knownMarket) || !Array.isArray(enabled) ||
     !choices.some((item) => item.id === BSC_USDT.id)) return null
   const markets = new Map(choices.map((item) => [item.id, knownMarket(item)]))
   const decimal = { inputmode: 'decimal', maxlength: 15, autocomplete: 'off' }
+  const priceUnit = el('span')
   const feeUnit = el('span')
   const netUnit = el('span')
   const ratio = el('span', { 'aria-live': 'polite' })
@@ -136,9 +148,7 @@ export function collectionEstimate(ctx) {
     '本次试算上限',
     hint('只用于本次试算，不会保存，也不会改变当前官方门槛。'),
     field('单笔费用上限', 'maxFee', { ...decimal, value: '0.02', suffix: feeUnit }),
-    field('费用占比上限', 'maxBps', {
-      value: '150', suffix: '基点', maxlength: 5, inputmode: 'numeric', autocomplete: 'off',
-    }, ratio),
+    field('费用占比上限', 'maxPercent', { ...decimal, value: '1.5', suffix: '%' }, ratio),
     field('最低净收', 'minNet', { ...decimal, value: '0.08', suffix: netUnit }),
   )
   const output = el('div', { role: 'status', 'aria-live': 'polite' })
@@ -156,11 +166,19 @@ export function collectionEstimate(ctx) {
     clear()
     if (previous) output.replaceChildren(hint('参数已更改，请重新试算。'))
     const market = markets.get(read(target, 'marketId'))
-    feeUnit.textContent = netUnit.textContent = market ? marketSymbol(market) : ''
+    priceUnit.textContent = feeUnit.textContent = netUnit.textContent = market ? marketSymbol(market) : ''
     token.replaceChildren()
     if (market) token.append(hint('链 ID ' + market.chainId + ' · 代币合约'), code(market.token))
-    const value = share(read(target, 'maxBps'))
-    ratio.textContent = (value ? value + ' 基点等于 ' + percent(value) + '。' : '') + '请输入 1 至 10,000 的整数。'
+    const value = percentToBps(read(target, 'maxPercent'))
+    ratio.textContent = value ? value + ' 基点等于 ' + percent(value) + '。' : '请输入 0.01 至 100，最多两位小数。'
+  }
+  function smallExample() {
+    control(target, 'amount').value = smallOrder.sampleAmount
+    control(target, 'maxFee').value = smallOrder.maxFee
+    control(target, 'minNet').value = smallOrder.minNet
+    control(target, 'maxPercent').value = bpsToPercent(smallOrder.maxBps)
+    limits.open = true
+    changed()
   }
   async function run() {
     if (ctx.demo) return
@@ -169,7 +187,7 @@ export function collectionEstimate(ctx) {
     const market = markets.get(read(target, 'marketId'))
     const input = {
       marketId: market?.id, amount: read(target, 'amount'), maxFee: read(target, 'maxFee'),
-      maxBps: share(read(target, 'maxBps')), minNet: read(target, 'minNet'),
+      maxBps: percentToBps(read(target, 'maxPercent')), minNet: read(target, 'minNet'),
     }
     if (!market) return fieldError(target, '请重新选择网络与币种。')
     if (!validAmount(input.amount, 100000n))
@@ -177,7 +195,7 @@ export function collectionEstimate(ctx) {
     if (!validAmount(input.maxFee, 1n) || !validAmount(input.minNet, 0n) || !input.maxBps) {
       limits.open = true
       return fieldError(target, !input.maxBps
-        ? '费用占比须为 1 至 10,000 的整数基点。'
+        ? '费用占比须为 0.01% 至 100%，最多两位小数。'
         : '单笔费用上限至少为 0.000001，最低净收可为 0。两者最大为 10,000,000，最多 6 位小数。')
     }
     const current = () => request === revision && target.isConnected
@@ -236,12 +254,15 @@ export function collectionEstimate(ctx) {
         [item.id, marketName(item) + (enabled.includes(item.id) ? '' : '（未开通）')]),
     }),
     token,
-    field('订单标价', 'amount', { ...decimal, value: '0.1', suffix: 'USDT' }, '按所选币种的相同面额试算。'),
+    field('订单标价', 'amount', { ...decimal, value: '0.1', suffix: priceUnit }, '按所选币种的相同面额试算。'),
     limits,
-    row(submit('试算归集门槛', 'coins', '')),
+    row(
+      submit('试算归集门槛', 'coins', ''),
+      el('button', { type: 'button', class: 'button', id: 'estimate-small', onclick: smallExample }, '填入 0.1 U 小单示例'),
+    ),
     output,
   )
-  for (const name of ['marketId', 'amount', 'maxFee', 'maxBps', 'minNet']) {
+  for (const name of ['marketId', 'amount', 'maxFee', 'maxPercent', 'minNet']) {
     control(target, name).addEventListener('input', changed)
     control(target, name).addEventListener('change', changed)
   }

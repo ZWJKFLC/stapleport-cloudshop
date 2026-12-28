@@ -36,7 +36,7 @@ function installView(expected) {
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(box.value)
-      target.textContent = '已复制完整程序。粘贴到新 Worker 的代码编辑器，再点部署。'
+      target.textContent = '已复制完整程序。请核对目标 Worker，粘贴完整代码后再部署。'
     } catch {
       expose()
       target.textContent = '已选中程序，请按 Ctrl+C 或 ⌘C 复制。'
@@ -86,7 +86,8 @@ const styles = `
 .ks-guide li {overflow-wrap:anywhere}
 .ks-guide ol code {font-weight:700}
 `
-const markup = `<ol>
+const markup = `<p>下列步骤用于新店。已有 D1 店铺请先备份，在原 Worker 只替换完整程序，保留数据库绑定、密钥和定时任务。</p>
+<ol>
   <li>在 <b>Workers &amp; Pages</b> 创建新 Worker，选择 <b>Start with Hello World!</b> 并部署。</li>
   <li>创建独立的 D1 数据库，在 Worker 的 <b>Bindings</b> 中绑定为 <code>DB</code>。</li>
   <li>在 <b>Settings → Variables and Secrets</b> 添加类型为 Secret 的 <code>SHOP_KEY</code>，填入完整的 <code>shop_</code> 密钥并保存。</li>
@@ -106,7 +107,7 @@ let html = (template.slice(0, start) + markup + login)
   .replace('数字商店开店向导', '开一家数字商店')
   .replace(
     '在本机生成密钥，将店铺部署到自己的 Cloudflare 账号，再登录开店。',
-    `内置 ${version} 手动 D1 版，无需 Git 或 Telegram。生成密钥和复制程序都在本机完成。`,
+    `内置 CloudShop ${version} 手动 D1 版。无需 Git 或 Telegram。生成密钥和复制程序都在本机完成。`,
   )
   .replace('</style>', () => styles + '</style>')
   .replace('</script>', () => `\n;(${installView.toString()})("${fingerprint}")\n</script>`)

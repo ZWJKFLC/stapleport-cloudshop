@@ -1,5 +1,6 @@
-import { DurableObject } from 'cloudflare:workers'
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
 import { handle, tick } from './index.js'
+import { merchantExchange } from './merchant/queue.js'
 import { walletClaim } from './wallet-claim.js'
 import { initialize } from './quick.js'
 import { sqlite } from './sqlite.js'
@@ -8,6 +9,12 @@ export { ShopVault } from './vault.js'
 
 const name = 'store'
 const minute = 60_000
+
+export class MerchantQueue extends WorkerEntrypoint {
+  exchange(input) {
+    return this.env.SHOP_STORE.getByName(name).merchantExchange(input)
+  }
+}
 
 export class ShopStore extends DurableObject {
   constructor(state, env) {
@@ -62,6 +69,11 @@ export class ShopStore extends DurableObject {
       return handle(request, { DB: this.#db }, { quick: true, setupError })
     }
     return handle(request, runtime.env, runtime.options)
+  }
+
+  async merchantExchange(input) {
+    const { env, options } = await this.#load()
+    return merchantExchange(env, input, options)
   }
 
   async alarm() {

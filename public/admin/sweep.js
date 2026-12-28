@@ -38,11 +38,14 @@ import {
 } from './sweep-tx.js'
 import { previewSweep, requireProvider, verifySweep } from './sweep-wallet.js'
 import { forgetSweep, pendingSweep, sendSweep } from './sweep-pending.js'
+import { checkManualOrders, merchantLocked, merchantRoute } from './merchant-locks.js'
 
 const network = (market) => marketName(market) + ' · 链 ID ' + market.chainId
 const amount = (sum, market) => money(decimal(sum, market.decimals), marketSymbol(market))
 const total = (rows, market) => rows.reduce((sum, entry) => sum + units(entry.balance, market.decimals), 0n)
-const selfSweepNotice = 'SelfSweep 参数仅支持 BSC USDT。此网络和代币尚未验证兼容性，请使用钱包手动归集。'
+const selfSweepNotice = 'SelfSweep 参数仅支持 BSC USDT。此处可用钱包手动归集，直连和委托订单也可另行设置商家自动归集。'
+const selfHubNotice = '旧版 SelfSweep 不支持商家自有 Hub。请使用钱包手动归集。若此合约仍为当前配置，也可启用商家自动归集。'
+const hubInfo = (hub) => summary(hub === HUB ? '归集合约' : '商家自有 Hub', code(hub))
 const issue = (error) => (error instanceof SweepError ? error.message : message(error))
 const results = {
   pending: '交易尚未最终确认。请稍后查看，避免重复归集。',
@@ -65,7 +68,9 @@ export async function refreshOrders(entries, post = api) {
 }
 
 export function selfSweepConfig(entries) {
-  const { treasury, market } = sweepGroup(entries)
+  const { treasury, market, hub } = sweepGroup(entries)
+  check(!entries.some(merchantLocked), '自动归集中的订单不能导出，请先核对自动归集记录。')
+  check(hub === HUB, selfHubNotice)
   check(market === BSC_USDT, selfSweepNotice)
   const channels = entries.map((entry) => entry.channel)
   check(
@@ -95,7 +100,7 @@ function review({ group, from, estimate, gasPrice, fee, gasLimit, logic, height 
       ),
       base && banner('上述执行费未含 Base 的 L1 数据费和运营费。请在钱包核对总费用。'),
       hint('签名钱包用 ' + native + ' 支付网络费。Gas 限额预留 20% 余量。请核对钱包中的网络、费用和合约地址。'),
-      div('tight', hint('调用 collectLean 的合约'), code(HUB)),
+      div('tight', hint(group.hub === HUB ? '调用 collectLean 的合约' : '调用 collectLean 的商家自有 Hub'), code(group.hub)),
       fold(
         '交易参数和通道',
         facts(
@@ -171,6 +176,7 @@ function pendingPanel(ctx, item) {
           stack(
             row(badge(network(market)), label(amount(group.total, market))),
             div('tight', hint('代币合约'), code(market.token)),
+            facts(hubInfo(group.hub)),
             code(group.treasury),
             banner(
               '请先在钱包核实交易已取消、已替换并最终确认，或确实未发送。若仍在等待，请勿解除本机保护。',
@@ -199,6 +205,7 @@ function pendingPanel(ctx, item) {
       hint(item.entries.length + ' 笔 · ' + timestamp(item.at)),
     ),
     div('tight', hint('代币合约'), code(market.token)),
+    facts(hubInfo(group.hub)),
     div('tight', hint('国库地址'), code(group.treasury), hint('签名钱包'), code(item.from)),
     !item.hash && banner('钱包尚未返回有效哈希，请检查钱包活动，勿重复发起。'),
     hash,
@@ -220,7 +227,11 @@ function orderChoice(item, input, market) {
         input,
         div('tight', label(item.name), row(code(id), hint(timestamp(item.createdAt)))),
       ),
-      row(badge(modeNames.get(item.paymentMode) ?? '待核对'), label(money(item.balance, symbol))),
+      row(
+        merchantLocked(item) && badge('自动归集已锁定', 'amber'),
+        badge(modeNames.get(item.paymentMode) ?? '待核对'),
+        label(money(item.balance, symbol)),
+      ),
     ),
     fold(
       '查看通道',
@@ -237,8 +248,9 @@ function orderChoice(item, input, market) {
   )
 }
 
-function groupPanel(ctx, { treasury, market, rows }, blocked) {
-  const selected = () => rows.filter((_, index) => checks[index].checked)
+function groupPanel(ctx, { treasury, market, hub, rows }, blocked, path) {
+  const available = rows.filter((item) => !merchantLocked(item))
+  const selected = () => rows.filter((item, index) => !merchantLocked(item) && checks[index].checked)
   const controls = el('fieldset', { class: 'stack' })
   const info = label('')
   const report = el('div', { role: 'status' })
@@ -246,11 +258,12 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
     el('input', { type: 'checkbox', 'aria-label': '选择订单 ' + item.id, onchange: update }),
   )
   const all = button(
-    rows.length <= LIMIT ? '全选本组' : '选前 10 笔',
+    available.length <= LIMIT ? '全选本组' : '选前 10 笔',
     null,
     () => {
+      const batch = new Set(available.slice(0, LIMIT))
       checks.forEach((box, i) => {
-        box.checked = i < LIMIT
+        box.checked = batch.has(rows[i])
       })
       update()
     },
@@ -279,23 +292,28 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
       controls.disabled = false
     }
   })
-  const config = button(
+  const config = act(
     '自托管参数',
     'copy',
-    () => {
+    async () => {
+      controls.disabled = true
       try {
-        const values = selfSweepConfig(selected())
+        const entries = selected()
+        if (entries.some((entry) => entry.merchantLocked === false)) await checkManualOrders(entries, path)
+        const values = selfSweepConfig(entries)
         report.replaceChildren(
           panel(
             heading('SelfSweep 参数'),
             hint(
-              '仅含本次勾选的通道。新增订单需更新列表，另行配置 USDT 阈值和执行钱包。请勿同时发起手动归集。',
+              '仅含本次勾选的通道。新增订单需更新列表，另行配置 USDT 阈值和执行钱包。请勿同时手动归集或启用其他自动归集。',
             ),
             Object.entries(values).map(([name, value]) => copyLine(name, value)),
           ),
         )
       } catch (error) {
         report.replaceChildren(banner(issue(error), 'bad'))
+      } finally {
+        controls.disabled = false
       }
     },
     'quiet',
@@ -310,9 +328,15 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
         const storage = window.localStorage
         check(!pendingSweep(storage), '本机有待核对的归集交易。请刷新后检查钱包记录。')
         report.replaceChildren(banner('正在核对权限、余额和预估网络费…', 'neutral'))
-        const plan = await previewSweep(wallet, selected())
+        const entries = selected()
+        const plan = await previewSweep(wallet, entries)
         const active = () => controls.isConnected && window.ethereum === wallet
-        const item = await sendSweep(plan, { storage, approve: review, active })
+        const approve = async (preview) => {
+          if (!await review(preview)) return false
+          await checkManualOrders(entries, path)
+          return true
+        }
+        const item = await sendSweep(plan, { storage, approve, active })
         if (!item) return report.replaceChildren(banner('已取消，未发起交易。', 'neutral'))
         if (item.unrecorded && item.hash) {
           report.replaceChildren(
@@ -335,9 +359,10 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
     info.textContent = '已选 ' + chosen.length + ' 笔 · ' + amount(total(chosen, market), market)
     preview.disabled = blocked || !chosen.length
     refresh.disabled = clear.disabled = !chosen.length
-    config.disabled = market !== BSC_USDT || !chosen.length
-    checks.forEach((box) => {
-      box.disabled = !box.checked && chosen.length >= LIMIT
+    config.disabled = hub !== HUB || market !== BSC_USDT || !chosen.length
+    all.disabled = !available.length
+    checks.forEach((box, index) => {
+      box.disabled = merchantLocked(rows[index]) || (!box.checked && chosen.length >= LIMIT)
     })
     report.replaceChildren()
   }
@@ -349,7 +374,7 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
       rows.map((item, i) => orderChoice(item, checks[i], market)),
     ),
     div('spread', config, row(refresh, preview)),
-    ...(market === BSC_USDT ? [] : [hint(selfSweepNotice)]),
+    ...(hub !== HUB ? [hint(selfHubNotice)] : market === BSC_USDT ? [] : [hint(selfSweepNotice)]),
     report,
   )
   const current = address(ctx.data.shop.treasury) === treasury
@@ -358,25 +383,32 @@ function groupPanel(ctx, { treasury, market, rows }, blocked) {
     facts(
       summary(current ? '当前国库' : '历史国库', code(treasury)),
       summary('代币合约', code(market.token)),
+      hubInfo(hub),
       summary('网络费币种', nativeSymbol(market)),
     ),
     !current && banner('这些订单仍会归集到下单时的国库，请核对地址。'),
+    available.length < rows.length && banner([
+      '自动归集已锁定 ' + (rows.length - available.length) + ' 笔。需要手动处理时先暂停自动归集，已提交的交易须等核对完成。',
+      link('查看自动归集', '#' + merchantRoute(market.id), 'right', 'text-link'),
+    ]),
     controls,
   )
 }
 
 export async function sweepPage(ctx) {
+  if (ctx.params.get('merchant') === '1') return (await import('./merchant-panel.js')).merchantPanel(ctx)
   const cursor = ctx.params.get('cursor')
   const query = cursor && cursor.length <= 512 ? '?' + new URLSearchParams({ cursor }) : ''
-  const { rows, next } = await api('/sweep' + query)
+  const path = '/sweep' + query
+  const { rows, next } = await api(path)
   const groups = new Map()
   const balances = new Map()
   const invalid = []
   for (const item of rows) {
     try {
-      const { treasury, market, total } = sweepGroup([item])
-      const key = market.id + '/' + treasury
-      if (!groups.has(key)) groups.set(key, { treasury, market, rows: [] })
+      const { treasury, market, total, hub } = sweepGroup([item])
+      const key = market.id + '/' + treasury + '/' + hub
+      if (!groups.has(key)) groups.set(key, { treasury, market, hub, rows: [] })
       groups.get(key).rows.push(item)
       balances.set(market, (balances.get(market) ?? 0n) + total)
     } catch (error) {
@@ -394,7 +426,8 @@ export async function sweepPage(ctx) {
     )
   }
   return stack(
-    titleBar('资金归集', '足额核收后即可发货。可稍后分批归集，也可继续接单。'),
+    titleBar('资金归集', '足额核收后即可发货。可稍后分批归集，也可继续接单。',
+      link('商家自动归集', '#' + merchantRoute(), 'settings')),
     pending,
     invalid,
     rows.length
@@ -402,9 +435,9 @@ export async function sweepPage(ctx) {
           heading('本页待归集', label(groups.size + ' 组')),
           balances.size > 0 &&
             facts([...balances].map(([market, sum]) => summary(marketName(market), amount(sum, market)))),
-          groups.size > balances.size && hint('以上按网络和代币汇总，包含不同国库。请在各组分别核对收款地址。'),
+          groups.size > balances.size && hint('以上按网络和代币汇总，可能包含不同国库或归集合约。请在各组分别核对地址。'),
           invalid.length > 0 && hint('金额仅包含已核对网络、代币和通道的订单。'),
-          hint('每次选择同一网络、代币合约和国库的 1 至 10 笔。手动归集的协议费和垫付额均为 0，签名钱包另付网络费。'),
+          hint('每次选择同一网络、代币合约、归集合约和国库的 1 至 10 笔。手动归集的协议费和垫付额均为 0，签名钱包另付网络费。'),
           hint('官方或自托管服务可能已归集。先复查所选订单，再决定是否使用钱包。'),
         )
       : panel(
@@ -415,7 +448,7 @@ export async function sweepPage(ctx) {
             link('查看订单', '#orders', 'receipt'),
           ),
         ),
-    [...groups.values()].map((group) => groupPanel(ctx, group, !!pending)),
+    [...groups.values()].map((group) => groupPanel(ctx, group, !!pending, path)),
     (cursor || next) &&
       div(
         'row end',

@@ -314,7 +314,7 @@ export async function deadlineEvidence(client, invoice, latest) {
   return { ...checkpoint(low), deadlineReceived: prior.received.toString() }
 }
 
-export async function receiptDetails(client, invoice, snapshot, tx) {
+export async function receiptDetails(client, invoice, snapshot, tx, execution) {
   const [receipt, chain] = await client.rpc([
     ['eth_getTransactionReceipt', [tx]], ...(client.market ? [chainQuery] : []),
   ])
@@ -330,6 +330,8 @@ export async function receiptDetails(client, invoice, snapshot, tx) {
       Number(receipt.blockNumber) <= snapshot.block,
   )
   const { inbound, net } = settlement(receipt, invoice, !!client.market)
+  if (execution) requireValue(execution.block === Number(receipt.blockNumber) &&
+    execution.blockHash === receipt.blockHash.toLowerCase())
   const atHead = receipt.blockNumber === snapshot.head.number
   const [block, ...other] = await client.rpc([
     header(receipt.blockNumber),

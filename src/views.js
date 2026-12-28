@@ -3,7 +3,7 @@ import { canClaim } from './loyalty.js'
 import { all, amount, nowOf, one, requireThat, run, safeId, seal, text, unseal, WEEK } from './basic.js'
 import { coupons, deliveredCodes, getShop, listProducts, rpcConfigured } from './catalog.js'
 import { suppliers } from './vendors.js'
-import { settlement, parseCursor } from './settlement.js'
+import { collectionHold, settlement, parseCursor } from './settlement.js'
 import { dealers } from './peer.js'
 import { BASKET, basketItems, isBasket } from './basket.js'
 import { orderOptions } from './delivery.js'
@@ -179,6 +179,8 @@ export async function detail(ctx, row) {
     order: {
       ...summary(ctx, row),
       ...paymentInfo(row),
+      ...collectionHold(ctx, row),
+      ...(row.collection_policy && { fee: row.net == null ? null : amount(BigInt(row.accepted) - BigInt(row.net), 18) }),
       ...(items ? { items, quantity: items.reduce((n, i) => n + i.quantity, 0) } : await orderOptions(ctx, row)),
       price: amount(row.price),
       discount: amount(row.discount),

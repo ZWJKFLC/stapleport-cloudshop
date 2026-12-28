@@ -61,8 +61,17 @@ function evaluate(row, market, gross, bounds, now) {
   verify(valid(row.block) && valid(from) && valid(to) && from * 1000 <= now + 5000 &&
     to > from && to - from <= 300 && to * 1000 > now)
   const gas = units(row.gas_units)
-  verify(gas >= 21000n && gas <= 30000000n && units(row.gas_price_wei) > 0n)
-  verify(units(row.extra_fee_wei) === 0n || chainId === 8453)
+  const bid = units(row.gas_price_wei, true)
+  const extra = units(row.extra_fee_wei)
+  const network = gas * bid + extra
+  verify(gas >= 21000n && gas <= 30000000n && network < 1n << 256n)
+  if (chainId === 42161) {
+    verify(row.l1_source === 'arbGasInfoEstimate' && units(row.l1_fee_wei, true) === extra &&
+      units(row.l1_gas, true) * bid === extra)
+  } else {
+    verify((chainId === 8453 || extra === 0n) &&
+      ['l1_source', 'l1_fee_wei', 'l1_gas'].every((key) => !Object.hasOwn(row, key)))
+  }
   const debit = units(row.total_fee, true)
   const cost = units(row.cost, true)
   const reserve = units(row.reserve)
@@ -77,9 +86,11 @@ function evaluate(row, market, gross, bounds, now) {
   const reason = debit > maxFee ? 'absolute_cap' : gross < minGross ? 'min_gross'
     : gross < minNet + debit ? 'min_net' : gross * bounds.maxBps < debit * scale ? 'share_cap' : 'ok'
   const display = (n) => amount(n, decimals)
+  const dataCost = (cost * extra + network / 2n) / network
   return {
     state: 'quoted', version: row.rule_version, quotedAt: from * 1000, expiresAt: to * 1000, block: row.block,
-    cost: display(cost), reserve: display(reserve), markup: display(markup), totalFee: display(debit),
+    networkWei: network.toString(), cost: display(cost), reserve: display(reserve), markup: display(markup), totalFee: display(debit),
+    ...(chainId === 42161 && { arbitrum: { execution: display(cost - dataCost), l1Data: display(dataCost) } }),
     maxFee: display(maxFee), minGross: display(minGross), minNet: display(minNet),
     minimum: reason === 'absolute_cap' ? null : amount(ceil(minimum, quantum)),
     estimatedNet: reason === 'ok' ? display(gross - debit) : null, reason,
