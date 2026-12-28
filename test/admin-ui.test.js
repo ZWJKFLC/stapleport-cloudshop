@@ -146,7 +146,7 @@ test('incomplete or unrecognized self-check results cannot be presented as healt
 
 test('retail, coupon and wholesale fields use precise USDT limits', () => {
   for (const value of ['1', '4.000001', '1000000.000000']) assert.equal(amount(value), value)
-  for (const value of [1, '-5', '1e3', '.5', '0.999999', '1.0000001', '1000000.000001', '01', ' 1', '1 ']) {
+  for (const value of [1, '-5', '1e3', '.5', '0.099999', '1.0000001', '1000000.000001', '01', ' 1', '1 ']) {
     invalid(() => amount(value), 'invalid_amount')
   }
   for (const kind of ['discount', 'wholesale']) {
@@ -166,8 +166,8 @@ test('USDT pricing applies markup and fixed additions once, with no currency con
     raised: 0,
   })
   assert.deepEqual(batchPricing(items, 'USDT', { flat: '0.012345' }), {
-    prices: ['2.012345', '14.912345', '1'],
-    raised: 1,
+    prices: ['2.012345', '14.912345', '0.512345'],
+    raised: 0,
   })
   assert.deepEqual(items, before)
 })
@@ -253,7 +253,7 @@ test('catalogue preserves cost, currency and both upstream IDs without inferring
   assert.equal(belowCost('7', item), false)
   assert.equal(belowCost('7', { currency: 'USDT', price: '7.000000000000000001' }), true)
   assert.equal(belowCost('7', { currency: 'USDT', price: '7.000000000000000000' }), false)
-  invalid(() => offerPayload(item, '0.7', fields), 'invalid_amount')
+  invalid(() => offerPayload(item, '0.07', fields), 'invalid_amount')
 })
 
 test('only supplier items show stock checks and actionable issue messages', () => {

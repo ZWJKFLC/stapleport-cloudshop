@@ -62,7 +62,7 @@ function receipt({ paths = [path], inbound = due, total = due, payout = net } = 
   }
 }
 
-function fixture() {
+function fixture(price = amount, expected = due, payout = net) {
   const f = {
     calls: [],
     now: createdAt + 20000,
@@ -77,7 +77,7 @@ function fixture() {
       wallet_address: address,
       created_at: { ms: createdAt },
       expires_at: { ms: expiresAt },
-      expect_amount: due,
+      expect_amount: expected,
       received_base: '0',
       status: 'pending',
       executed: null,
@@ -86,12 +86,12 @@ function fixture() {
     },
     received: 0n,
     swept: 0n,
-    receipt: receipt(),
+    receipt: receipt({ inbound: expected, total: expected, payout }),
     at: createdAt + 9000,
     requests: [],
     settle() {
-      Object.assign(f.order, { status: 'executed', actual_amount: due, live_received: due, executed: { tx } })
-      f.received = f.swept = BigInt(due)
+      Object.assign(f.order, { status: 'executed', actual_amount: expected, live_received: expected, executed: { tx } })
+      f.received = f.swept = BigInt(expected)
       return f
     },
   }
@@ -154,7 +154,7 @@ function fixture() {
           treasury,
           token: usdt,
           channel,
-          expect_amount: amount,
+          expect_amount: price,
         })
         return Response.json({ success: true, order: f.order }, { status: f.reused ? 200 : 201 })
       }
@@ -217,7 +217,7 @@ test('anonymous issue validates the exact Collect order, replays the channel and
 
 test('reject input before network and never forward endpoint or service credentials', async () => {
   const f = fixture()
-  for (const value of ['0.99', '01', '.5', '1e5', '5.1234567', 7, '5.', '-1', '9'.repeat(60)]) {
+  for (const value of ['0.099999', '01', '.5', '1e5', '5.1234567', 7, '5.', '-1', '9'.repeat(60)]) {
     await assert.rejects(issuePayment({ ...create, amount: value }, f.options), { code: 'invalid_payment' })
   }
   await assert.rejects(issuePayment({ ...create, channel: channel.toUpperCase() }, f.options))
@@ -891,4 +891,40 @@ test('the opening second counts but the exact deadline is excluded from proof of
   const paid = await checkPayment(invoice, f.options)
   assert.equal(paid.state, 'collected')
   assert.equal(paid.time, rounded(f.at))
+})
+
+for(const mode of ['hosted','direct','delegated']){
+  test(mode+' 0.1 payment adapter per-mode checks', async()=>{
+    const due = '100000000000000000'
+    const f = fixture('0.1', due, '91000000000000000')
+    if(mode==='delegated') f.endpoint=f.options.rpcUrl='https://rpc.vendor.org/api/rpc'
+    for(const amount of ['0','0.099999','0.1000001','.1','00.1','01.0','1e-1']){
+      await assert.rejects(issuePayment({...create,mode,amount},f.options),{code:'invalid_payment'})
+    }
+    assert.deepEqual(f.calls,[])
+    const input = { ...create, mode, amount: '0.1' }
+    const invoice = { ...input, ...await issuePayment(input, f.options) }
+    assert.equal(invoice.collectId,mode==='hosted'?collectId:'local_'+channel)
+    assert.equal((await checkPayment(invoice,f.options)).state,'pending')
+    f.received=BigInt(due)-1n
+    assert.equal((await checkPayment(invoice,f.options)).state,'partial')
+    f.received++
+    assert.equal((await checkPayment(invoice,f.options)).state,'funded')
+    f.received++
+    assert.equal((await checkPayment(invoice,f.options)).state,'review')
+    f.settle()
+    assert.equal((await checkPayment(invoice,f.options)).state,'collected')
+    assert.equal(f.calls.some(url=>url.startsWith(orders)),mode==='hosted')
+  })
+}
+
+test('public networks reject private fork authorizations before any order or chain request', async () => {
+  for (const market of [undefined, { chainId: 56, token: usdt, decimals: 18 },
+    { chainId: 8453, token: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 }]) {
+    let calls = 0
+    await assert.rejects(issuePayment(market ? { ...create, market } : create, {
+      now: () => createdAt, policyDigest: tx, fetch: async () => { calls++ },
+    }), { code: 'invalid_options' })
+    assert.equal(calls, 0)
+  }
 })

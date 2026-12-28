@@ -133,7 +133,7 @@ test('invalid dates, missing fields, stale versions and foreign products do not 
   const { shop, productId, base, sale, admin } = await fixture(t)
   const { version } = await admin()
   const send = (changes) => shop.request('/api/admin/sale', { productId, version, ...changes }, 'admin')
-  for (const candidate of [undefined, [], '3', {}, ...['0.9', '5.25', '5.250001', '1.1234567', 1].map((price) => ({ ...sale, price })),
+  for (const candidate of [undefined, [], '3', {}, ...['0.099999', '5.25', '5.250001', '1.1234567', 1].map((price) => ({ ...sale, price })),
     { ...sale, startsAt: -1 }, { ...sale, startsAt: base + 60000 }, { ...sale, endsAt: base, startsAt: 0 },
     { ...sale, endsAt: base + 1.1 }, { ...sale, endsAt: 'later' }]) {
     await error(send({ sale: candidate }), 400, 'bad_request')

@@ -38,9 +38,9 @@ test('legacy fixed coupons and historical orders need no promotion rules or reca
   assert.deepEqual(await promotionDetails(ctx, { id: 'historical', price: 5250000, qty: 2, discount: 1250000 }), {
     unitPrice: '5.25', tierDiscount: '0', couponDiscount: '1.25',
   })
-  await s.admin('coupon', { code: 'old', discount: '4.250001', limit: 2 })
+  await s.admin('coupon', { code: 'old', discount: '5.150001', limit: 2 })
   await error(s.request('/api/quote', purchase(productId, { coupon: 'old' })), 409, 'invalid_coupon')
-  await assert.rejects(reserve(ctx, productId, 1, 4250001, 'OLD'), /invalid_coupon/)
+  await assert.rejects(reserve(ctx, productId, 1, 5150001, 'OLD'), /invalid_coupon/)
   assert.equal((await s.dash()).coupons[0].used, 1)
 })
 
@@ -185,7 +185,7 @@ test('invalid coupon combinations are rejected and the smallest valid rate is ex
   assert.equal((await s.dash()).coupons[0].startsAt, 0)
 })
 
-test('invalid schedules never replace existing prices and threshold totals cannot fall below one USDT', async (t) => {
+test('invalid schedules never replace existing prices and threshold totals cannot fall below 0.1 USDT', async (t) => {
   const { s, productId, product, tiers, quote } = await setup(t)
   const small = { quantity: 2, price: '0.5' }
   await tiers([small])
@@ -194,12 +194,12 @@ test('invalid schedules never replace existing prices and threshold totals canno
   assert.equal(pending.tierDiscount, '9.5')
   assert.equal(pending.couponDiscount, '0')
   assert.equal(pending.unitPrice, '0.5')
-  await s.admin('coupon', { code: 'SMALL', percent: '0.01', limit: 1 })
+  await s.admin('coupon', { code: 'SMALL', percent: '90.01', limit: 1 })
   await error(s.request('/api/quote', purchase(productId, { quantity: 2, coupon: 'SMALL' })), 409, 'invalid_coupon')
   for (const invalid of [
     null, {}, [null], [{ quantity: 1, price: '4' }], [{ quantity: 11, price: '3' }],
     [{ quantity: '2', price: '3' }], [{ quantity: 2, price: '5.25' }],
-    [{ quantity: 2, price: '0.499999' }], [{ quantity: 2, price: '1.0000001' }],
+    [{ quantity: 2, price: '0.049999' }], [{ quantity: 2, price: '1.0000001' }],
     [small, { quantity: 2, price: '0.4' }], [small, { quantity: 3, price: '0.5' }],
     [{ quantity: 4, price: '2' }, small],
   ]) await error(s.request('/api/admin/tiers', { productId, tiers: invalid }, 'admin'), 400, 'bad_request')

@@ -169,7 +169,7 @@ test('invalid price and duplicate destination SKU can be corrected before review
   const { view, choose, fill, preview, reviews } = setup(t)
   await choose(csv(available, next))
   fill('name0', '春季券')
-  fill('price0', '0.1')
+  fill('price0', '0.099999')
   fill('name1', '秋季券')
   fill('price1', '4')
   await preview()

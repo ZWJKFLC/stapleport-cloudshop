@@ -6,6 +6,7 @@ import { id, run, sql } from '../src/basic.js'
 import { referralOrders, referrals } from '../src/referrals.js'
 import { basketCase } from './basket-fixture.js'
 import { database } from './database.js'
+import { base, bscTether, enable } from './multichain-fixture.js'
 import { error, local, merchant, proof, purchase, store, treasury } from './shop-fixture.js'
 
 const input = { name: 'Editorial', active: true, percent: '2.75' }
@@ -46,6 +47,19 @@ test('merchant-only sources enforce percentages, names, version checks and the l
     await s.admin('referrals', { ...input, name: 'draft' + n, percent: '0.00', active: false })
   await error(post({ name: 'overflow' }), 409, 'shop_limit')
   assert.equal((await stats(s)).length, 100)
+})
+
+test('referral CSV distinguishes retail denomination after market migration without changing legacy rows', async (t) => {
+  const { s, product, referral } = await setup(t)
+  await s.order(proof(), purchase(product, { referral }))
+  const csv = async () => (await s.request(csvPath(referral), undefined, 'admin')).text()
+  const original = await csv()
+  assert.match(original, /状态,应付 \(USDT\),下单佣金比例/)
+  await enable(s, [bscTether, base])
+  const migrated = original.replace('应付 (USDT)', '应付标价 (USDT)')
+  assert.equal(await csv(), migrated)
+  await enable(s, [bscTether])
+  assert.equal(await csv(), migrated)
 })
 
 test('a paid basket counts once at the original rate after discounts, even when paused and retried', async (t) => {
