@@ -56,6 +56,28 @@ function english(t) {
 }
 
 for (const language of ['zh', 'en']) {
+  test('the demo links to store setup and localized sweep instructions without collecting keys (' + language + ')', (t) => {
+    const { calls, pages } = browser(t)
+    const en = language === 'en'
+    if (en) english(t)
+    const page = sample({ name: 'CloudShop', open: false })
+    const guide = 'https://shop.stapleport.com/guide/cloudflare/' + (en ? 'en/' : '') + '#'
+    const deploy = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop'
+    const links = (section) => page.querySelector(section).querySelectorAll('a').map((link) => link.attrs.href)
+    assert.deepEqual(links('.sample-owner'), [
+      deploy + '/tree/web', deploy, guide + 'payment-modes', guide + 'networks', '/admin',
+    ])
+    assert.deepEqual(links('.sample-checks'), [guide + 'merchant-sweeps'])
+    assert.match(page.textContent, en ? /Direct, Delegated or Hosted.*No mode is preselected/ : /钱包直连、自托管或第三方委托、官方托管.*没有预选/)
+    assert.match(page.textContent, en ? /manual sweeps.*separate deploy button.*private signing Worker.*same Cloudflare account/ : /手动归集.*另一个部署按钮.*同一 Cloudflare 账号.*私有签名 Worker/)
+    assert.match(page.textContent, en ? /pay gas.*delay.*observe-only/ : /付 Gas.*延后.*仅观察/)
+    assert.match(page.textContent, en ? /Capped automatic debits are disabled in production/ : /正式环境尚未启用限额自动扣费/)
+    assert.match(page.textContent, en ? /Never enter real keys/ : /请勿输入真实密钥/)
+    assert.deepEqual(page.querySelectorAll('form'), [])
+    assert.deepEqual(page.querySelectorAll('input').map((el) => el.attrs.type), ['radio', 'radio'])
+    assert.deepEqual({ calls, pages }, { calls: [], pages: [] })
+  })
+
   test('the read-only demo keeps each sample total through delivery without a checkout (' + language + ')', (t) => {
     const { calls, pages, storage } = browser(t)
     const en = language === 'en'
@@ -67,9 +89,6 @@ for (const language of ['zh', 'en']) {
     const next = () => page.querySelector('button').events.click()
     const current = () => page.querySelectorAll('li').filter((el) => el.attrs['aria-current'] === 'step')
       .map((el) => el.querySelector('span').textContent)
-    assert.ok(page.querySelectorAll('a').some((a) =>
-      a.attrs.href === 'https://shop.stapleport.com/guide/cloudflare/' + (en ? 'en/' : '') + '#networks'))
-    assert.match(page.textContent, en ? /local fork.*mainnet/ : /本地分叉.*尚未上主网/)
     for (const network of ['Base', 'BSC']) {
       assert.deepEqual(current(), ['1'])
       assert.deepEqual(choices().map((el) => el.value), ['BSC', 'Base'])

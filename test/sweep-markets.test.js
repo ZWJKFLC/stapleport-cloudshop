@@ -188,7 +188,13 @@ test('sweep rows convert ledger balances to readable amounts before applying the
     swept: String(parseUnits(item.swept, 18)),
     payment_mode: item.paymentMode,
   }))
-  const db = { prepare: () => ({ all: async () => ({ results }) }) }
+  const db = { prepare: (query) => ({
+    all: async () => ({ results }),
+    first: async () => {
+      assert.match(query, /sqlite_master.*merchant_rules/)
+      return null
+    },
+  }) }
   const { rows } = await listSweep({ db, marketSchema: true })
   assert.equal(rows.length, orders.length)
   for (const [i, row] of rows.entries()) {

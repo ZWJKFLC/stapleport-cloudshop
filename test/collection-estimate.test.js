@@ -21,6 +21,9 @@ function simulation(m) {
       status: 'quoted', advisory: true, chain_id: m.chainId, token: m.token, decimals: m.decimals,
       amount: units(100000), block: 456, rule_version: 21, quoted_at: second - 30, expires_at: second + 30,
       gas_units: '620000', gas_price_wei: '50000000', extra_fee_wei: m.chainId === 8453 ? '100' : '0',
+      ...(m.chainId === 42161 && {
+        extra_fee_wei: '50000000000', l1_fee_wei: '50000000000', l1_source: 'arbGasInfoEstimate', l1_gas: '1000',
+      }),
       cost: units(5000), reserve: units(100), markup: units(1000), total_fee: units(6100),
       min_gross: units(100000), min_net: units(81000), max_fee: units(15000),
     },
@@ -60,7 +63,9 @@ for (const m of marketCatalog) {
     assert.deepEqual(response.live, { state: 'below_threshold', minimum: '0.378', shareBps: 150, quotedAt: clock() })
     assert.deepEqual(response.preview, {
       state: 'quoted', version: 21, quotedAt: clock()-30000, expiresAt: clock()+30000, block: 456,
+      networkWei: String(620000n * 50000000n + (m.chainId === 8453 ? 100n : m.chainId === 42161 ? 50000000000n : 0n)),
       cost: '0.005', reserve: '0.0001', markup: '0.001', totalFee: '0.0061',
+      ...(m.chainId === 42161 && { arbitrum: { execution: '0.004992', l1Data: '0.000008' } }),
       maxFee: '0.015', minNet: '0.081', minGross: '0.1', minimum: '0.406667', estimatedNet: null, reason: 'share_cap',
     })
     const eligible = await check(sample(m, { maxBps: 1000 }))
@@ -81,6 +86,31 @@ for (const m of marketCatalog) {
     assert.equal(s.sim.records.size, 0)
   })
 }
+
+test('only consistent Arbitrum L1 data is counted once and failed checks leave the official quote intact', async (t) => {
+  const { service, check } = await testShop(t)
+  for (const m of marketCatalog.filter((m) => m.chainId === 42161)) {
+    const info = simulation(m)
+    for (const override of [
+      { l1_source: undefined }, { l1_source: 'nodeInterface' }, { l1_fee_wei: undefined }, { l1_gas: '999' },
+      { l1_gas: 1000 }, { l1_fee_wei: '49999999999' }, { extra_fee_wei: '100000000000' },
+      { extra_fee_wei: '0', l1_fee_wei: '0', l1_gas: '0' },
+    ]) {
+      service.respond = () => Response.json({ ...info, collection_preview: { ...info.collection_preview, ...override } })
+      const response = await check(sample(m))
+      assert.deepEqual(response.preview, { state: 'unavailable' })
+      assert.equal(response.live.state, 'below_threshold')
+    }
+    service.respond = () => Response.json({ ...info, collection_preview: {
+      ...info.collection_preview, extra_fee_wei: '50000000', l1_fee_wei: '50000000', l1_gas: '1',
+    } })
+    assert.deepEqual((await check(sample(m))).preview.arbitrum, { execution: '0.005', l1Data: '0' })
+  }
+  const base = marketCatalog.find((m) => m.chainId === 8453)
+  const info = simulation(base)
+  service.respond = () => Response.json({ ...info, collection_preview: { ...info.collection_preview, l1_gas: '1' } })
+  assert.deepEqual((await check(sample(base))).preview, { state: 'unavailable' })
+})
 
 test('official estimates reject misleading stale, unpriced and misrounded minimums', async (t) => {
   const { service, check } = await testShop(t)

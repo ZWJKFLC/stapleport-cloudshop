@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { onUnauthorized } from '../public/admin/api.js'
+import { api, onUnauthorized } from '../public/admin/api.js'
 import { checksPanel } from '../public/admin/checks.js'
 import { retailPanel } from '../public/admin/shop.js'
 import { quickLogin } from '../public/admin/quick.js'
@@ -14,13 +14,19 @@ const claim = { stage: 'claim' }
 const active = { stage: 'active' }
 const activated = { ok: true, key }
 const loggedIn = { ok: true }
+const pendingShop = { shop: { name: 'CloudShop', paymentMode: null, open: false }, rpcConfigured: false }
 const failure = (error, status = 403) => Response.json({ error }, { status })
 
 class Element extends EventTarget {
   attributes = new Map()
   children = []
   classList = { add() {}, remove() {} }
-  elements = { namedItem: (name) => this.querySelector('[name=' + name + ']') }
+  elements = {
+    namedItem: (name) => {
+      const controls = this.querySelectorAll('[name=' + name + ']')
+      return controls.length > 1 ? { value: controls.find((item) => item.checked)?.value ?? '' } : controls[0]
+    },
+  }
   dataset = {}
   isConnected = true
   value = ''
@@ -33,6 +39,7 @@ class Element extends EventTarget {
   setAttribute(name, value) {
     this.attributes.set(name, String(value))
     if (name === 'type') this.type = String(value)
+    if (name === 'disabled') this.disabled = true
   }
   getAttribute(name) {
     if (this.tagName === 'OPTION' && name === 'value') return this.value
@@ -352,13 +359,58 @@ test('the unmarked admin shell keeps the manual deployment login without queryin
   assert.deepEqual(calls, [['/api/admin/dashboard', 'GET', undefined]])
 })
 
-test('the marked shell opens the launch checklist after backup and loads Telegram only on request', async (t) => {
+test('the admin client permits only exact methods and routes for payment setup and merchant sweep', async (t) => {
+  const { calls } = environment(t, { ok: true }, { state: 'off' }, { ok: true })
+  await api('/payment-mode', { paymentMode: 'direct' })
+  await api('/merchant-sweep')
+  await api('/merchant-sweep', { mode: 'off' })
+  await assert.rejects(api('/payment-mode'), { code: 'bad_request' })
+  for (const path of ['/payment-mode/other', '/payment-mode?x', '/merchant-sweep/other', '/merchant-sweep?x']) {
+    await assert.rejects(api(path), { code: 'bad_request' })
+    await assert.rejects(api(path, {}), { code: 'bad_request' })
+  }
+  assert.equal(calls.length, 3)
+})
+
+async function choose(app, mode) {
+  const input = app.querySelectorAll('[name=paymentMode]').find((item) => item.value === mode)
+  assert.ok(input && !input.disabled)
+  input.checked = true
+  await input.fire('change')
+  assert.equal(app.querySelector('[type=submit]').disabled, false)
+}
+
+test('a saved key, direct links and page restoration all require a fresh, unsubmitted choice', async (t) => {
+  const { app, find, calls } = await adminAt(t, '#sweep', true, active, loggedIn, pendingShop, pendingShop)
+  find('[name=key]').value = key
+  await find('#login').fire()
+  assert.ok(find('#payment-mode'))
+  await choose(app, 'direct')
+  window.dispatchEvent(new Event('pagehide'))
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  await setImmediate()
+  assert.ok(find('#payment-mode'))
+  assert.ok(app.querySelectorAll('[name=paymentMode]').every((item) => !item.checked))
+  assert.equal(find('[type=submit]').disabled, true)
+  location.hash = '#settings'
+  window.dispatchEvent(new Event('hashchange'))
+  await setImmediate()
+  assert.ok(find('#payment-mode'))
+  assert.equal(find('#settings'), undefined)
+  assert.deepEqual(calls.map(([path]) => path), [
+    '/api/admin/dashboard', '/api/admin/activation', '/api/admin/login', '/api/admin/dashboard', '/api/admin/dashboard',
+  ])
+})
+
+test('after backup the owner must choose a mode before the checklist or Telegram', async (t) => {
   const { app, calls, find, navigation } = await admin(
     t,
     true,
     claim,
     activated,
     loggedIn,
+    pendingShop,
+    { ok: true },
     {
       shop: { name: 'CloudShop', treasury: '0x' + '1'.repeat(40), paymentMode: 'hosted', open: true },
       products: [],
@@ -386,6 +438,20 @@ test('the marked shell opens the launch checklist after backup and loads Telegra
       '/api/admin/dashboard',
     ],
   )
+  assert.match(app.textContent, /钱包直连.*自托管或第三方委托.*SHOP_RPC_URL.*官方托管/)
+  assert.match(app.textContent, /Cloudflare Worker.*无需 Stapleport 服务.*另行启用自动归集.*延后.*Gas 钱包/)
+  assert.doesNotMatch(app.textContent, /开店清单|连接我的机器人|admin_b2|claim_a1/)
+  const modes = app.querySelectorAll('[name=paymentMode]')
+  assert.deepEqual(modes.map((el) => el.value), ['direct', 'delegated', 'hosted'])
+  assert.ok(modes.every((el) => el.type === 'radio' && !el.checked && el.getAttribute('required') === ''))
+  assert.equal(modes[1].disabled, true)
+  assert.equal(find('[type=submit]').disabled, true)
+  await find('#payment-mode').fire()
+  assert.equal(calls.length, 5)
+  await choose(app, 'hosted')
+  await find('#payment-mode').fire()
+  assert.deepEqual(calls.at(-2), ['/api/admin/payment-mode', 'POST', { paymentMode: 'hosted' }])
+  assert.equal(location.hash, '#overview')
   assert.match(app.textContent, /开店清单.*上架首款商品/)
   assert.doesNotMatch(app.textContent, /连接我的机器人|admin_b2|claim_a1/)
   location.hash = '#telegram'
@@ -406,6 +472,8 @@ test('the supplier link keeps setup for a new manual shop and opens suppliers fo
   await find('#login').fire()
   assert.equal(location.hash, entry)
   assert.match(app.textContent, /开店并选择货源/)
+  assert.equal(app.querySelectorAll('[name=paymentMode]').length, 3)
+  assert.equal(find('[type=submit]').disabled, true)
   assert.deepEqual(navigation, [])
   await import('../public/admin/suppliers.js')
   window.dispatchEvent(new Event('pagehide'))
@@ -413,6 +481,23 @@ test('the supplier link keeps setup for a new manual shop and opens suppliers fo
   await setImmediate()
   assert.equal(location.hash, '#suppliers')
   assert.match(app.textContent, /尚未连接供应商/)
+})
+
+test('the manual D1 form submits the selected mode alongside setup and merchant fields', async (t) => {
+  const { app, find, calls } = await adminAt(t, '#setup?source=supplier', false, loggedIn,
+    { shop: null, rpcConfigured: true }, { ok: true },
+    { shop: { name: 'CloudShop', paymentMode: 'delegated', open: true }, products: [], suppliers: [], stats: { openTickets: 0 } })
+  find('[name=key]').value = key
+  await find('#login').fire()
+  find('[name=name]').value = 'CloudShop'
+  find('[name=treasury]').value = '0x' + '1'.repeat(40)
+  assert.equal(find('[type=submit]').disabled, true)
+  await choose(app, 'delegated')
+  await find('#setup').fire()
+  assert.deepEqual(calls.at(-2), ['/api/admin/shop', 'POST', {
+    name: 'CloudShop', treasury: '0x' + '1'.repeat(40), open: true, setup: true,
+    headline: '', notice: '', support: '', paymentMode: 'delegated',
+  }])
 })
 
 for (const [entry, destination, content] of [
@@ -427,16 +512,20 @@ for (const [entry, destination, content] of [
       products: [], suppliers: [], orders: [],
       stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
     }
-    const { app, calls, find } = await adminAt(t, entry, true, claim, activated, loggedIn, dashboard,
+    const { app, calls, find } = await adminAt(t, entry, true, claim, activated, loggedIn, pendingShop, { ok: true }, dashboard,
       { telegram: { configured: true, stage: 'idle' } })
     find('[name=key]').value = code
     await find('#login').fire()
     find('[name=backedUp]').checked = true
     await find('#activation-backup').fire()
+    assert.ok(find('#payment-mode'))
+    assert.equal(calls.some(([path]) => path.endsWith('/telegram')), false)
+    await choose(app, 'hosted')
+    await find('#payment-mode').fire()
     await setImmediate()
     assert.equal(location.hash, destination)
     assert.match(app.textContent, content)
-    assert.equal(calls.filter(([path]) => path.endsWith('/dashboard')).length, 2)
+    assert.equal(calls.filter(([path]) => path.endsWith('/dashboard')).length, 3)
     assert.equal(calls.some(([path]) => path.endsWith('/telegram')), entry === '#telegram')
     window.dispatchEvent(new Event('pagehide'))
   })

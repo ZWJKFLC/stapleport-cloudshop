@@ -9,6 +9,7 @@ export const merchant = (extra = {}) => ({
   name: '海盐数字商铺',
   treasury,
   open: true,
+  paymentMode: 'hosted',
   support: 'help@example.org',
   ...extra,
 })

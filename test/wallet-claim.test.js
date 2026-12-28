@@ -71,6 +71,9 @@ test('a new store can explicitly elect one self-managed EOA to claim once withou
   await error(shop.request('/api/admin/activate', { code: first.activation_code }), 403, 'invalid_activation')
   await shop.login()
   assert.equal((await shop.dash()).shop.treasury, address.toLowerCase())
+  assert.equal((await shop.dash()).shop.paymentMode, null)
+  await shop.admin('payment-mode', { paymentMode: 'direct' })
+  assert.equal((await shop.dash()).shop.paymentMode, 'direct')
 })
 
 test('the wallet and Data Studio share exactly one claim, also under concurrency', async (t) => {

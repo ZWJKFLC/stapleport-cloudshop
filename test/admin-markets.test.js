@@ -229,6 +229,20 @@ test('a missing BSC RPC keeps the mandatory selection visible but blocks delegat
   assert.deepEqual(calls, [])
 })
 
+test('ordinary settings edits omit an unchanged mode even when an old delegated RPC needs replacement', async (t) => {
+  const { ctx, calls, dialogs } = environment(t, { ok: true })
+  ctx.data.shop = { ...shop, paymentMode: 'delegated' }
+  ctx.data.rpcConfigured = false
+  const settings = settingsPage(ctx).field('settings')
+  settings.elements.namedItem('name').value = '改名'
+  settings.elements.namedItem('open').checked = false
+  await submit(settings)
+  const { paymentMode, ...fields } = shop
+  assert.deepEqual(calls, [['POST', '/api/admin/shop', { ...fields, name: '改名', open: false }]])
+  assert.equal(dialogs.length, 1)
+  assert.match(dialogs[0], /暂停营业/)
+})
+
 test('the existing shop form stays independent, and gives actionable wallet and RPC errors', async (t) => {
   const { ctx, calls } = environment(t, Response.json({ error: 'market_unavailable' }, { status: 409 }))
   const view = settingsPage(ctx)
