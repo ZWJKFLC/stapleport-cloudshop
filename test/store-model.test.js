@@ -35,7 +35,7 @@ test('the transfer panel requires an unpaid pending order, original deadline and
     { received: '0.000000000000000001' },
     { received: null },
     { amount: '0' },
-    { amount: '0.99' },
+    { amount: '0.099999' },
     { amount: undefined },
     { address: null },
     { amount: '5.0000001' },

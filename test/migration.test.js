@@ -62,7 +62,7 @@ test('the import endpoint requires a session, exact headings and one valid batch
     { category: undefined },
     { description: null },
     { active: true },
-    { price: '0.5' },
+    { price: '0.099999' },
     { codes: [] },
     { codes: 'demo' },
     { codes: ['test', 'abc\nx'] },

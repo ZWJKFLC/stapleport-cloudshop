@@ -3,6 +3,7 @@ import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { onUnauthorized } from '../public/admin/api.js'
 import { checksPanel } from '../public/admin/checks.js'
+import { retailPanel } from '../public/admin/shop.js'
 import { quickLogin } from '../public/admin/quick.js'
 import { telegramPage } from '../public/admin/telegram.js'
 import { message } from '../public/admin/values.js'
@@ -34,6 +35,7 @@ class Element extends EventTarget {
     if (name === 'type') this.type = String(value)
   }
   getAttribute(name) {
+    if (this.tagName === 'OPTION' && name === 'value') return this.value
     return this.attributes.get(name)
   }
   removeAttribute(name) {
@@ -78,6 +80,7 @@ class Element extends EventTarget {
   }
   after() {}
   focus() {}
+  setCustomValidity() {}
   scrollIntoView() {}
 }
 
@@ -315,13 +318,15 @@ test('closing during a claim drops the response and duplicate submissions are ig
   assert.equal(calls.length, 2)
 })
 
-async function admin(t, quick, ...responses) {
+const admin = (t, quick, ...responses) => adminAt(t, '#orders', quick, ...responses)
+
+async function adminAt(t, hash, quick, ...responses) {
   const env = environment(t, failure('unauthorized', 401), ...responses)
   const navigation = []
   if (quick) env.app.dataset.quick = '1'
   if (quick === 'demo') env.app.dataset.demo = '1'
   globalThis.window = Object.assign(new EventTarget(), { scrollTo() {} })
-  globalThis.location = { pathname: '/admin', hash: '#orders' }
+  globalThis.location = { pathname: '/admin', hash }
   globalThis.history = {
     replaceState(state, title, path) {
       navigation.push([state, title, path])
@@ -334,7 +339,7 @@ async function admin(t, quick, ...responses) {
     delete globalThis.location
     delete globalThis.history
   })
-  await import('../public/admin/app.js?' + (quick === 'demo' ? 'demo' : quick ? 'quick' : 'manual'))
+  await import('../public/admin/app.js?' + encodeURIComponent(t.name))
   await setImmediate()
   return { ...env, navigation }
 }
@@ -393,6 +398,50 @@ test('the marked shell opens the launch checklist after backup and loads Telegra
   assert.equal(app.textContent, '')
 })
 
+test('the supplier link keeps setup for a new manual shop and opens suppliers for an existing one', async (t) => {
+  const entry = '#setup?source=supplier'
+  const { app, find, navigation } = await adminAt(t, entry, false, loggedIn, { shop: null },
+    { shop: { name: 'Shop', open: true }, products: [], suppliers: [], stats: { openTickets: 0 } })
+  find('[name=key]').value = key
+  await find('#login').fire()
+  assert.equal(location.hash, entry)
+  assert.match(app.textContent, /开店并选择货源/)
+  assert.deepEqual(navigation, [])
+  await import('../public/admin/suppliers.js')
+  window.dispatchEvent(new Event('pagehide'))
+  window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  await setImmediate()
+  assert.equal(location.hash, '#suppliers')
+  assert.match(app.textContent, /尚未连接供应商/)
+})
+
+for (const [entry, destination, content] of [
+  ['#setup?source=stock', '#products/new', /添加商品.*创建商品/],
+  ['#setup?source=supplier', '#suppliers', /尚未连接供应商/],
+  ['#telegram', '#telegram', /连接我的机器人/],
+  ['#setup?source=stock&extra=1', '#overview', /开店清单/],
+]) {
+  test('claim and backup resolve the exact wizard entry ' + entry, async (t) => {
+    const dashboard = {
+      shop: { name: 'CloudShop', paymentMode: 'hosted', open: true },
+      products: [], suppliers: [], orders: [],
+      stats: { sales: '0', unswept: '0', delivered: 0, pending: 0, review: 0, openTickets: 0 },
+    }
+    const { app, calls, find } = await adminAt(t, entry, true, claim, activated, loggedIn, dashboard,
+      { telegram: { configured: true, stage: 'idle' } })
+    find('[name=key]').value = code
+    await find('#login').fire()
+    find('[name=backedUp]').checked = true
+    await find('#activation-backup').fire()
+    await setImmediate()
+    assert.equal(location.hash, destination)
+    assert.match(app.textContent, content)
+    assert.equal(calls.filter(([path]) => path.endsWith('/dashboard')).length, 2)
+    assert.equal(calls.some(([path]) => path.endsWith('/telegram')), entry === '#telegram')
+    window.dispatchEvent(new Event('pagehide'))
+  })
+}
+
 test('an explicitly marked demo opens the overview and avoids prompting for real Telegram setup', async (t) => {
   const { app, calls, find, button, navigation } = await admin(t, 'demo', claim, activated, loggedIn, {
     shop: { name: 'CloudShop · 部署演示', treasury: '', paymentMode: 'hosted', open: false },
@@ -435,9 +484,12 @@ test('an explicitly marked demo opens the overview and avoids prompting for real
 test('Telegram onboarding links to stock, suppliers and setup checks without connecting automatically', async (t) => {
   const env = environment(t, { telegram: { configured: true, stage: 'idle' } })
   const { app, calls } = env
-  env.close = telegramPage(app, new Element('a'), { name: 'CloudShop', paymentMode: 'hosted' })
+  env.close = telegramPage(app, new Element('a'), {
+    name: 'CloudShop', paymentMode: 'hosted',
+    markets: [{ network: 'BSC', symbol: 'USDT' }, { network: 'Base', symbol: 'USDC' }],
+  })
   await setImmediate()
-  assert.match(app.textContent, /跳过.*连接我的机器人.*CloudShop.*官方托管/)
+  assert.match(app.textContent, /跳过.*连接我的机器人.*CloudShop.*BSC · USDT、Base · USDC · 官方托管/)
   const links = app.querySelectorAll('a').map((a) => a.getAttribute('href'))
   for (const path of ['#products', '#products/new', '#suppliers', '#settings/checks'])
     assert.ok(links.includes(path))
@@ -471,3 +523,35 @@ for (const quick of [true, false]) {
     },
   )
 }
+
+test('retail floor upgrade requires a v2 shop, explicit confirmation and the active admin key', async (t) => {
+  const env = environment(t, { ok: true, minimum: '0.1' })
+  const synced = []
+  const ctx = { data: { retailMinimum: '1' }, sync: (route) => synced.push(route) }
+  env.app.append(retailPanel(ctx))
+  let allow = false
+  document.body = {
+    append(dialog) {
+      dialog.remove = () => {}
+      dialog.showModal = () => {
+        dialog.returnValue = allow ? 'allow' : 'cancel'
+        dialog.dispatchEvent(new Event('close'))
+      }
+    },
+  }
+  const form = env.find('#retail-upgrade')
+  const input = form.elements.namedItem('key')
+  input.value = key
+  await form.fire()
+  assert.equal(input.value, '')
+  assert.deepEqual(env.calls, [])
+  assert.deepEqual(synced, [])
+  allow = true
+  input.value = key
+  await form.fire()
+  assert.equal(input.value, '')
+  assert.deepEqual(env.calls, [['/api/admin/retail/minimum', 'POST', { key, minimum: '0.1' }]])
+  assert.deepEqual(synced, ['settings'])
+  ctx.data.retailMinimum = '0.1'
+  assert.equal(retailPanel(ctx), null)
+})

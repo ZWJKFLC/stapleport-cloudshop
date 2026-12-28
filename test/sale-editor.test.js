@@ -41,10 +41,10 @@ test('the start is inclusive, the end exclusive and only a valid future end can 
   assert.equal(check({ startsAt: beijingTime(now + 1) }).sale.startsAt, now + 1)
 })
 
-test('sale prices are exact, at least one USDT and strictly below the saved retail price', () => {
+test('sale prices are exact, at least 0.1 USDT and strictly below the saved retail price', () => {
   const payload = (price, product = item) => salePayload(product, { ...values, price }, now).sale.price
   for (const price of ['1', '1.00', '5.249999']) assert.equal(payload(price), price)
-  for (const price of ['', 1, '1e0', '01', '0.999999', '1.0000001', '5.25', '5.250000', '5.250001'])
+  for (const price of ['', 1, '1e0', '01', '0.099999', '1.0000001', '5.25', '5.250000', '5.250001'])
     assert.throws(() => payload(price))
   assert.throws(() => payload('1', { ...item, price: '1' }))
   assert.equal(payload('999999.999999', { ...item, price: '1000000' }), '999999.999999')

@@ -35,6 +35,10 @@ const show = (products, options = {}) =>
 test('an empty shop links to settings, explicit checks and three stock routes without claiming success', (t) => {
   browser(t)
   const view = show([])
+  assert.match(view.textContent, /BSC 收款地址/)
+  const multi = show([], { shop: { ...merchant(), markets: [{ network: 'BSC' }, { network: 'Base' }] } })
+  assert.match(multi.textContent, /已启用的收款网络、币种和收款地址.*自检收款通道与定时任务/)
+  assert.doesNotMatch(multi.textContent, /BSC 收款地址/)
   assert.deepEqual(view.querySelectorAll('a').map((a) => a.attrs.href), [
     '#settings', '#settings/checks', '#products/new', '#products/migration', '#suppliers',
   ])

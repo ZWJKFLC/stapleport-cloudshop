@@ -47,7 +47,7 @@ test('the highest eligible tier covers every unit and respects the stock and per
 })
 
 test('bad pricing data cannot produce a local total', () => {
-  for (const price of ['1000000.000001', '0.99', '02', '1e3', '1.0000001', null, 1]) {
+  for (const price of ['1000000.000001', '0.099999', '02', '1e3', '1.0000001', null, 1]) {
     assert.equal(validPricing({ price }), false)
   }
   for (const tiers of [
@@ -56,7 +56,7 @@ test('bad pricing data cannot produce a local total', () => {
     null,
     [item.tiers[0], item.tiers[0]],
     [...item.tiers].reverse(),
-    [{ quantity: 2, price: '0.49' }],
+    [{ quantity: 2, price: '0.049999' }],
     [{ quantity: 3, price: '11' }],
     [{ quantity: 11, price: '1' }],
     [{ quantity: 2, price: '4.0000001' }],

@@ -416,10 +416,14 @@ test('the generated installer keeps the same offline choices, pins the embedded 
     digest(installer, 'hex') + '  CloudShop.html\n' + digest(program, 'hex') + '  cloud-shop.mjs\n')
   for (const wizard of [html, installer]) {
     assert.match(wizard, /手动 D1 版和快捷版都可以稍后连接 Telegram/)
-    assert.match(wizard, /skip[\s\S]+0\.2\.0[\s\S]+0x…[\s\S]+Data Studio[\s\S]+eoa:0x…/)
+    assert.match(wizard, /skip[\s\S]+0x…[\s\S]+Data Studio[\s\S]+eoa:0x…/)
+    assert.match(wizard, /0\.3\.0<\/b> 新店默认只收 BSC USDT，零售底价为 0\.1 USDT/)
+    assert.match(wizard, /Base USDC.*v2 旧店保留 1 USDT.*试算费用不会授权扣款/)
     assert.match(wizard, /去私聊配对[\s\S]+Start/)
   }
-  assert.ok(installer.includes('内置 0.2.0 手动 D1 版'))
+  assert.ok(installer.includes('内置 0.3.0 手动 D1 版'))
+  assert.ok(installer.includes('从公开分支一键部署'))
+  assert.ok(installer.includes('固定版本请使用本页内置的 D1 程序或随包源码'))
   const template = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop'
   const targets = [...installer.matchAll(/href="(https:\/\/deploy\.workers\.cloudflare\.com\/[^"]+)"/g)]
   assert.deepEqual(targets.map(m => m[1]), [template + '/tree/web', template])

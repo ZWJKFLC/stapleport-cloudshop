@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { createSchema } from '../migrations/upgrade.js'
 import { id } from '../src/basic.js'
+import { marketCatalog } from '../src/markets.js'
 import { client, error, local, merchant, proof, purchase } from './shop-fixture.js'
 
 const wrangler = createRequire(createRequire(import.meta.url).resolve('wrangler/package.json'))
@@ -52,7 +53,8 @@ const script = buildSync({
     contents: `
       import { sqlite } from './src/sqlite.js'
       import { handle, tick } from './src/index.js'
-      import { micro } from './src/basic.js'
+      import { micro, tag } from './src/basic.js'
+      import { createSchema } from './migrations/upgrade.js'
       import { telegramTable } from './migrations/telegram.js'
 
       export class TestShop {
@@ -68,7 +70,7 @@ const script = buildSync({
                 return { collectId: 'test_' + channel, address: '0x' + channel + '00000000', expiresAt: createdAt + 1800000 }
               },
               checkPayment: ({amount}) => ({
-                state: 'funded', received: String(BigInt(micro(amount)) * 1000000000000n), swept: '0',
+                state: 'funded', received: String(BigInt(micro(amount, 100000)) * 1000000000000n), swept: '0',
                 block: 42, blockHash: '0x' + 'a'.repeat(64), time: this.now,
               }),
             },
@@ -77,6 +79,34 @@ const script = buildSync({
 
         async fetch(request) {
           const path = new URL(request.url).pathname
+          if (path === '/test/v2') {
+            const db = this.env.DB
+            const fingerprint = await tag({ env: this.env }, 'schema', 'v1')
+            await db.batch([
+              ...createSchema.map((q) => db.prepare(q)),
+              db.prepare('INSERT INTO app_meta(id,version,key_tag) VALUES(1,2,?)').bind(fingerprint)
+            ])
+            return Response.json({ ok:true })
+          }
+          if (path === '/test/verify') {
+            const db = this.env.DB
+            const version = await db.prepare('SELECT version FROM app_meta').first('version')
+            const violations = await db.prepare('PRAGMA foreign_key_check').all()
+            return Response.json({ version, violations:violations.results })
+          }
+          if (path === '/test/failure') {
+            const db = this.env.DB
+            await db.batch([
+              db.prepare('CREATE TABLE test_failure(stop INTEGER NOT NULL)'),
+              db.prepare('INSERT INTO test_failure VALUES(1)'),
+              db.prepare("CREATE TRIGGER test_rollback BEFORE UPDATE OF version ON app_meta WHEN NEW.version=3 AND (SELECT stop FROM test_failure)=1 BEGIN SELECT RAISE(ABORT,'test_rollback'); END"),
+            ])
+            return Response.json({ ok:true })
+          }
+          if (path === '/test/resume') {
+            await this.env.DB.prepare('UPDATE test_failure SET stop=0').run()
+            return Response.json({ ok:true })
+          }
           if (path === '/test/sql') {
             await this.env.DB.prepare(telegramTable).run()
             return Response.json(await (${inspect})(this.env.DB))
@@ -124,6 +154,54 @@ const mf = new Miniflare(
     ],
   }),
 )
+
+const legacy = process.argv.includes('--legacy')
+
+async function upgradeLifecycle(shop, buyer) {
+  const old = await shop.lookup(buyer)
+  const product = await shop.admin('product', local({ price: '1', codes: ['HELD-KEY'] }))
+  const pending = proof()
+  const before = await shop.order(pending, purchase(product.id, { price: '1' }))
+  const prev = await shop.dash()
+  assert.equal(prev.retailMinimum, '1')
+  assert.deepEqual(await shop.data('/test/verify'), { version: 2, violations: [] })
+  const input = { minimum: '0.1', key: shop.key }
+  await shop.data('/test/failure')
+  await error(shop.request('/api/admin/retail/minimum', input, 'admin'), 409, 'retail_upgrade_failed')
+  assert.deepEqual(await shop.data('/test/verify'), { version: 2, violations: [] })
+  assert.deepEqual(await shop.dash(), prev)
+  assert.deepEqual(await shop.lookup(buyer), old)
+  assert.deepEqual(await shop.lookup(pending), before)
+  await shop.data('/test/resume')
+  const res = await shop.request('/api/admin/retail/minimum', input, 'admin')
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { ok: true, minimum: '0.1' })
+  assert.deepEqual(await shop.data('/test/verify'), { version: 3, violations: [] })
+  const next = await shop.dash()
+  assert.equal(next.retailMinimum, '0.1')
+  assert.equal(prev.paymentMarkets, undefined)
+  assert.deepEqual(next, {
+    ...prev, retailMinimum: '0.1',
+    paymentMarkets: {
+      version: 0, enabled: [marketCatalog[0].id], choices: marketCatalog, supported: marketCatalog.map((m) => m.id),
+    },
+  })
+  assert.deepEqual(await shop.lookup(buyer), old)
+  assert.deepEqual(await shop.lookup(pending), before)
+  await shop.data('/test/tick')
+  assert.deepEqual((await shop.lookup(pending)).codes, ['HELD-KEY'])
+  await microLifecycle(shop)
+}
+
+async function microLifecycle(shop) {
+  assert.equal((await shop.dash()).retailMinimum, '0.1')
+  const sku = await shop.admin('product', local({ price: '0.1', codes: ['MICRO-KEY'] }))
+  const token = proof()
+  const order = await shop.order(token, purchase(sku.id, { price: '0.1', expectedAmount: '0.1' }))
+  assert.equal(order.amount, '0.1')
+  await shop.data('/test/tick')
+  assert.deepEqual((await shop.lookup(token)).codes, ['MICRO-KEY'])
+}
 
 async function memberLifecycle(client, product, buyer) {
   const levels = [
@@ -228,6 +306,7 @@ try {
       body: req.body ? await req.arrayBuffer() : undefined,
     })
   const shop = await client(send, bindings)
+  if (legacy) await shop.data('/test/v2')
   assert.equal((await shop.data('/api/shop')).shop, null)
   const codes = Array.from({ length: 25 }, (_, i) => 'test-license-' + i)
   const product = await shop.open(merchant({ firstProduct: local({ codes }) }))
@@ -276,12 +355,22 @@ try {
   assert.deepEqual(combined.codes, [...codes.slice(10, 12), 'SECOND-KEY'])
   await memberLifecycle(shop, product.id, basket.buyer)
   const d1 = await client(send, bindings, 'https://d1.example')
+  if (legacy) await d1.data('/test/v2')
   const sku = await d1.open(merchant({ firstProduct: local({ codes: ['d1-one', 'd1-two', 'd1-three'] }) }))
   const paid = proof()
   await d1.order(paid, purchase(sku.id))
   await d1.data('/test/tick')
   assert.equal((await d1.lookup(paid)).state, 'delivered')
   await memberLifecycle(d1, sku.id, paid)
+  if (legacy) {
+    await upgradeLifecycle(shop, basket.buyer)
+    await upgradeLifecycle(d1, paid)
+    console.log('PASS workerd/SQLite DO + D1 v2 to v3 · rollback, paid, pending and 0.1 USDT checkout')
+  } else {
+    await microLifecycle(shop)
+    await microLifecycle(d1)
+    console.log('PASS workerd/SQLite DO + D1 v3 · fresh 0.1 USDT checkout')
+  }
   console.log('PASS workerd/D1 + SQLite DO · membership, checkout, delivery, referrals, redirects, bilingual pages and categories, timed sales and atomic price updates')
   console.log('PASS workerd/SQLite DO · multi-product checkout, shared coupon and grouped delivery')
   console.log('PASS workerd/SQLite DO · migrations, triggers, changes, rollback, checkout, retry and delivery')

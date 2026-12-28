@@ -33,6 +33,6 @@ test('sparse tier entries become descending prices and only invalidated tiers ar
   assert.deepEqual(disabledTiers(tiers, '4.00', 4), [tiers[0], tiers[2]])
   assert.deepEqual(disabledTiers(undefined, '4', 4), [])
   assert.deepEqual(tierSchedule('2', ['', '']), [])
-  for (const values of [['1.0000001'], ['2'], ['0.499999'], ['1', '1'], ['1', '', '1.1'], Array(10).fill('').with(9, '1')])
+  for (const values of [['1.0000001'], ['2'], ['0.049999'], ['1', '1'], ['1', '', '1.1'], Array(10).fill('').with(9, '1')])
     assert.throws(() => tierSchedule('2', values))
 })

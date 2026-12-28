@@ -41,10 +41,10 @@ test('markup and markdown round the final price half up at the sixth decimal', (
   for (const percent of [null, 1, '', '0', '0.00', '00.1', '-1', '+1', '1.005', '1e1', '10%'])
     assert.throws(() => change('5', percent), /比例/)
   for (const percent of ['100', '100.01']) assert.throws(() => change('5', percent, 'decrease'), /比例/)
-  assert.throws(() => change('1', '0.01', 'decrease'), { code: 'invalid_amount' })
+  assert.throws(() => change('0.1', '0.01', 'decrease'), { code: 'invalid_amount' })
   assert.throws(() => change('1000000', '0.01'), { code: 'invalid_amount' })
   assert.throws(() => change('5', '1', 'multiply'), /调价方式/)
-  for (const price of [1, '.9', '0.999999', '1000000.000001', '1.0000001', '1e5', '2 USDT'])
+  for (const price of [1, '.9', '0.099999', '1000000.000001', '1.0000001', '1e5', '2 USDT'])
     assert.throws(() => bulkPayload([sample(1)], { ...fixed, price }), /商品1.*新零售价/)
 })
 

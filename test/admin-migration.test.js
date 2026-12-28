@@ -99,7 +99,7 @@ test('unknown or sold fields, invalid quotation, missing values and extra cells 
 test('non-USDT price strings, control characters, status placeholders and ambiguous codes are rejected without echoing cell contents', () => {
   for (const price of [
     '0',
-    '0.999999',
+    '0.099999',
     '2元',
     '$2',
     'USDT 1',

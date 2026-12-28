@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pricing } from '../src/sale.js'
+import { marketCatalog } from '../src/markets.js'
 import {
   catalogMetadata, catalogPage, englishSummary, llms, productMetadata, productPage, sitemap, sitemapPaths,
 } from '../src/search-catalog.js'
@@ -23,6 +24,26 @@ const second = {
 const url = (p) => home + 'p/' + p.id
 const hrefs = (body) => Array.from(body.matchAll(/href="([^"]+)"/g), (m) => new URL(m[1], origin).href)
 const links = (summary) => Array.from(summary.matchAll(/\]\(([^)]+)\)/g), (m) => m[1])
+
+test('long payment lists keep complete checkout instructions in both search descriptions', () => {
+  const store = { ...shop, markets: marketCatalog }
+  const products = [{ ...first, category: 'Accessories' }]
+  const en = catalogPage(origin, store, products)
+  assert.match(en.description, /Choose a network and token \(USDT, USDC, USD₮0\).*exact amount before expiry\./)
+  assert.match(en.description, /Accessories/)
+  assert.match(en.body, /Base USDC.*Arbitrum One USD₮0/)
+  assert.match(englishSummary(origin, store, products), /Base USDC.*Arbitrum One USD₮0/)
+  const zh = catalogPage(origin, { ...store, locale: 'zh', headline: '图'.repeat(80) }, products)
+  assert.match(zh.description, /选择网络与币种（USDT、USDC、USD₮0）.*截止前.*足额付款。/)
+  assert.match(zh.body, /Base USDC.*Arbitrum One USD₮0/)
+  for (const page of [en, zh]) {
+    assert.ok(Array.from(page.description).length <= 180)
+    assert.equal(page.schema.mainEntityOfPage.description, page.description)
+  }
+  const small = { ...store, markets: marketCatalog.filter((m) => m.chainId === 56) }
+  assert.match(catalogMetadata(origin, small, products).description, /BSC USDT, BSC USDC/)
+  assert.doesNotMatch(catalogMetadata(origin, { ...store, open: false }, products).description, /USDC/)
+})
 
 test('English cards, offers, variants and breadcrumbs share the translated URLs and original SKU', () => {
   const image = '/media/' + first.id + '/' + version + '.png'

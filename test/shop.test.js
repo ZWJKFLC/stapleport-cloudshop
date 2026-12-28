@@ -103,7 +103,7 @@ test('buyer cannot forge confirmation, cross receipts, switch price or spend a c
   for (const value of [0, 1.5, '1', 11])
     await error(s.request('/api/orders', purchase(pid, { quantity: value }), buyer), 400, 'bad_request')
   await error(s.request('/api/orders', purchase(pid, { price: '1' }), buyer), 409, 'price_changed')
-  await s.admin('coupon', { code: 'SAVE', discount: '5', limit: 1, active: true })
+  await s.admin('coupon', { code: 'SAVE', discount: '5.150001', limit: 1, active: true })
   await error(s.request('/api/orders', purchase(pid, { coupon: 'save' }), buyer), 409, 'invalid_coupon')
   const data = purchase(pid, {
     state: 'delivered',

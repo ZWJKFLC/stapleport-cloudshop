@@ -147,8 +147,8 @@ test('invalid member codes, upstream products, tiny totals and missing confirmed
   for (const origin of ['peer', 'dujiao', 'deposit']) {
     await assert.rejects(quotePromotion({ db }, { origin, id, price: 5250000 }, 1, key), { code: 'invalid_coupon' })
   }
-  const cheap = await s.admin('product', local({ price: '1', codes: ['MIN'] }))
-  await error(s.request('/api/quote', purchase(cheap.id, { price: '1', coupon: card.code })), 409, 'invalid_coupon')
+  const cheap = await s.admin('product', local({ price: '0.1', codes: ['MIN'] }))
+  await error(s.request('/api/quote', purchase(cheap.id, { price: '0.1', coupon: card.code })), 409, 'invalid_coupon')
   assert.equal((await one(db, 'SELECT count(*) AS n FROM orders')).n, 1)
 })
 
