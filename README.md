@@ -1,3 +1,20 @@
+# CloudShop · 私有签名 Worker / Private signing Worker
+
+先[部署店铺](https://github.com/ZWJKFLC/stapleport-cloudshop)，再到店铺后台的「商家自动归集」核对项目名和收款地址。
+本分支仅部署签名端。请勿用来更新店铺。本店已有签名端时请保留原项目。
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/sweep)
+
+1. 选择同一个 Cloudflare 账号，勾选私有仓库，项目名填写店铺 Worker 名加 `-sweep`，例如 `my-shop-sweep`。
+2. 只在 Cloudflare 的 Secret 输入框填写公开收款地址 `SWEEP_TREASURY`（去掉 `eoa:`）和另一个专用小额 Gas 钱包的 `SWEEP_PRIVATE_KEY`。先备份，切勿使用收款钱包私钥。
+3. 保持默认构建和部署命令，回到店铺核对连接和付费钱包。默认手动。先仅观察，自动归集会花费链上 Gas。
+
+This branch deploys only the private signer. On the same Cloudflare account, create a private copy named after the existing store Worker plus `-sweep`. Enter the public payout address without `eoa:` and a dedicated, backed-up low-balance gas key only in Cloudflare Secrets. Keep the default commands. Check the connection in the store and observe first. Automatic execution costs gas.
+
+请先阅读[签名端说明 / Signer guide](docs/merchant-sweep.md)。店铺名超过 57 个字符或自管合约时用店铺源码手动配置。Use the store source for long names or custom contracts.
+
+---
+
 # CloudShop · 用自己的 Cloudflare 账号开数字商店
 
 > **CloudShop 0.4.0** 新店开张前先选[钱包直连、自托管或第三方委托、官方托管](#三种收款方案)，没有预选项。直连和委托可在自己的 Cloudflare 账号建单、验款、交付，再手动归集或[按条件自动归集](docs/merchant-sweep.md)。

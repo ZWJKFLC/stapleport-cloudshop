@@ -1,19 +1,38 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "stapleport-cloud-shop",
-  "main": "src/worker.js",
+  "name": "cloudshop-private",
+  "main": "src/merchant/worker.js",
   "compatibility_date": "2026-06-01",
-  "compatibility_flags": ["global_fetch_strictly_public"],
-  "workers_dev": true,
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": false,
   "preview_urls": false,
-  "build": { "command": "node scripts/assets.mjs", "watch_dir": "src" },
-  "durable_objects": {
-    "bindings": [
-      { "name": "SHOP_VAULT", "class_name": "ShopVault" },
-      { "name": "SHOP_STORE", "class_name": "ShopStore" }
+  "observability": {
+    "enabled": false
+  },
+  "triggers": {
+    "crons": [
+      "* * * * *"
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopVault", "ShopStore"] }],
-  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
-  "observability": { "enabled": false }
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SWEEP_ENGINE",
+        "class_name": "MerchantSigner"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MerchantSigner"
+      ]
+    }
+  ],
+  "build": {
+    "command": "node scripts/prepare-sweep.mjs --check"
+  }
 }

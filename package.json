@@ -3,31 +3,16 @@
   "private": true,
   "version": "0.4.0",
   "type": "module",
-  "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT and USDC checkout, local stock, suppliers and support.",
+  "description": "Private CloudShop signing Worker. Use your existing store Worker name followed by -sweep.",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "test": "node --test test/*.test.js",
-    "check": "wrangler deploy --dry-run && wrangler deploy -c wrangler.d1.jsonc --dry-run",
-    "deploy:d1": "wrangler deploy -c wrangler.d1.jsonc",
-    "setup:sweep": "node scripts/setup-sweep.mjs",
-    "dev:d1": "wrangler dev -c wrangler.d1.jsonc",
-    "test:sqlite": "node test/sqlite-worker.mjs",
-    "test:legacy": "node test/sqlite-worker.mjs --legacy",
-    "test:local": "node test/local-server.mjs",
-    "test:markets": "node test/markets-worker.mjs",
-    "test:worker": "node test/worker-smoke.mjs",
-    "test:merchant": "node test/merchant-worker.mjs",
-    "test:telegram": "node test/telegram-worker.mjs",
-    "test:quick": "node test/quick-worker.mjs",
-    "test:capacity": "node test/capacity.mjs",
-    "test:capacity:do": "node test/capacity-do.mjs",
-    "test:standalone": "node test/standalone.mjs",
-    "standalone": "node scripts/standalone.mjs",
-    "installer": "node scripts/installer.mjs"
+    "build": "node scripts/prepare-sweep.mjs",
+    "deploy": "node scripts/prepare-sweep.mjs && wrangler deploy",
+    "check": "node scripts/prepare-sweep.mjs && wrangler deploy --dry-run",
+    "test": "node --test test/merchant-button.test.js test/merchant-setup.test.js test/merchant-tx.test.js test/merchant-runner.test.js",
+    "setup:sweep": "node scripts/setup-sweep.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
@@ -39,11 +24,11 @@
   },
   "cloudflare": {
     "bindings": {
-      "SHOP_TREASURY": {
-        "description": "BSC 收款公开地址 0x…，仅授权本人钱包首次认领时填 eoa:0x… 。BSC address or eoa:0x… to let this wallet claim admin access once. Never enter a private key or seed."
+      "SWEEP_TREASURY": {
+        "description": "项目名必须是店铺 Worker 名加 -sweep。填本店公开收款地址，不带 eoa:。Name the project <shop>-sweep. Use the public payout address without eoa:."
       },
-      "TELEGRAM_BOT_TOKEN": {
-        "description": "暂不用机器人请填 skip。或填本店专用 BotFather 令牌。Enter skip for web only, or your own Telegram bot token."
+      "SWEEP_PRIVATE_KEY": {
+        "description": "仅填独立小额 Gas 钱包的 0x 私钥，请先备份。切勿使用收款钱包或助记词。Only a separate, backed-up low-balance gas key. Never use the payout wallet or a seed phrase."
       }
     }
   }
