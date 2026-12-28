@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import {
+  retailMinimum,
   Problem,
   amount,
   batchPricing,
@@ -136,7 +137,7 @@ export async function suppliersPage(ctx, id, mode) {
   if (!id) {
     const suppliers = ctx.data.suppliers
     return stack(
-      titleBar('供应商', '连接授权货源，按上游原币种采购，向买家收取 USDT。'),
+      titleBar('供应商', '按上游币种采购，商品以 USDT 标价。买家按订单指定的网络和币种付款。'),
       div(
         'split',
         panel(
@@ -302,7 +303,7 @@ function pricingTool(currency, selected) {
           '已填入 ' +
             prices.length +
             ' 个售价，尚未提交。' +
-            (raised ? '其中 ' + raised + ' 个按最低售价 1 USDT 计算。' : '') +
+            (raised ? '其中 ' + raised + ' 个按最低售价 ' + retailMinimum + ' USDT 计算。' : '') +
             '请在下方逐项核对。',
           raised ? 'warn' : 'good',
         ),
@@ -335,7 +336,7 @@ function pricingTool(currency, selected) {
       }),
     ),
     hint(
-      '两种加价至少填一项。售价向上取到小数点后 6 位，最低 1 USDT。只填入所选规格，后续成本变化不会自动改价。',
+      '两种加价至少填一项。售价向上取到小数点后 6 位，最低 ' + retailMinimum + ' USDT。只填入所选规格，后续成本变化不会自动改价。',
     ),
     row(calculate),
     feedback,

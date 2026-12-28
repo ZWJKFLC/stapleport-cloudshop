@@ -1,3 +1,4 @@
+import { gatewayOptions, purchaseMarket, requestedMarket } from './markets.js'
 import { scheduleTable } from '../migrations/0001.js'
 import { id, nowOf, one, run } from './basic.js'
 import { HUB, evidence, pathFor, payoutAddress } from './payment/evm.js'
@@ -36,9 +37,9 @@ async function lastRun(ctx) {
   }
 }
 
-async function probe(options, mode, treasury) {
+async function probe(options, mode, treasury, market) {
   try {
-    const client = transport(options, mode)
+    const client = transport(options, mode, market)
     const { block, time } = await evidence(client, {
       treasury: payoutAddress(treasury),
       hub: options.testHub === undefined ? HUB : payoutAddress(options.testHub),
@@ -50,19 +51,23 @@ async function probe(options, mode, treasury) {
   }
 }
 
-async function serviceStatus(options, mode) {
+async function serviceStatus(options, mode, market) {
   if (mode !== 'hosted') return 'unused'
   try {
-    return (await transport(options, mode).health()) ? 'ok' : 'failed'
+    return (await transport(options, mode, market).health()) ? 'ok' : 'failed'
   } catch {
     return 'failed'
   }
 }
 
-export async function checks(ctx, { treasury, paymentMode: mode }) {
+export async function checks(ctx, shop, data = {}) {
+  const { treasury, paymentMode: mode } = shop
+  const selected = shop.markets || Object.hasOwn(data, 'marketId') ? requestedMarket(data) : null
+  const { market } = selected ? purchaseMarket(ctx, shop, selected) : {}
+  const options = market ? gatewayOptions(ctx, { market: market.id }) : ctx.payment
   const [chain, service] = await Promise.all([
-    probe(ctx.payment, mode, treasury),
-    serviceStatus(ctx.payment, mode),
+    probe(options, mode, treasury, market),
+    serviceStatus(options, mode, market),
   ])
   const lastRunAt = await lastRun(ctx)
   const checkedAt = nowOf(ctx)
@@ -72,5 +77,5 @@ export async function checks(ctx, { treasury, paymentMode: mode }) {
       : lastRunAt <= checkedAt && lastRunAt >= checkedAt - 2 * interval
         ? 'recent'
         : 'stale'
-  return { ok: true, mode, treasury, checkedAt, lastRunAt, schedule, chain, service }
+  return { ok: true, mode, treasury, checkedAt, lastRunAt, schedule, chain, service, ...(market ? { market } : {}) }
 }

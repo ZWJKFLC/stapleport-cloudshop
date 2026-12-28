@@ -1,7 +1,9 @@
 import { api } from './api.js'
 import { checksPanel } from './checks.js'
+import { collectionEstimate } from './collection-estimate.js'
 import { svg } from './icons.js'
-import { adminKey, amount, modeNames, paymentMode, required, wallet } from './values.js'
+import { paymentMarkets, walletLabel } from './payment-markets.js'
+import { adminKey, amount, modeNames, paymentMode, Problem, required, wallet } from './values.js'
 import {
   badge,
   banner,
@@ -151,11 +153,17 @@ function modePicker(ctx, collapsed = false) {
   }
   select.addEventListener('change', update)
   update()
-  const rpc = configured
-    ? hint('已配置独立 RPC。')
-    : hint(
-        '自托管或第三方委托需在 Cloudflare Worker 的密钥中配置 SHOP_RPC_URL，填写独立 HTTPS JSON-RPC 地址。',
-      )
+  const markets = ctx.data.shop?.markets
+  const networks = new Set(Array.isArray(markets) ? markets.map((item) => item?.chainId) : [])
+  networks.delete(56)
+  const rpc = networks.size
+    ? hint('委托收款需为每条已开通的网络配置独立 RPC。BSC 使用 SHOP_RPC_URL，其余使用 ' +
+      [...networks].map((id) => 'SHOP_RPC_URL_' + id).join('、') + '。')
+    : configured
+      ? hint('已配置独立 RPC。')
+      : hint(
+          '自托管或第三方委托需在 Cloudflare Worker 的密钥中配置 SHOP_RPC_URL，填写独立 HTTPS JSON-RPC 地址。',
+        )
   return collapsed ? fold(caption, picker, note, rpc) : div('tight', picker, note, rpc)
 }
 
@@ -206,7 +214,7 @@ export function setupPage(ctx, hash) {
         hint('使用上游的站点对接凭据。采购按上游币种结算，请先确认余额和汇率。'),
       ),
     ),
-    hint('买家始终用 BSC USDT 付款。你也可以稍后添加自有库存。'),
+    hint('买家默认用 BSC USDT 付款。开店后可在店铺设置添加收款网络与币种，也可以稍后添加自有库存。'),
   )
   const preview = div(
     'setup-preview',
@@ -326,9 +334,37 @@ export function setupPage(ctx, hash) {
   )
 }
 
+export function retailPanel(ctx) {
+  if (ctx.data.retailMinimum !== '1') return null
+  const upgrade = form(
+    'retail-upgrade',
+    async (target) => {
+      const key = adminKey(read(target, 'key'))
+      control(target, 'key').value = ''
+      if (!(await decision(
+        '启用 0.1 USDT 零售底价？',
+        '升级会重建交易表，不能直接降级。原价不变，已有折扣可能使实付降至 0.1 USDT。请先备份并核对优惠。',
+        '确认升级',
+      ))) return
+      const result = await api('/retail/minimum', { key, minimum: '0.1' })
+      if (!result?.ok || result.minimum !== '0.1') throw new Problem('uncertain')
+      await ctx.sync('settings', '零售底价已更新为 0.1 USDT')
+    },
+    hint('请先备份原库。预存和首次领会员卡仍须满 1 USDT。小额收入可能暂时不足以支付归集费。'),
+    keyField(),
+    row(submit('检查并升级')),
+  )
+  return panel(
+    heading('零售底价', badge('1 USDT')),
+    hint('当前店铺沿用原底价。启用小额零售需要升级数据库。'),
+    fold('启用 0.1 USDT 零售底价', upgrade),
+  )
+}
+
 export function settingsPage(ctx, section) {
   if (section === 'appearance') return import('./appearance.js').then(({ appearancePage }) => appearancePage(ctx))
-  const { shop } = ctx.data
+  const { shop, paymentMarkets: markets } = ctx.data
+  const multi = markets?.enabled?.length > 1
   const settings = form(
     'settings',
     async (target) => {
@@ -403,12 +439,17 @@ export function settingsPage(ctx, section) {
       panel(heading('营业与收款', link('店面外观', '#settings/appearance', 'right', 'text-link')), settings),
       stack(
         section !== 'checks' && checks,
+        retailPanel(ctx),
         panel(
-          heading('收款钱包', badge('BSC · USDT', 'mint')),
+          heading('收款钱包', badge(walletLabel(markets), 'mint')),
           code(shop.treasury),
           hint('归集时转入此地址。换址不会改变已创建订单。'),
           hint(feeHint),
-          fold('更换收款地址', treasury),
+          multi
+            ? hint('更换收款地址前，请先在下方只保留 BSC USDT 并保存。')
+            : fold('更换收款地址', treasury),
+          paymentMarkets(ctx),
+          collectionEstimate(ctx),
         ),
         panel(
           heading('管理钥匙'),

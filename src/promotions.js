@@ -12,7 +12,8 @@ import {
   safeId,
   sql,
   text,
-  UNIT,
+  retailMinimum,
+  retailPrice,
 } from './basic.js'
 
 const couponQuery = `SELECT c.code,c.discount,c.cap,c.used,c.active,r.bps,r.minimum,r.product,r.starts_at,r.ends_at
@@ -104,7 +105,7 @@ export async function saveTiers(ctx, { productId, tiers }) {
   for (const entry of tiers) {
     const quantity = integer(entry?.quantity, 2, current.max_quantity)
     const price = micro(entry.price, 1)
-    requireThat(quantity > last.quantity && price < last.price && quantity * price >= UNIT)
+    requireThat(quantity > last.quantity && price < last.price && quantity * price >= retailMinimum(ctx))
     statements.push(
       sql(
         ctx.db,
@@ -131,7 +132,7 @@ export async function withTiers(ctx, products) {
      ORDER BY product,quantity`,
     ...(single ? [eligible[0].id] : []),
   )
-  const byProduct = new Map(eligible.map((p) => [p.id, { base: micro(p.price), max: p.maxQuantity, tiers: [] }]))
+  const byProduct = new Map(eligible.map((p) => [p.id, { base: retailPrice(ctx, p.price), max: p.maxQuantity, tiers: [] }]))
   for (const { product, quantity, price } of rows) {
     const item = byProduct.get(product)
     if (item && quantity <= item.max && price < item.base) item.tiers.push({ quantity, price: amount(price) })
@@ -175,7 +176,7 @@ export async function quoteSubtotal(ctx, product, subtotal, tierDiscount, unitPr
     requireThat(couponDiscount > 0, 409, 'invalid_coupon')
   }
   const due = subtotal - couponDiscount
-  requireThat(due >= UNIT, 409, 'invalid_coupon')
+  requireThat(due >= retailMinimum(ctx), 409, 'invalid_coupon')
   return { amount: due, discount: tierDiscount + couponDiscount, tierDiscount, couponDiscount, unitPrice }
 }
 

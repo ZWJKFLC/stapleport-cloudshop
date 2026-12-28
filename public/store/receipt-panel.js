@@ -1,6 +1,7 @@
 import { box, dateText, h, icon, locale, message, note, t, warning } from './ui.js'
 import { exportReceipt, validPassphrase } from './receipt-file.js'
 import { restoreReceipt } from './receipts.js'
+import { marketHistory } from './market-picker.js'
 
 const shortDate = new Intl.DateTimeFormat(locale, {
   month: '2-digit',
@@ -129,6 +130,7 @@ export function receiptPanel(records, expectedId, onTemporary) {
       if (!record) return
       expiry.replaceChildren(
         h('code', { translate: 'no', dir: 'ltr' }, record.id),
+        marketHistory(record),
         note(t('查单截止 ', 'Access until ') + dateText(record.accessUntil, true)),
       )
     }

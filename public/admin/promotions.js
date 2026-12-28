@@ -1,5 +1,5 @@
 import { api } from './api.js'
-import { amount, money, Problem } from './values.js'
+import { amount, money, Problem, retailMinimum, retailMicros } from './values.js'
 import {
   badge,
   button,
@@ -172,7 +172,7 @@ export function tierSchedule(base, values) {
     if (!value) continue
     const quantity = index + 2
     const price = micros(amount(value, 'discount'))
-    if (quantity > 10 || price >= last || price * BigInt(quantity) < 1000000n) throw new Problem('invalid_coupon')
+    if (quantity > 10 || price >= last || price * BigInt(quantity) < retailMicros) throw new Problem('invalid_coupon')
     tiers.push({ quantity, price: value })
     last = price
   }
@@ -211,7 +211,7 @@ function tiersPage(ctx) {
       try {
         tiers = tierSchedule(item.price, inputs.map((_, i) => read(target, 'tier' + (i + 2))))
       } catch {
-        return fieldError(target, '单价应随件数递减，最多六位小数。每档按起购件数计算的合计须满 1 USDT。')
+        return fieldError(target, '单价应随件数递减，最多六位小数。每档按起购件数计算的合计须满 ' + retailMinimum + ' USDT。')
       }
       if (!tiers.length && !item.tiers?.length) return fieldError(target, '请至少填写一档单价。')
       if (item.tiers?.length) {
@@ -228,7 +228,7 @@ function tiersPage(ctx) {
     }),
     hint('原价 ' + money(item.price) + '。只填需要的档位，件数越多，单价越低。'),
     div('duo', inputs),
-    hint('留空的档位将停用。每档起购总价至少 1 USDT。'),
+    hint('留空的档位将停用。每档起购总价至少 ' + retailMinimum + ' USDT。'),
     row(submit('保存阶梯价')),
   )
   return stack(
@@ -290,7 +290,7 @@ export function couponsPage(ctx, id) {
     )
   })
   return stack(
-    titleBar('优惠券', '每单可用一个优惠码，优惠后实付至少 1 USDT。', promotionTabs()),
+    titleBar('优惠券', '每单可用一个优惠码，优惠后实付至少 ' + retailMinimum + ' USDT。', promotionTabs()),
     div(
       'duo align-top',
       view,

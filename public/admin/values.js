@@ -26,12 +26,19 @@ const messages = new Map(
     telegram_mismatch: '机器人 Token 或店铺域名已变更，请先断开原连接，再重新配对。',
     rpc_required: '请先在 Cloudflare 里配置 SHOP_RPC_URL，或选择其他收款方案。',
     invalid_payment_mode: '收款方案无效，请刷新后重新选择。',
+    invalid_market: '请核对收款网络与币种，保留 BSC USDT，并确认收款钱包可用。',
+    market_unavailable: '收款方案与所选网络、币种不匹配。使用委托收款时，请先为每条已开通的网络配置独立 RPC。',
+    market_changed: '收款设置已变更，请刷新后重新核对钱包、网络与币种。',
+    market_change_treasury: '更换收款地址前，请先在「收款网络与币种」中只保留 BSC USDT 并保存。',
+    market_upgrade_required: '请先备份店铺并启用 0.10 USDT 零售底价，再开通多链收款。',
     unauthorized: '登录已过期，请重新验证管理钥匙。',
     forbidden: '操作未获授权，请检查本站地址和登录状态。',
     not_found: '没有找到这条记录，请刷新后核对。',
     conflict: '记录已变更，请刷新核对后再操作。',
     bad_request: '提交内容有误，请检查标价、长度和必填项。',
-    invalid_amount: '请填写 1 至 1,000,000 的金额，最多 6 位小数。',
+    invalid_amount: '请填写 0.1 至 1,000,000 的金额，最多 6 位小数。',
+    invalid_deposit: '请填写 1 至 1,000,000 的预存金额，最多 6 位小数。',
+    retail_upgrade_failed: '升级未完成。请核对数据库版本及可用空间后再试。',
     invalid_discount: '优惠金额须大于 0 且不超过 1,000,000，最多 6 位小数。',
     invalid_wholesale: '供货价须大于 0 且不超过 1,000,000，最多 6 位小数。',
     invalid_limit: '可用次数须为 1 至 999,999 的整数，不能少于已用次数。',
@@ -123,14 +130,26 @@ export function required(value) {
   return value
 }
 
+export let retailMinimum = '0.1'
+export let retailMicros = 100_000n
+
+export function setRetailMinimum(value) {
+  retailMinimum = value === '0.1' ? '0.1' : '1'
+  retailMicros = scaled(retailMinimum, 6)
+  messages.set('invalid_amount', '请填写 ' + retailMinimum + ' 至 1,000,000 的金额，最多 6 位小数。')
+}
+
+export const depositAmount = (value) => amount(value, 'deposit')
+
 export function amount(value, kind = 'retail') {
   const issue =
-    kind === 'discount' ? 'invalid_discount' : kind === 'wholesale' ? 'invalid_wholesale' : 'invalid_amount'
+    kind === 'deposit' ? 'invalid_deposit' : kind === 'discount' ? 'invalid_discount' : kind === 'wholesale' ? 'invalid_wholesale' : 'invalid_amount'
   if (typeof value !== 'string') throw new Problem(issue)
   if (!/^(?:0|[1-9]\d{0,6})(?:\.\d{1,6})?$/.test(value)) throw new Problem(issue)
   const [whole, fraction = ''] = value.split('.')
   const units = BigInt(whole + fraction.padEnd(6, '0'))
-  if (units < (issue === 'invalid_amount' ? 1_000_000n : 1n) || units > 1_000_000_000_000n)
+  const minimum = issue === 'invalid_deposit' ? 1_000_000n : issue === 'invalid_amount' ? retailMicros : 1n
+  if (units < minimum || units > 1_000_000_000_000n)
     throw new Problem(issue)
   return value
 }
@@ -174,11 +193,11 @@ export function batchPricing(items, currency, { rate = '', percent = '', flat = 
       throw new Problem('invalid_cost')
     const micros = (scaled(item.price, 18) * multiplier + divisor - 1n) / divisor + extra
     if (micros > 1000000000000n) throw new Problem('markup_limit')
-    if (micros < 1000000n) {
+    if (micros < retailMicros) {
       raised++
-      return '1'
+      return retailMinimum
     }
-    const digits = micros.toString()
+    const digits = micros.toString().padStart(7, '0')
     return digits.slice(0, -6) + ('.' + digits.slice(-6)).replace(/0+$/, '').replace(/\.$/, '')
   })
   return { prices, raised }
@@ -189,6 +208,15 @@ export function money(value, currency = 'USDT') {
   const [integer, fraction] = String(value).split('.')
   const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return grouped + (fraction ? '.' + fraction : '') + (currency ? ' ' + currency : '')
+}
+
+export function marketSymbol(market) {
+  if (!market) return 'USDT'
+  return market.chainId === 42161 && market.symbol === 'USDT' ? 'USD₮0' : market.symbol
+}
+
+export function marketName(market) {
+  return (market?.network ?? 'BSC') + ' · ' + marketSymbol(market)
 }
 
 const formatter = new Intl.DateTimeFormat('zh-CN', {
@@ -324,7 +352,7 @@ export function payable(topup, now = Date.now()) {
     return false
   try {
     wallet(topup.address)
-    amount(topup.amount)
+    depositAmount(topup.amount)
     return true
   } catch {
     return false

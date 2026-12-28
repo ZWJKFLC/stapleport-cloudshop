@@ -21,6 +21,8 @@ import { checkoutMessage } from './product-options.js'
 import { basketKey, readBasket, sameSelection, updateBasket } from './basket-store.js'
 import { basketMessage } from './basket-controls.js'
 import { basketLines, basketSummary, matchesEstimate, planBasket } from './basket-lines.js'
+import { marketErrors, orderMarket, sameMarket, tokenName } from './markets.js'
+import { marketHistory, marketPicker } from './market-picker.js'
 
 function priorOrder(previous, confirm) {
   if (!previous) return null
@@ -50,6 +52,7 @@ function priorOrder(previous, confirm) {
     'prior',
     h('strong', {}, t('本机有待处理订单', 'Unfinished order found')),
     note(dateText(previous.createdAt)),
+    marketHistory(previous),
     previous.id
       ? link('/order/' + previous.id, 'back', t('查看原订单', 'View original order'), icon('arrow'))
       : check,
@@ -95,6 +98,7 @@ function availability(shop, plan) {
 
 function submittedSelection(order, input) {
   if (order.productId !== input.productId || order.amount !== input.expectedAmount) return false
+  if (input.marketId && input.marketId !== orderMarket(order)?.id) return false
   if (order.productId === BASKET) {
     return (
       sameSelection(input.items, order.items) &&
@@ -118,11 +122,15 @@ export function basketPage({ shop, products }) {
   )
   let busy = false
   let couponText = ''
+  let selectedMarketId
 
   function render(notice) {
     try {
       const entries = readBasket()
-      if (!entries.length) couponText = ''
+      if (!entries.length) {
+        couponText = ''
+        selectedMarketId = undefined
+      }
       const plan = planBasket(entries, products)
       const id = entries.length === 1 ? entries[0].productId : BASKET
       const previous = unfinished(id)
@@ -159,6 +167,11 @@ export function basketPage({ shop, products }) {
     const confirm = h('input', { type: 'checkbox', id: 'basket-confirm' })
     const buy = h('button', { type: 'submit', class: 'btn primary full', 'data-testid': 'basket-checkout' })
     const fields = h('fieldset', { class: 'basket-fields' })
+    const draftMarket = !previous?.id && (previous?.market?.id ?? previous?.marketId)
+    const picker = marketPicker(shop.markets, selectedMarketId ?? draftMarket, (id) => {
+      selectedMarketId = id
+      reset()
+    })
     const currentCode = () => coupon.value.trim().toUpperCase()
     let verified = null
     let stale = false
@@ -166,12 +179,15 @@ export function basketPage({ shop, products }) {
     function update() {
       fields.disabled = busy
       coupon.disabled = !!blocked || stale
-      summary.replaceChildren(...basketSummary(plan, verified?.quote))
-      buy.disabled = busy || !!blocked || stale || !!(verified && previous?.id && !confirm.checked)
+      if (picker) picker.select.disabled = busy || !!blocked || stale
+      const market = picker?.current()
+      const token = market ? tokenName(verified ? orderMarket(verified.quote) : market) : undefined
+      summary.replaceChildren(...basketSummary(plan, verified?.quote, token))
+      buy.disabled = busy || !!blocked || stale || (!!picker && !market) || !!(verified && previous?.id && !confirm.checked)
       let label = t('核算总价', 'Check total')
       if (verified) {
-        const amount = verified.quote.amount
-        label = t('确认 ' + amount + ' USDT 并下单', 'Confirm ' + amount + ' USDT and order')
+        const total = verified.quote.amount + ' ' + (token ?? 'USDT')
+        label = t('确认 ' + total + ' 并下单', 'Confirm ' + total + ' and order')
       }
       if (busy) label = verified ? t('正在核对订单…', 'Checking order…') : t('正在核价…', 'Checking total…')
       buy.replaceChildren(label, icon('arrow'))
@@ -213,13 +229,16 @@ export function basketPage({ shop, products }) {
       event.preventDefault()
       if (busy || buy.disabled || !plan.input) return
       const code = currentCode()
-      if (verified && verified.code !== code) return reset()
+      const market = picker?.current()
+      if (picker && !market) return reset()
+      if (verified && (verified.code !== code || market?.id !== verified.marketId)) return reset()
       if (code && !/^[A-Z0-9_-]{3,24}$/.test(code)) {
         feedback.replaceChildren(warning(message({ code: 'invalid_coupon' })))
         coupon.focus()
         return
       }
       const input = { ...plan.input }
+      if (market) input.marketId = market.id
       if (code) input.coupon = code
       busy = true
       update()
@@ -229,15 +248,16 @@ export function basketPage({ shop, products }) {
         if (!verified) {
           const quote = await requestQuote(input)
           if (!sameSelection(entries, readBasket())) throw failure('basket_changed')
+          if (market && !sameMarket(orderMarket(quote), market)) throw failure('market_changed')
           if (!matchesEstimate(plan, quote)) throw failure('price_changed')
-          verified = { code, quote }
+          verified = market?.id === picker?.current()?.id ? { code, quote, marketId: market?.id } : null
           busy = false
           update()
           return
         }
         input.expectedAmount = verified.quote.amount
         const recovering = unfinished(input.productId)?.id === null
-        const order = await placeOrder(input, previous?.id)
+        const order = await placeOrder(input, previous?.id, verified.quote.market)
         if (!recovering && submittedSelection(order, input)) {
           try {
             updateBasket(entries, [])
@@ -251,6 +271,7 @@ export function basketPage({ shop, products }) {
         verified = null
         stale = [
           'price_changed',
+          ...marketErrors,
           'basket_unavailable',
           'not_found',
           'shop_paused',
@@ -286,12 +307,18 @@ export function basketPage({ shop, products }) {
             ),
             coupon,
           ),
+          picker?.node,
           summary,
           note(
-            t(
-              '请先核算总价，确认后才会生成一个付款地址。使用 BNB Smart Chain（BEP-20）支付 USDT。',
-              'Check the total, then confirm to create one payment address. Pay in USDT on BNB Smart Chain (BEP-20).',
-            ),
+            picker
+              ? t(
+                  '核算总价并确认后生成一个付款地址，整单使用所选网络和币种。',
+                  'Check the total, then confirm. All items share one payment address, network and token.',
+                )
+              : t(
+                  '请先核算总价，确认后才会生成一个付款地址。使用 BNB Smart Chain（BEP-20）支付 USDT。',
+                  'Check the total, then confirm to create one payment address. Pay in USDT on BNB Smart Chain (BEP-20).',
+                ),
           ),
           blocked && warning(blocked),
           feedback,

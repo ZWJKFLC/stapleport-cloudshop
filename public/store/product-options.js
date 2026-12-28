@@ -53,7 +53,7 @@ export function tierList(product) {
   )
 }
 
-export function totals(product, quantity, quote, needsQuote) {
+export function totals(product, quantity, quote, needsCoupon, token, estimate) {
   const rows = []
   if (quote && quote.discount !== '0') {
     const detail = (label, value) =>
@@ -70,12 +70,14 @@ export function totals(product, quantity, quote, needsQuote) {
     if (quote.couponDiscount !== '0')
       rows.push(detail(t('优惠码抵扣', 'Coupon discount'), '−' + quote.couponDiscount))
   }
-  const heading = needsQuote
+  const heading = needsCoupon
     ? t('用券前小计', 'Before coupon')
-    : rows.length
-      ? t('最终应付', 'Total due')
-      : t('商品小计', 'Subtotal')
-  rows.push(box('row subtotal', h('span', {}, heading), quote ? price(quote.amount) : '—'))
+    : estimate
+      ? t('预计合计', 'Estimated total')
+      : rows.length || token
+        ? t('最终应付', 'Total due')
+        : t('商品小计', 'Subtotal')
+  rows.push(box('row subtotal', h('span', {}, heading), quote ? price(quote.amount, token) : '—'))
   return rows
 }
 
@@ -106,7 +108,7 @@ export function checkoutMessage(error, quantity, sale) {
         'Enter 1–240 characters as requested. Leave out sensitive information.',
       )
     case 'invalid_quote':
-      return t('暂时无法核对优惠金额，未创建订单。请重新核算。', 'Could not verify the discount. No order was created. Try again.')
+      return t('暂时无法核对应付金额，未创建订单。请重新核算。', 'Could not verify the total. No order was created. Try again.')
     default:
       return message(error)
   }

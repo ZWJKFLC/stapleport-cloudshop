@@ -1,17 +1,50 @@
 # CloudShop 原店升级与表格迁店
 
-本文适用于 **CloudShop 0.2.0**。从旧版 `7dbc0dd` 更新原店，请按[原店升级](#原店升级)操作。从其他店迁入未售卡密，先[划定批次](#先确定批次)，再选[通用六列表格](#通用六列表格)或 [Dujiao-Next 八列 CSV](#dujiao-next-八列-csv)。保留旧商品网址另用[五列跳转表](#批量迁移旧路径)。三种表格均不能恢复整店。
+[English upgrade guide](#upgrading-an-existing-store) · [快捷版安装](quick.md) · [D1 安装](dashboard.md)
+
+**CloudShop 0.3.0** 新店使用 v3，**0.2.0** 新店使用 v2。更新程序前，请先核对原店的数据库版本。下表中的 v1–v4 是店铺数据库的 `app_meta.version`，与程序版本、Wrangler 的 Durable Objects 迁移标签和收款设置修订号分别管理。
+
+| 操作 | 完成后的数据库 | 零售底价 | 新零售订单 |
+| --- | --- | --- | --- |
+| 0.2.0 新店，或两版首次校验原公开版 v1 库 | v2 | 1 USDT | BSC USDT |
+| 0.3.0 新店，或 v2 店主确认[小额零售升级](#小额零售升级) | v3 | 0.1 USDT | BSC USDT |
+| v3 店主首次保存[其他收款选项](#多链收款升级) | v4 | 0.1 USDT | 保留 BSC USDT，可另选网络与币种 |
+
+原店按[原店升级](#原店升级)操作。从其他店迁入未售卡密，先[划定批次](#先确定批次)，再选[通用六列表格](#通用六列表格)或 [Dujiao-Next 八列 CSV](#dujiao-next-八列-csv)。保留旧商品网址另用[五列跳转表](#批量迁移旧路径)。三种表格均不能恢复整店。
 
 ## 原店升级
 
-**本版新店使用数据库版本 2，仅支持从原公开版的版本 1 数据库原地升级。** 如果库已显示 `2`，不会重跑 v1 升级。旧的试验库即使版本号相同，也可能缺少英文商品页或人工表单等结构。自行改过表结构或用过试验版时，先在隔离副本核对兼容性。快捷版与 D1 版之间不会自动迁移。
+快捷版与 D1 版之间不会自动迁移。旧的试验库即使版本号相同，也可能缺少英文商品页或人工表单等结构。自行改过表结构或用过试验版时，先在隔离副本核对兼容性。0.3.0 的升级与失败回滚仅在本地 SQLite Durable Objects 和 D1 的合成数据上验证。真实店铺容量、线上建单、支付和归集成本仍需单独验证。
 
-1. **核对原库。** 在 ShopStore 的 `store` 或所绑定的 D1 执行只读查询 `SELECT version FROM app_meta WHERE id=1`。从原公开版升级时应返回 `1`。在「店铺设置」关闭「开放营业」，核对待付款、待交付、待复核和待归集的订单。暂停营业后旧订单仍可能到账或变更状态。
+1. **核对原库。** 在 ShopStore 的 `store` 或所绑定的 D1 执行只读查询 `SELECT version FROM app_meta WHERE id=1`。原公开版 `7dbc0dd` 应返回 `1`，未升级的 0.2.0 店应返回 `2`。在「店铺设置」关闭「开放营业」，核对待付款、待交付、待复核和待归集的订单。暂停营业后旧订单仍可能到账或变更状态。
 2. **在部署前完成备份。** 保存原程序、配置、完整数据库备份及配套密钥的恢复资料，记下备份时间并核实能否恢复。快捷版保留原 ShopStore、ShopVault 及绑定，店铺加密密钥在 ShopVault。手动版保留原 `DB` 指向的 D1、原 `SHOP_KEY` 和 Cron，源码部署继续用 `wrangler.d1.jsonc`。单靠 `admin_` 管理钥匙或订单 CSV 无法还原加密库存。
-3. **更新原 Worker。** 保留原店网址。不要点新店部署按钮、改绑空库、重建对象或重新生成密钥。新版首次校验原库时会自动升级，定时任务也可能先于店主访问触发。登录原 `/admin` 后再执行第一步的查询，确认返回 `2`。请勿手工改版本号。
-4. **核对后再营业。** 检查收款地址、验款方式、开店自检、原订单和商品的可售、占用、已售数量。在「卡密批次」中，每款商品的旧卡密各归入一个「升级前库存」批次，无法还原原来的导入日期或批次。核对工单、优惠、机器人及供货关系后再开放营业。
+3. **更新原 Worker。** 保留原店网址。不要点新店部署按钮、改绑空库、重建对象或重新生成密钥。源码快捷版沿用原 `wrangler.jsonc` 和 `npm run deploy`，D1 源码版核对原库 ID 后用 `npm run deploy:d1`。程序与页面资源同时更新。D1 粘贴版从[同版安装包](dashboard.md#从源码生成单文件)复制完整程序。首次校验 v1 库时会自动升级至 v2，定时任务也可能先触发。更新到 0.3.0 时，兼容的 v2、v3、v4 库保持原版本。重新登录原 `/admin` 后复查版本，勿手改版本号。
+4. **核对后再营业。** 检查收款地址、验款方式、开店自检、原订单和商品的可售、占用、已售数量。从 v1 升级后，在「卡密批次」中，每款商品的旧卡密各归入一个「升级前库存」批次，无法还原原来的导入日期或批次。核对工单、优惠、机器人及供货关系后再开放营业。
 
 若看到空店、`key_mismatch` 或升级异常，请暂停新购和导入，保留旧订单访问途径，核对原数据库、密钥、配置及版本。**仅切回旧程序无法撤销数据库升级。** 恢复旧备份前，从备份时间起逐笔核对付款、发货、采购扣款、库存变化和在途归集，避免遗漏订单、重复采购或重复发卡。
+
+## 小额零售升级
+
+0.3.0 空库直接建立 v3。已有 v2 店保留原价下限，普通访问、调度和重新登录都不会启用小额零售。v3、v4 的商品价、活动价、每档起购总额和优惠后实付最低 0.1 USDT。分销预存仍走 BSC USDT，最低 1 USDT。
+
+1. 按[原店升级](#原店升级)的备份流程保留程序、数据和密钥恢复资料。升级前核对优惠券及会员折扣。原商品价格不会被改写，不过旧优惠可能开始适用于实付不足 1 USDT 的订单。
+2. 选择低流量时段，在「店铺设置 → 零售底价」展开「启用 0.1 USDT 零售底价」。填写管理钥匙后确认升级。继续使用原底价时无需操作。
+3. 升级在一个批次中核对原结构，依次重建商品、订单、阶梯价、活动价、购物车行这五张表，保留原行号与内容，并恢复索引及触发器。所需时间和临时空间随历史数据量增加。自定义关联、未知结构、容量或执行时限可能阻止升级。
+4. 重新查看 `app_meta.version` 和管理台的 `retailMinimum`。成功时应为 `3` 与 `"0.1"`。核对库存、旧单、待付款订单和卡密关联。失败时保持 v2 原规则，勿手改版本。提交结果不明时先复核当前版本。成功后没有直接降级入口。
+
+## 多链收款升级
+
+1. 在 v3 正式店核对备份、已保存的收款方案与地址。在「店铺设置 → 收款网络与币种（可选）」保留 BSC USDT，首次至少增选一项。逐链确认能控制同一收款地址并接收[所选代币](markets.md)。使用委托收款时先按[收款方案](payment.md#选择收款方式)配置每条链的 RPC。演示店无法开通。
+2. 勾选钱包确认项，输入管理钥匙，点「保存收款网络与币种」，再核对网络、币种和钱包后确认。首次保存会在一个批次中给 `orders` 添加 `market`，给 `shop` 添加 `payment_markets` 和 `market_revision`，建立回执索引与订单保护触发器，记录变更并更新库版本。升级前的订单仍按原 BSC USDT 路径处理。
+3. 重读 `app_meta.version`，成功应为 `4`。后台 `paymentMarkets.version` 从 `1` 起计，后续修改会递增。若提示 `market_changed`、报错或结果不明，先刷新收款设置并重查版本、钱包和已选项。首次升级批次回滚时仍为 v3。不要直接重放旧请求。
+4. 在「开店自检」逐项检查，并刷新中英文店面和购物车，复核旧单与新选项。自定义客户端创建 v4 零售订单时要提交 `marketId` 和 `expectedAmount`。停用可选项只影响新订单，**仅保留 BSC USDT 仍是 v4**。换钱包前先这样保存，再更换地址并重新确认选项。旧单的查款、归集和回执仍需原网络及相应 RPC。不要回退到 0.2.0 程序。
+
+## Upgrading an existing store
+
+- **Back up first.** Pause new sales, record open orders and save the original code, full database, settings and key recovery material. Keep the Worker URL. Quick stores need the original ShopStore and ShopVault. D1 stores need the original `DB`, `SHOP_KEY` and Cron. Never use a new-store button to update a store. For source installs, deploy code and assets together using [`npm run deploy` for quick stores](quick.md#quick-deployment-from-source) or [`npm run deploy:d1` for D1](dashboard.md#english-d1-guide). For a pasted D1 install, replace the full bundle. Reconcile all payments, deliveries, purchases, inventory changes and sweeps since the backup before any restore.
+- **Check the database.** Run `SELECT version FROM app_meta WHERE id=1` in ShopStore (`store`) or D1 before and after deployment. CloudShop 0.2.0 starts at v2, with a 1 USDT retail minimum. Either build upgrades the original v1 to v2 on first validation, including a scheduled run. CloudShop 0.3.0 starts new stores at v3. On v2, review discounts, allow extra space for rebuilding five tables, then use 「店铺设置 → 零售底价 → 启用 0.1 USDT 零售底价」 and confirm with the admin key if you want v3. Distributor deposits stay on BSC USDT with a 1 USDT minimum.
+- **Enable [additional payment options](markets.md) on v3.** Under 「店铺设置 → 收款网络与币种（可选）」 keep BSC USDT and add at least one option. Verify control of the same wallet for every chain and token. Configure each [delegated RPC](payment.md#modes-rpcs-and-checks) first. Tick the acknowledgement, enter the admin key and confirm. Check for v4 and test each option under 「开店自检」. The settings revision starts at 1 and is separate from the schema version. If a save conflicts or times out, refresh settings and recheck the schema before retrying. Local tests used synthetic data only.
+- **Keep v4-compatible software.** Even after saving BSC USDT alone, new retail orders require `marketId` and `expectedAmount`. Save BSC USDT alone before changing wallets. Keep the old routes and RPCs available for open orders, sweeps and receipts. Changing code alone cannot undo a database upgrade.
 
 ## 从表格迁入未售库存
 
@@ -44,7 +77,7 @@ ICON-01,图标包,素材,"含 SVG, PNG",5,EXAMPLE-ONLY-003
 | `name` | 商品名，1–80 |
 | `category` | 分类，最多 32，可空 |
 | `description` | 公开描述，最多 800，可空 |
-| `price` | USDT 单价 1 至 1000000，最多六位小数 |
+| `price` | USDT 单价上限 1000000，最多六位小数。v2 最低 1，v3 和 v4 最低 0.1 |
 | `code` | 单行卡密，1–500，无首尾空格。表内不可重复或跨商品重用 |
 
 CSV 用逗号分列，TSV 用制表符。支持 UTF-8 BOM。含逗号的 CSV 字段用英文双引号包住，字段内的双引号写成两个双引号。拒绝其他列和空数据行。选择文件后进入[迁店预览](#核对并上架)。

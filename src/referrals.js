@@ -54,7 +54,8 @@ export async function referralOrders(ctx, source, params) {
   const page = rows.slice(0, csvSize)
   const headers = csvHeaders('referrals-' + source, page.length)
   if (rows.length > csvSize) headers.set('x-report-next', String(page.at(-1).seq))
-  const title = '订单号,下单时间 (UTC+8),状态,应付 (USDT),下单佣金比例 (%),预计佣金 (USDT)'
+  const due = ctx.marketSchema ? '应付标价 (USDT)' : '应付 (USDT)'
+  const title = `订单号,下单时间 (UTC+8),状态,${due},下单佣金比例 (%),预计佣金 (USDT)`
   const lines = page.map((row) => [
     row.id, timestamp(row.created), states.get(row.state), amount(row.amount),
     amount(row.bps, 2), amount(row.estimate),

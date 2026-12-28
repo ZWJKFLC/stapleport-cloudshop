@@ -1,4 +1,4 @@
-import { integer, micro, nowOf, requireThat, safeId, sql, text } from './basic.js'
+import { integer, retailPrice, nowOf, requireThat, safeId, sql, text } from './basic.js'
 import { stockDisplayMode } from './retail.js'
 
 const operations = {
@@ -29,7 +29,7 @@ export async function bulkProducts(ctx, data) {
     requireThat(/^p_[0-9a-f]{32}$/.test(id))
     requireThat(Object.keys(item).every((key) => key === 'id' || key === 'version' || (key === 'price' && key === action)))
     const version = integer(item.version, 0, Number.MAX_SAFE_INTEGER - 1)
-    return [id, version, action === 'price' ? micro(item.price) : null]
+    return [id, version, action === 'price' ? retailPrice(ctx, item.price) : null]
   })
   requireThat(new Set(plan.map(([id]) => id)).size === items.length)
   const args = []

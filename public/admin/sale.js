@@ -1,5 +1,5 @@
 import { api } from './api.js'
-import { amount, money, Problem, validId } from './values.js'
+import { amount, money, Problem, validId, retailMinimum, retailMicros } from './values.js'
 import {
   badge,
   button,
@@ -22,7 +22,7 @@ import {
 
 const offset = 8 * 3600000
 const lastTime = 253402300799999
-const invalidPrice = '活动单价须至少 1 USDT 且低于零售价，最多六位小数。'
+const invalidPrice = () => '活动单价须至少 ' + retailMinimum + ' USDT 且低于零售价，最多六位小数。'
 class SaleIssue extends Error {}
 
 export function beijingTime(ms) {
@@ -52,7 +52,7 @@ export function salePayload(item, values, now = Date.now()) {
   const data = { productId: validId(item.id), version: item.version, sale: null }
   if (values === null) return data
   const { price } = values
-  if (micros(price) >= micros(item.price)) throw new SaleIssue(invalidPrice)
+  if (micros(price) >= micros(item.price)) throw new SaleIssue(invalidPrice())
   const startsAt = parseTime(values.startsAt)
   const endsAt = parseTime(values.endsAt)
   if (endsAt <= startsAt) throw new SaleIssue('结束时间必须晚于开始时间。')
@@ -114,15 +114,15 @@ export function saleEditor(ctx, item, product) {
   const { sale } = item
   const productChanged = trackChanges(product)
   const dates = { type: 'datetime-local', required: true, min: beijingTime(0), step: 'any' }
-  const floor = micros(item.price) === 1000000n
+  const floor = micros(item.price) === retailMicros
   const start = sale ? sale.startsAt : Math.floor(Date.now() / 60000) * 60000
   const cancel = button('取消活动价', null, () => perform(editor, (target) => save(target, true)), 'danger')
   const editor = form(
     'sale',
     save,
     field('活动单价', 'price', { ...priceAttrs, value: sale?.price, 'aria-label': '活动单价' },
-      floor ? '零售价已是最低价 1 USDT。请先调高并保存零售价。'
-        : '须低于零售价 ' + money(item.price) + '，最低 1 USDT，最多六位小数。'),
+      floor ? '零售价已是最低价 ' + retailMinimum + ' USDT。请先调高并保存零售价。'
+        : '须低于零售价 ' + money(item.price) + '，最低 ' + retailMinimum + ' USDT，最多六位小数。'),
     div(
       'duo',
       field('开始时间（北京时间）', 'startsAt', { ...dates, value: beijingTime(start) }),
@@ -148,7 +148,7 @@ export function saleEditor(ctx, item, product) {
       })
     } catch (error) {
       if (error instanceof SaleIssue) return fieldError(target, error.message)
-      if (error.code === 'invalid_amount') return fieldError(target, invalidPrice)
+      if (error.code === 'invalid_amount') return fieldError(target, invalidPrice())
       throw error
     }
     const discard = productChanged() ? '继续会放弃上方尚未保存的商品资料和库存修改。' : ''

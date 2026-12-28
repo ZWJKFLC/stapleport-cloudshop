@@ -4,6 +4,8 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
+const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('请核对安装包版本')
 const folder = resolve(process.argv[2] || join(root, 'dist/install'))
 const script = join(folder, 'cloud-shop.mjs')
 if (process.argv.length > 3) throw new Error('用法为 node scripts/installer.mjs [新目录]')
@@ -66,8 +68,8 @@ const deployLink = (suffix, label) =>
   `<a class="ks-install-start" href="${deploy}${suffix}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`
 const git = part
   .slice(part.indexOf('<details>'))
-  .replace('从公开 GitHub 仓库部署', '新店也可以用 Cloudflare 一键部署')
-  .replace('</summary>', '</summary>' + guide)
+  .replace('从公开 GitHub 仓库部署', '从公开分支一键部署')
+  .replace('</summary>', '</summary><p>下列按钮使用公开分支的当前版本。固定版本请使用本页内置的 D1 程序或随包源码。</p>' + guide)
   .replace(
     '独立模板仓库地址，复制到下方即可部署。',
     deployLink('/tree/web', '只填收款地址开店') + ' · ' + deployLink('', '接入 Telegram 或自建演示店'),
@@ -104,7 +106,7 @@ let html = (template.slice(0, start) + markup + login)
   .replace('数字商店开店向导', '开一家数字商店')
   .replace(
     '在本机生成密钥，将店铺部署到自己的 Cloudflare 账号，再登录开店。',
-    '内置 0.2.0 手动 D1 版，无需 Git 或 Telegram。生成密钥和复制程序都在本机完成。',
+    `内置 ${version} 手动 D1 版，无需 Git 或 Telegram。生成密钥和复制程序都在本机完成。`,
   )
   .replace('</style>', () => styles + '</style>')
   .replace('</script>', () => `\n;(${installView.toString()})("${fingerprint}")\n</script>`)

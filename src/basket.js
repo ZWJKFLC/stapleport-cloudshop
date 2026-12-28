@@ -1,12 +1,12 @@
 import { saleFields, saleJoin, salePrice } from './sale.js'
-import { all, amount, integer, micro, requireThat, safeId, unseal } from './basic.js'
+import { all, amount, integer, retailPrice, requireThat, safeId, unseal } from './basic.js'
 import { decodeCodes } from './catalog.js'
 import { quoteSubtotal } from './promotions.js'
 
 export const BASKET = 'p_basket'
 export const isBasket = (row) => row.origin === 'local' && row.product === null
 
-function lineInput(item) {
+function lineInput(ctx, item) {
   requireThat(item && typeof item === 'object')
   const productId = safeId(item.productId)
   requireThat(/^p_[0-9a-f]{32}$/.test(productId))
@@ -14,15 +14,15 @@ function lineInput(item) {
     productId,
     quantity: integer(item.quantity, 1, 10),
     version: integer(item.version, 0, Number.MAX_SAFE_INTEGER),
-    price: micro(item.price),
+    price: retailPrice(ctx, item.price),
   }
 }
 
-export function basketInput(data) {
+export function basketInput(ctx, data) {
   const { items } = data
   requireThat(data.productId === BASKET && data.price == null && data.quantity == null &&
     data.version == null && data.answer == null && Array.isArray(items) && items.length >= 2 && items.length <= 10)
-  const lines = items.map(lineInput)
+  const lines = items.map((item) => lineInput(ctx, item))
   requireThat(new Set(lines.map((l) => l.productId)).size === lines.length)
   requireThat(lines.reduce((n, l) => n + l.quantity, 0) <= 10, 409, 'quantity_limit')
   return { product: null, quantity: 1, items: lines, price: lines.reduce((n, l) => n + l.price * l.quantity, 0) }

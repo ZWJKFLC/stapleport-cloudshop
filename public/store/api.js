@@ -9,10 +9,12 @@ import {
   validManualFields,
   validMedia,
   validOrderAnswers,
+  validPaymentAmounts,
   validPricing,
   validProof,
   validQuote,
 } from './model.js'
+import { legacyMarket, orderMarket, sameMarket, validMarketId, validMarkets } from './markets.js'
 import { referralId } from './referral.js'
 import { catalogRoute } from './ui.js'
 
@@ -165,6 +167,7 @@ function pageShop(path, doc, { english, id }) {
     throw failure('network')
   let items = []
   if (shop !== null) {
+    if (!validMarkets(shop?.markets)) throw failure('market_unavailable')
     if (
       typeof shop.open !== 'boolean' ||
       !['name', 'headline', 'notice', 'support'].every((k) => typeof shop[k] === 'string')
@@ -198,13 +201,16 @@ export async function getShop(path = globalThis.location?.pathname ?? '/', doc =
   if (doc && route) {
     try {
       return pageShop(path, doc, route)
-    } catch {}
+    } catch (error) {
+      if (error?.code === 'market_unavailable') throw error
+    }
   }
   if (route?.english) throw failure('translation')
   const order = /^\/order\/[a-z0-9_]{1,64}$/.test(path)
   if (!route && !order && path !== '/orders' && path !== '/basket') throw failure('not_found')
   const result = await request(order ? '/api/shop?summary=1' : '/api/shop')
   if (!Array.isArray(result?.products) || !('shop' in result)) throw failure('network')
+  if (!validMarkets(result.shop?.markets)) throw failure('market_unavailable')
   if (result.products.some((p) =>
     !validStock(p) || !validManualFields(p) || (p.sale !== undefined && !validPricing(p))
   ))
@@ -212,8 +218,12 @@ export async function getShop(path = globalThis.location?.pathname ?? '/', doc =
   return result
 }
 
-export async function requestQuote({ productId, price, quantity, coupon, items }, version) {
+export async function requestQuote({ productId, price, quantity, coupon, items, marketId }, version) {
   const input = { productId }
+  if (marketId !== undefined) {
+    if (!validMarketId(marketId)) throw failure('invalid_market')
+    input.marketId = marketId
+  }
   if (productId === BASKET) {
     if (!validBasketItems(items)) throw failure('basket_unavailable')
     input.items = items.map(({ productId, quantity, price, version }) => ({
@@ -226,8 +236,17 @@ export async function requestQuote({ productId, price, quantity, coupon, items }
   }
   if (coupon) input.coupon = coupon
   const result = await request('/api/quote', undefined, input)
+  if (orderMarket(result)?.id !== (marketId ?? legacyMarket.id)) throw failure('market_changed')
   if (!validQuote(input, result)) throw failure('invalid_quote')
   return result
+}
+
+function matchesReceiptMarket(receipt, market, action) {
+  const matches = (value) => typeof value === 'string' ? value === market.id : sameMarket(market, value)
+  const selected = receipt.market ?? receipt.marketId
+  if (receipt.id !== null) return selected === undefined || matches(selected)
+  if (matches(selected ?? legacyMarket)) return true
+  return action === 'read' && Array.isArray(receipt.priorMarkets) && receipt.priorMarkets.some(matches)
 }
 
 export async function requestOrder(receipt, action = 'read', body) {
@@ -241,8 +260,14 @@ export async function requestOrder(receipt, action = 'read', body) {
   const [path, input] = routes[action]
   const data = action === 'create' ? { ...input, referral: referralId() } : input
   const { order } = await request(path, receipt.proof, data)
+  const market = orderMarket(order)
   if (
     !validId(order?.id) ||
+    !market ||
+    (order.market !== undefined && !validPaymentAmounts(order, market)) ||
+    !matchesReceiptMarket(receipt, market, action) ||
+    (action === 'create' && market.id !== (input.marketId ?? legacyMarket.id)) ||
+    (action === 'create' && input.marketId && input.expectedAmount !== order.amount) ||
     !validId(order.productId) ||
     !STATES.includes(order.state) ||
     !validOrderAnswers(order) ||
@@ -254,5 +279,6 @@ export async function requestOrder(receipt, action = 'read', body) {
   ) {
     throw failure('mismatch')
   }
+  if (order.market !== undefined) order.market = market
   return order
 }

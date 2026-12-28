@@ -1,6 +1,8 @@
 # 用自己店铺的 Telegram 机器人开店
 
-店铺和机器人共用店主自己账号里的一个 Cloudflare Worker。订单、库存与配对状态保存在本店数据库。Telegram 负责账号和消息。店主私聊自己的机器人，在本店网页管理收款设置、库存和订单。
+在 CloudShop 0.3.0 中，店铺和机器人共用店主自己账号里的一个 Cloudflare Worker。订单、库存与配对状态保存在本店数据库。Telegram 负责账号和消息。店主私聊自己的机器人，在本店网页管理收款设置、库存和订单。
+
+**Owner bot.** Pair your own bot from your shop’s admin page. Private commands and opt-in alerts show counts and links to the admin site. Manage payment networks, tokens and orders in the authenticated web admin. Buyers must open the standalone store in a separate browser to place an order or pay.
 
 [快捷版](quick.md)和[手动版](dashboard.md)都能先开网页店，稍后再添加机器人。快捷版如果在首次部署时已经填写了真实的本店 Bot Token，完成店主认领并备份管理钥匙后，从第 4 步开始。如果之前填过 `skip`，第 3 步编辑同名 Worker Secret 即可。首位 Bot 私聊者没有自动开店或接管权限。
 
@@ -13,7 +15,7 @@
 5. **用店主账号完成配对。** 在 10 分钟内点「去私聊配对」，在自己的机器人里点 Start。回到原后台，若未显示待绑定账号，点「刷新状态」。核对 Telegram 数字 ID 与私聊中一致，填入 6 位配对码，点「确认绑定」。若 ID 有误或不是本人操作，撤销配对，重新生成链接。不要转发链接或验证码。
 6. **回到私聊选货源。** 绑定后会尝试把原来的配对消息换成店铺菜单。也可随时发送 `/openstore`。新店可选「自有库存」或「对接供应商」。已开店时显示经营摘要与待办，原有配置不会被重置。链接在独立浏览器打开本店后台，未登录时仍需管理钥匙。
 
-首次设置公开的 BSC 地址前请核对网络与地址归属。只在本店后台填写资料。自有库存可在开店时一次导入并上架。走供货方式时，完成基础设置后连接[供货店](peer.md)或 [Dujiao-Next](supply.md) 并核对采购成本、币种、汇率和余额。
+首次开店填写自己控制的 BSC 收款地址。只在本店后台填写资料。自有库存可在开店时一次导入并上架。走供货方式时，完成基础设置后连接[供货店](peer.md)或 [Dujiao-Next](supply.md) 并核对采购成本、币种、汇率和余额。
 
 ## 店主可以做什么
 
@@ -21,13 +23,19 @@
 | --- | --- | --- |
 | `/start`、`/openstore` | 选货源，或显示营业状态、在售统计及下一项待办 | 开店、上架、供货、营业设置、开店自检 |
 | `/stock` | 有货、售罄、库存剩 1 至 5 件和上游异常的商品数量 | 补货、调整商品或检查供应商 |
-| `/orders` | 处理中、待复核、累计已交付的订单数 | 按状态查看订单 |
+| `/orders` | 处理中、待复核、累计已交付的订单数。前两项可含分销预存，已交付只计零售单 | 按状态查看订单 |
 | `/tickets` | 待回复工单数 | 查看工单、回复或关闭 |
 | `/help` | 可用命令 | 通过菜单选择操作 |
 
-配对后只接受已绑定店主的私聊命令与按钮。群聊、其他人和转发的配对消息没有店铺权限。未绑定的人发送普通 `/start` 不会成为管理员。机器人不提供消费者结账、发卡、改地址、签名、归集或后台免密登录。买家直接使用独立网站。Telegram 应用内通过 Bot 或 Mini App 销售数字商品应遵守 [Telegram Stars 规则](https://core.telegram.org/bots/payments-stars)。
+配对后只接受已绑定店主的私聊命令与按钮。群聊、其他人和转发的配对消息没有店铺权限。未绑定的人发送普通 `/start` 不会成为管理员。机器人不提供消费者结账、发卡、改地址、切换收款币种、签名、归集或后台免密登录。店面在识别到 Telegram 内置浏览器时仅供查看。买家需在独立浏览器打开店铺才能下单和付款。Telegram 应用内通过 Bot 或 Mini App 销售数字商品应遵守 [Telegram Stars 规则](https://core.telegram.org/bots/payments-stars)。
 
-**收款可单独选择。** 默认使用官方托管的 Collect 建单查单。若希望整个店铺也独立于 SP 的订单 API，请在「高级选项」选择钱包直连，或配置自己的 `SHOP_RPC_URL` 并选择自托管或第三方委托。三种方案都先按时足额核收并等链上最终确认，再发卡、等待人工交付或采购。归集可另行处理。见[收款](payment.md)和[归集](sweep.md)。
+## 在网页后台设置收款
+
+- **收款方案。** 默认使用官方托管的 Collect 建单查单。也可选「钱包直连」或「自托管或第三方委托」。委托模式须为每条启用的网络配置独立 RPC，BSC 用 `SHOP_RPC_URL`，Ethereum、Base、Arbitrum One 分别用 `SHOP_RPC_URL_1`、`SHOP_RPC_URL_8453`、`SHOP_RPC_URL_42161`。
+- **收款网络和币种。** 默认仅收 BSC USDT。启用 0.1 USDT 零售底价后，店主可在「店铺设置 → 收款网络与币种（可选）」确认自己在每条链都能控制同一收款地址，再用管理钥匙保存。保留 BSC USDT。到 `/admin#settings/checks` 逐项检查。变更只影响新零售订单，分销预存仍限 BSC USDT。详见[多链收款](markets.md)。
+- **核收与交付。** 三种方案都按原单核实网络、代币和截止前的准确到账金额，等链上最终确认后再发卡、等待人工交付或采购。归集可另行处理。见[收款](payment.md)和[归集](sweep.md)。
+
+**Payment settings.** Hosted Collect, direct verification and delegated RPC verification all use the original order’s network and token. New stores start with BSC USDT. Enable additional retail options in the web admin only after checking control of the same wallet on every selected network. Delegated verification needs an RPC for each network. Dealer deposits stay on BSC USDT. Exact payment by the deadline and on-chain finality allow fulfillment without waiting for a sweep.
 
 ## 店主私聊提醒
 
@@ -39,6 +47,10 @@
 | 已交付 | 从开启时起新增的交付单数。购物车按整单计一次。 |
 | 新工单和追问 | 开启后有买家新消息、检查时仍待回复的工单。 |
 | 低库存和售罄 | 上架商品进入低库存范围或售罄时提醒。不限量和供货异常商品跳过。阈值默认 5，可填 0–999，填 0 只报售罄。`/stock` 命令仍按剩余 1 至 5 件统计低库存。 |
+
+付款与交付提醒按订单计数，购物车合单只计一笔。消息不列出链、币种、付款金额或收款地址。核对某笔收款请在后台打开原订单，分网络和币种对账请看[经营报表](retail.md#经营报表)。
+
+**Order alerts.** A cart counts as one order. The `/orders` command can include deposits in the processing and review counts. Paid and delivered alerts cover retail orders only. Check individual payments and totals by network and token in the web admin.
 
 现有定时任务优先处理订单、归集核对和库存同步，空闲时才合并发送提醒，每 5 分钟最多一条。发送失败会延后重试，后台可查看最近发送时间和下一次重试时间。请以后台订单和工单状态为准，紧急待办应主动检查。
 

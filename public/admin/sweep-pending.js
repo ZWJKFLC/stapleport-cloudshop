@@ -1,5 +1,6 @@
 import { SweepError, address, asHash, check, sweepGroup } from './sweep-tx.js'
 import { previewSweep } from './sweep-wallet.js'
+import { chainTag } from './sweep-markets.js'
 
 const KEY = 'cloudshop.sweep.bsc.pending.v1'
 const conflict = '本机有另一笔归集待确认。请先核对钱包记录，刷新后查看。'
@@ -13,11 +14,13 @@ export function pendingSweep(storage) {
     check(raw.length <= 16384)
     const item = JSON.parse(raw)
     check(Number.isSafeInteger(item.at) && /^[0-9a-f-]{36}$/.test(item.key))
-    const { entries } = sweepGroup(item.entries)
+    const { entries, market } = sweepGroup(item.entries)
+    check(!Object.hasOwn(item, 'marketId') || item.marketId === market.id)
     return {
       key: item.key,
       at: item.at,
       from: address(item.from),
+      marketId: market.id,
       entries,
       hash: item.hash === null ? null : asHash(item.hash),
     }
@@ -30,7 +33,7 @@ function save(storage, item) {
   try {
     storage.setItem(KEY, JSON.stringify(item))
     const stored = pendingSweep(storage)
-    check(stored?.key === item.key && stored.hash === item.hash)
+    check(stored?.key === item.key && stored.hash === item.hash && stored.marketId === item.marketId)
   } catch {
     throw new SweepError(storageError)
   }
@@ -41,7 +44,7 @@ async function exclusive(locks, action) {
   busy = true
   try {
     if (!locks?.request) return await action()
-    return await locks.request(KEY, { ifAvailable: true }, (lock) => {
+    return await locks.request(KEY, { ifAvailable: true }, async (lock) => {
       check(lock, conflict)
       return action()
     })
@@ -52,7 +55,7 @@ async function exclusive(locks, action) {
 
 function clear(storage, item) {
   const stored = pendingSweep(storage)
-  check(stored?.key === item.key && stored.hash === item.hash, conflict)
+  check(stored?.key === item.key && stored.hash === item.hash && stored.marketId === item.marketId, conflict)
   try {
     storage.removeItem(KEY)
     check(!pendingSweep(storage))
@@ -90,15 +93,22 @@ async function confirmPlan(preview, approve, active) {
 export function sendSweep(preview, { storage, approve, active, locks = globalThis.navigator?.locks }) {
   return exclusive(locks, async () => {
     check(!pendingSweep(storage), conflict)
-    const { provider, group, from } = preview
     const verified = await confirmPlan(preview, approve, active)
     if (!verified) return null
     check(!pendingSweep(storage), conflict)
-    const item = { key: crypto.randomUUID(), at: Date.now(), from, entries: group.entries, hash: null }
+    const { provider, group, from } = verified
+    const item = {
+      key: crypto.randomUUID(),
+      at: Date.now(),
+      from,
+      marketId: group.market.id,
+      entries: group.entries,
+      hash: null,
+    }
     save(storage, item)
     let hash
     try {
-      const transaction = { ...verified.transaction, chainId: '0x38' }
+      const transaction = { ...verified.transaction, chainId: chainTag(group.market) }
       hash = await provider.request({ method: 'eth_sendTransaction', params: [transaction] })
     } catch (error) {
       if (error?.code === 4001) {

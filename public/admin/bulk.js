@@ -3,7 +3,7 @@ import { stockDisplayField, stockDisplayHelp, stockDisplays } from './product-ed
 import { categoryLabel, inventoryLabel, productFilters, sourceLabel, upstreamStatus } from './products.js'
 import { disabledTiers } from './promotions.js'
 import { saleSummary, stopsSale } from './sale.js'
-import { amount, money, Problem } from './values.js'
+import { amount, money, Problem, retailMinimum, retailMicros } from './values.js'
 import {
   badge,
   button,
@@ -60,8 +60,8 @@ export function bulkPrice(original, { mode, price, percent }) {
     throw new BulkIssue('调价比例须大于 0%，降价比例须小于 100%。')
   const factor = mode === 'increase' ? 10000n + rate : 10000n - rate
   const next = (units(amount(original), 6) * factor + 5000n) / 10000n
-  if (next < 1000000n || next > 1000000000000n) throw new Problem('invalid_amount')
-  const digits = String(next)
+  if (next < retailMicros || next > 1000000000000n) throw new Problem('invalid_amount')
+  const digits = String(next).padStart(7, '0')
   return (digits.slice(0, -6) + '.' + digits.slice(-6)).replace(/\.?0+$/, '')
 }
 
@@ -94,7 +94,7 @@ export function bulkPayload(products, options) {
       return { id, version, price: bulkPrice(p.price, options) }
     } catch (error) {
       if (error.code !== 'invalid_amount') throw error
-      throw new BulkIssue('「' + title(p) + '」的新零售价须在 1 至 1,000,000 USDT 之间，最多六位小数。')
+      throw new BulkIssue('「' + title(p) + '」的新零售价须在 ' + retailMinimum + ' 至 1,000,000 USDT 之间，最多六位小数。')
     }
   })
   if (action === 'stockDisplay') {

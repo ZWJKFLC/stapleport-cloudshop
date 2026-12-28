@@ -1,3 +1,4 @@
+import { retailMinimum } from './values.js'
 import { readDujiaoFile } from './dujiao-file.js'
 import { MigrationFault } from './migration.js'
 import {
@@ -183,7 +184,7 @@ function mapping({ groups, counts, toMigration }, products, reset, showReview) {
   return stack(summary, panel(
     div('tight',
       heading('补全商品资料'),
-      hint('每个规格使用独立的本店 SKU，可修改。请自行核对 USDT 单价，范围为 1 至 1,000,000，最多 6 位小数。'),
+      hint('每个规格使用独立的本店 SKU，可修改。请自行核对 USDT 单价，范围为 ' + retailMinimum + ' 至 1,000,000，最多 6 位小数。'),
       hint('商品资料将公开展示，请勿填入卡密。'),
     ),
     editor,

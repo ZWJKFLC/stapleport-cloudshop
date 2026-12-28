@@ -1,5 +1,5 @@
 import { api } from './api.js'
-import { money, Problem } from './values.js'
+import { money, Problem, retailMinimum } from './values.js'
 import {
   badge,
   button,
@@ -97,7 +97,7 @@ function overview({ issued, repeatOrders }) {
       'tight',
       label('适用范围'),
       hint('支持本店自动发卡和人工交付商品的单品订单，以及自有自动发卡商品合单。上游商品和分销订单不参与。'),
-      hint('先算阶梯价，再按会员等级减免。每单限用一个码，实付至少 1 USDT。'),
+      hint('初次领卡须单笔实付满 1 USDT。先算阶梯价，再按会员等级减免。每单限用一个码，实付至少 ' + retailMinimum + ' USDT。'),
     ),
     div(
       'tight',

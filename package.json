@@ -1,9 +1,9 @@
 {
   "name": "stapleport-cloud-shop",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT checkout, local stock, suppliers and support.",
+  "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT and USDC checkout, local stock, suppliers and support.",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -15,7 +15,9 @@
     "deploy:d1": "wrangler deploy -c wrangler.d1.jsonc",
     "dev:d1": "wrangler dev -c wrangler.d1.jsonc",
     "test:sqlite": "node test/sqlite-worker.mjs",
+    "test:legacy": "node test/sqlite-worker.mjs --legacy",
     "test:local": "node test/local-server.mjs",
+    "test:markets": "node test/markets-worker.mjs",
     "test:worker": "node test/worker-smoke.mjs",
     "test:telegram": "node test/telegram-worker.mjs",
     "test:quick": "node test/quick-worker.mjs",

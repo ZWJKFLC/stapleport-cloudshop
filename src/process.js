@@ -3,7 +3,9 @@ import { confirm } from './auth.js'
 import { deliverService } from './delivery.js'
 import { packedCode } from './catalog.js'
 import * as gateway from './payment/index.js'
-import { check, evidenceOK, initialSweep, terms, validUnits } from './settlement.js'
+import { gatewayOptions } from './markets.js'
+import { retryTime, usesCollectProxy } from './payment/transport.js'
+import { check, evidenceOK, invoiceMatches, initialSweep, terms, validUnits } from './settlement.js'
 import { procure } from './vendors.js'
 import { byId, canDeliver } from './views.js'
 
@@ -40,7 +42,8 @@ async function issue(ctx, row) {
     return finish(ctx, row, { state: 'expired', due: null, reason: 'not_issued' })
   let created
   try {
-    created = await (ctx.payments || gateway).issuePayment(terms(row), ctx.payment)
+    created = await (ctx.payments || gateway).issuePayment(terms(row), gatewayOptions(ctx, row))
+    requireThat(invoiceMatches(row, created), 409, 'order_mismatch')
   } catch (error) {
     if (
       [
@@ -102,7 +105,7 @@ async function verify(ctx, row) {
       received,
       state: waiting,
       reason: result.reason ?? null,
-      due: now + throttled,
+      due: now + (usesCollectProxy(row.payment_mode, gatewayOptions(ctx, row)?.rpcUrl) ? 90000 : throttled),
     })
   }
   if (!evidenceOK(row, result, true, now)) return review(ctx, row, 'receipt_conflict', { received })
@@ -113,7 +116,7 @@ async function verify(ctx, row) {
     state: supplier || manual ? 'paid' : 'delivered',
     received,
     verified: now,
-    ...initialSweep(ctx, result),
+    ...initialSweep(ctx, result, row),
     due: supplier ? now : null,
   })
 }
@@ -233,15 +236,17 @@ export async function advance(ctx, row, manual = false) {
       if (owned.state === 'creating') await issue(ctx, owned)
       else if (owned.verified != null) await purchase(ctx, owned)
       else await verify(ctx, owned)
-    } catch {
+    } catch (error) {
       const saved = await byId(ctx, row.id)
       if (saved.lock_id === owned.lock_id) {
-        if (saved.state === 'review') await finish(ctx, saved, { due: null })
+        const until = saved.verified == null ? retryTime(error, nowOf(ctx)) : 0
+        if (saved.state === 'review') await finish(ctx, saved, { due: null, lock_until: until })
         else if (nowOf(ctx) > saved.expires + FOREVER) await review(ctx, saved, 'verification_unavailable')
         else
           await finish(ctx, saved, {
             attempts: saved.attempts + 1,
-            due: nowOf(ctx) + backoff(saved.attempts),
+            lock_until: until,
+            due: Math.max(until, nowOf(ctx) + backoff(saved.attempts)),
             reason: saved.verified ? 'supplier_lookup' : 'payment_unavailable',
           })
       }

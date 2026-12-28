@@ -6,7 +6,8 @@ export const escapeHtml = (value) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   )
 const line = (value) => String(value).replace(/[\s\u0000-\u001F\u007F-\u009F]+/gu, ' ').trim()
-const excerpt = (value) => Array.from(line(value)).slice(0, 180).join('')
+const excerptLimit = 180
+const excerpt = (value) => Array.from(line(value)).slice(0, excerptLimit).join('')
 export const safeText = (value) =>
   line(value).replace(/[\\[\]<>`]/g, (c) => ({ '\\': '＼', '[': '［', ']': '］', '<': '＜', '>': '＞', '`': '｀' })[c])
 const path = (p) => '/p/' + safeId(p.id)
@@ -74,6 +75,17 @@ const english = {
   limit: (n) => `Limit of ${n} per order`,
 }
 const copyFor = (shop) => shop.locale === 'en' ? english : chinese
+
+const symbol = (m) => m.chainId === 42161 && m.symbol === 'USDT' ? 'USD₮0' : m.symbol
+
+function paymentText(shop) {
+  const en = shop.locale === 'en'
+  if (!(shop.markets?.length > 1)) return copyFor(shop).payment
+  const options = shop.markets.map((m) => m.network + ' ' + symbol(m)).join(en ? ', ' : '、')
+  return en
+    ? 'Choose from ' + options + '. Pay the exact amount on the network shown in your order before it expires.'
+    : '可选' + options + '。请按订单指定的网络和币种，在截止前足额付款。'
+}
 
 export function imageOf(owner, logo = false) {
   const key = logo ? 'logo' : 'image'
@@ -247,10 +259,19 @@ export function catalogMetadata(origin, shop, products) {
   const url = origin + copy.home
   const title = line(shop.name + ' · ' + (shop.headline || copy.store))
   const categories = [...new Set(products.map((p) => p.category).filter(Boolean))].slice(0, 3)
-  const summary = copy === english
-    ? [shop.name, categories.join(', '), shop.open ? copy.payment : copy.warning, shop.notice].filter(Boolean).join(' · ')
-    : [shop.headline || shop.name, shop.open ? payment : copy.paused, categories.join('、'), shop.notice].filter(Boolean).join(' ')
-  const description = excerpt(summary)
+  const en = copy === english
+  const join = (...parts) => parts.filter(Boolean).join(en ? ' · ' : ' ')
+  const topics = categories.join(en ? ', ' : '、')
+  let summary = en
+    ? join(shop.name, topics, shop.open ? paymentText(shop) : copy.warning)
+    : join(shop.headline || shop.name, shop.open ? paymentText(shop) : copy.paused, topics)
+  if (shop.open && shop.markets?.length > 1 && Array.from(line(summary)).length > excerptLimit) {
+    const tokens = [...new Set(shop.markets.map(symbol))].join(en ? ', ' : '、')
+    summary = en
+      ? join(shop.name, `Choose a network and token (${tokens}) at checkout. Pay the exact amount before expiry.`, topics)
+      : join(shop.headline || shop.name, `下单时选择网络与币种（${tokens}），请在订单截止前按指定网络足额付款。`, topics)
+  }
+  const description = excerpt(join(summary, shop.notice))
   return {
     title,
     description,
@@ -279,7 +300,7 @@ export function catalogMetadata(origin, shop, products) {
 
 export function catalogPage(origin, shop, products, help = '') {
   const copy = copyFor(shop)
-  const terms = shop.open ? `<p>${copy.payment}</p>` : ''
+  const terms = shop.open ? `<p>${escapeHtml(paymentText(shop))}</p>` : ''
   const catalog = products.length
     ? `${terms}<div class="results"><div class="product-grid">${products.map((p) => card(p, shop)).join('')}</div></div>`
     : copy.empty
@@ -355,10 +376,10 @@ function orderNote(shop, p) {
     const fulfillment = p.basket
       ? 'Automatic delivery starts after final on-chain confirmation.'
       : 'The store orders this item from its supplier after final on-chain confirmation.'
-    return `<p class="note">${available ? english.payment + ' ' : ''}${fulfillment}</p>
+    return `<p class="note">${available ? escapeHtml(paymentText(shop)) + ' ' : ''}${fulfillment}</p>
 <p class="note">Your cart, orders and support requests use the original product name.</p>`
   }
-  return `<p class="note">${available ? payment : ''}链上最终确认后，${delivery(p)}。</p>
+  return `<p class="note">${available ? escapeHtml(paymentText(shop)) : ''}链上最终确认后，${delivery(p)}。</p>
 ${p.prompt ? `<p class="multiline">下单需填写非敏感需求。商家提示　${escapeHtml(p.prompt)}</p>` : ''}
 ${p.fields ? `<p>仅填写非敏感交付需求。请勿提供密码或验证码。</p><ul>${p.fields.map((f) =>
   `<li>${escapeHtml(f.label)}（${f.required ? '必填' : '可选'}）</li>`).join('')}</ul>` : ''}`
@@ -387,7 +408,7 @@ ${orderNote(shop, p)}
 export function englishSummary(origin, shop, products) {
   if (!products.length) return ''
   const terms = shop.open
-    ? english.payment + ' Delivery or supplier ordering starts after final on-chain confirmation.'
+    ? paymentText(shop) + ' Delivery or supplier ordering starts after final on-chain confirmation.'
     : english.warning
   const listings = products.map((p) => {
     const details = [
@@ -422,7 +443,7 @@ export function sitemap(origin, products, extra = []) {
 }
 
 export function llms(origin, shop, products, help = '') {
-  const terms = shop.open ? payment + '链上最终确认后按商品说明安排交付。' : '店铺已暂停接单。'
+  const terms = shop.open ? paymentText(shop) + '链上最终确认后按商品说明安排交付。' : '店铺已暂停接单。'
   const summary = [shop.headline, terms].filter(Boolean).join(' ')
   const listings = products.map((p) => {
     const details = [p.group, facts(p, shop), excerpt(p.seoDescription || p.description)].filter(Boolean)

@@ -1,5 +1,31 @@
 const ORDERS = 'https://api.stapleport.com/v1/orders'
-const RPC = 'https://bsc-dataseed.bnbchain.org/'
+const RPC = Object.freeze({
+  56: 'https://bsc-dataseed.bnbchain.org/',
+  1: 'https://ethereum-rpc.publicnode.com/',
+  8453: 'https://base-rpc.publicnode.com/',
+  42161: 'https://arb1.arbitrum.io/rpc',
+})
+const marketRequestLimit = 40
+const collectProxy = 'https://api.stapleport.com/api/rpc'
+
+export function usesCollectProxy(mode, url) {
+  if (mode !== 'delegated') return false
+  try {
+    return validateRpcUrl(url).replace(/\/+$/, '') === collectProxy
+  } catch {
+    return false
+  }
+}
+
+export function retryTime(error, now) {
+  if (!['chain_rate_limited', 'collect_rate_limited'].includes(error?.code)) return 0
+  const value = error.retryAfter
+  const seconds = Number.isSafeInteger(value) && value > 0 ? Math.min(value, 86400) : 60
+  return now + seconds * 1000
+}
+const paymentReads = new Set([
+  'eth_chainId', 'eth_getBlockByNumber', 'eth_getCode', 'eth_call', 'eth_getTransactionReceipt',
+])
 
 export function failure(code) {
   return Object.assign(new Error(code), { code })
@@ -51,14 +77,33 @@ export function validateRpcUrl(value) {
   return url.href
 }
 
-export function transport(options, mode) {
+export function transport(options, mode, market) {
   requireValue(['hosted', 'direct', 'delegated'].includes(mode), 'invalid_payment')
-  const endpoint = mode === 'delegated' ? validateRpcUrl(options.rpcUrl) : RPC
-  const envelope = mode === 'delegated' && /\/api\/rpc\/*$/.test(endpoint)
-  const send = options.fetch ?? ((url, init) => globalThis.fetch(url, init))
-  const isolated = typeof options.fetch === 'function' && options.fetch !== globalThis.fetch
+  const injected = options.fetch
+  const isolated = typeof injected === 'function' && injected !== globalThis.fetch
+  if (market) {
+    const enabled = injected === undefined && Object.hasOwn(options, 'enableMarkets') && options.enableMarkets === true
+    requireValue(options.testHub === undefined && (isolated || enabled), 'invalid_options')
+    requireValue(Number.isSafeInteger(market.chainId) && Object.hasOwn(RPC, market.chainId), 'invalid_payment')
+  }
   requireValue(isolated || (options.testHub === undefined && options.now === undefined), 'invalid_options')
+  const chainId = market?.chainId ?? 56
+  const testingMarket = market && isolated
+  const orders = testingMarket ? 'https://collect.invalid/v1/orders' : ORDERS
+  const defaultRpc = testingMarket ? 'https://rpc-' + chainId + '.invalid/' : RPC[chainId]
+  const target = mode === 'delegated' ? validateRpcUrl(options.rpcUrl) : defaultRpc
+  const officialProxy = usesCollectProxy(mode, target)
+  const endpoint = officialProxy ? collectProxy : target
+  const envelope = mode === 'delegated' && /\/api\/rpc\/*$/.test(endpoint)
+  const send = injected ?? ((url, init) => globalThis.fetch(url, init))
   const now = isolated && options.now ? options.now : Date.now
+  let remaining = marketRequestLimit
+
+  function reserve(count) {
+    if (!market) return
+    requireValue(count <= remaining)
+    remaining -= count
+  }
 
   async function request(url, body, chain = false) {
     const unavailable = chain ? 'chain_unavailable' : 'collect_unavailable'
@@ -84,11 +129,13 @@ export function transport(options, mode) {
     )
     if (response.status === 429) {
       const error = failure(chain ? 'chain_rate_limited' : 'collect_rate_limited')
-      const retry = Number(response.headers?.get('Retry-After'))
+      const hint = response.headers?.get('Retry-After') ?? ''
+      const retry = /^\d+$/.test(hint) ? Number(hint) :
+        /GMT$/i.test(hint) ? Math.ceil((Date.parse(hint) - now()) / 1000) : 0
       if (Number.isSafeInteger(retry) && retry > 0) error.retryAfter = retry
       throw error
     }
-    const creating = !chain && url === ORDERS
+    const creating = !chain && url === orders
     if (creating && response.status === 409) throw failure('channel_conflict')
     if (creating && response.status === 400) throw failure('collect_rejected')
     requireValue(response.status === 200 || (creating && response.status === 201), unavailable)
@@ -101,18 +148,23 @@ export function transport(options, mode) {
 
   async function order(collectId, body) {
     requireValue(mode === 'hosted', 'invalid_payment')
-    const url = collectId ? ORDERS + '/' + collectId + '?chain_id=56&fresh=1' : ORDERS
+    reserve(1)
+    const url = collectId ? orders + '/' + collectId + '?chain_id=' + chainId + '&fresh=1' : orders
     const data = await request(url, body)
     requireValue(data?.success === true && data.order, 'collect_unavailable')
     return data.order
   }
 
   async function rpc(calls, { history = false } = {}) {
+    if (market) requireValue(calls.length > 0 && calls.every(([method]) => paymentReads.has(method)), 'invalid_payment')
+    reserve(envelope ? calls.length : 1)
     const batch = calls.map(([method, params], id) => ({ jsonrpc: '2.0', id, method, params }))
     if (envelope) {
       return Promise.all(
         batch.map(async (item) => {
-          const value = await request(endpoint, { chainId: 56, request: { ...item, id: 0 } }, true)
+          const chain = officialProxy ? { chain_id: chainId } : { chainId }
+          const value = await request(endpoint, { ...chain, request: { ...item, id: 0 } }, true)
+          if (officialProxy) requireValue(value?.chain_id === chainId, 'chain_unavailable')
           if (history) checkHistory(value, item.method)
           requireValue(
             value?.success === true && value.result != null && !('error' in value),
@@ -143,11 +195,20 @@ export function transport(options, mode) {
     return batch.map(({ id }) => results.get(id))
   }
 
-  async function health() {
-    requireValue(mode === 'hosted', 'invalid_payment')
-    const info = await request(new URL('/api/health', ORDERS).href)
-    return info?.status === 'ok' && Array.isArray(info.chains) && info.chains.includes(56)
+  async function estimate(amount) {
+    requireValue(market && mode === 'hosted', 'invalid_payment')
+    reserve(1)
+    const url = new URL('/v1/estimate', orders)
+    url.search = new URLSearchParams({ view: 'collection_quote', chain_id: String(chainId), token: market.token, amount })
+    return request(url.href)
   }
 
-  return { now, order, rpc, health }
+  async function health() {
+    requireValue(mode === 'hosted', 'invalid_payment')
+    reserve(1)
+    const info = await request(new URL('/api/health', orders).href)
+    return info?.status === 'ok' && Array.isArray(info.chains) && info.chains.includes(chainId)
+  }
+
+  return { now, order, rpc, health, market, estimate }
 }

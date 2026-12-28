@@ -1,5 +1,13 @@
 # CloudShop · 用自己的 Cloudflare 账号开数字商店
 
+> **CloudShop 0.3.0** 新店默认只收 BSC USDT，零售底价为 0.1 USDT。v2 老店保留 1 USDT 底价，店主可在备份后[主动升级](docs/migration.md#小额零售升级)。需要收 Base USDC 等资产时，可从 [4 条网络的 7 种付款选项](docs/markets.md)中逐项开通。
+>
+> 小额订单可能需要手动归集。[费用试算](docs/markets.md#标价可以低于自动归集门槛)不会授权扣款。新的 EIP-712 限额授权和配套执行器仅在 BSC USDT 与 Base USDC 本地分叉测试，尚未上主网。
+>
+> **固定版本**请用[随包源码](docs/quick.md#源码快捷部署)或同版 [D1 安装页](docs/dashboard.md)。下方按钮使用公开分支的当前版本。
+>
+> **CloudShop 0.3.0** defaults to BSC USDT with a 0.1 USDT retail minimum for new stores. See [payment options](docs/markets.md#english) and [upgrade steps](docs/migration.md#upgrading-an-existing-store). For a fixed version, use the matching source or D1 installer. The buttons below follow the public branches.
+
 | 新店入口 · Deploy | 必填项 · Required fields |
 | --- | --- |
 | **网页店（推荐）· Web store (recommended)**<br>[![Deploy web store to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) | 只填 BSC 收款地址，可稍后添加机器人。<br>BSC payout address only. Add Telegram later. |
@@ -13,15 +21,15 @@
 
 Both forms use the same store software. Only the second form supports a read-only demo. Enter `demo` in both fields.
 
-**自有域名或子域名 · BSC USDT 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
+**自有域名或子域名 · USDT 与 USDC 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
 
-A self-hosted digital goods store on Cloudflare Workers. [Quick start in English](docs/quick.md#english-quick-start) · [What's in 0.2.0](#english-overview)
+A self-hosted digital goods store on Cloudflare Workers. [Quick start in English](docs/quick.md#english-quick-start) · [English overview](#english-overview)
 
 每个部署是一家独立商店。可以销售有权分发的授权码、兑换码等数字商品，接入上游供货，或按买家需求人工交付。买家用独立浏览器选购、付款和查单，无需注册。店主在网页后台管理商品、订单、工单、员工和报表。
 
 [新店部署](docs/quick.md) · [原店升级](docs/migration.md#原店升级) · [从上架到交付](docs/retail.md) · [限时活动价](docs/retail.md#限时活动价) · [会员折扣](docs/retail.md#会员折扣) · [经营报表](docs/retail.md#经营报表) · [推广渠道](docs/retail.md#推广渠道与预计佣金) · [分类选购页](docs/retail.md#分类选购页)
 
-**CloudShop 0.2.0** · [开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [迁入独角库存](docs/migration.md#dujiao-next-八列-csv) · [向独角进货](docs/supply.md) · [给独角供货](docs/upstream.md)
+[开店指南与演示入口](https://shop.stapleport.com/guide/cloudflare/#quick-start) · [迁入独角库存](docs/migration.md#dujiao-next-八列-csv) · [向独角进货](docs/supply.md) · [给独角供货](docs/upstream.md)
 
 也可以先在指南中体验网页演示，无需部署、创建订单或转账。
 
@@ -47,14 +55,14 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 无需输入钱包私钥、助记词、Cloudflare API Token 或预先生成的店铺密钥。自建演示店永久只读，正式开店需另建部署。
 
-[详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md) · [下载 0.2.0 离线安装页 / Offline installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0)
+[详细步骤和故障排查](docs/quick.md) · [无机器人、无 Git 的手动 D1 安装](docs/dashboard.md) · [离线安装包与历史版本 / Releases](https://github.com/ZWJKFLC/stapleport-cloudshop/releases)
 
 ## 跑通第一笔订单
 
 1. **核对店铺**。快捷版首次访问会自动建好空店。登录后到「店铺设置」填写店名和售后方式，检查 BSC 收款地址。新店默认官方托管，也可以换成下方另外两种模式。
 2. **检查运行状态**。在「开店自检」检查链上读取和后台任务。新店等约一分钟后复查。核对无误后再对外分享商品。
 3. **添加商品**。在「商品库存」选择自动发卡或人工交付，也可从「供应商」导入货源。设置[规格、限购和库存展示](docs/retail.md#商品与规格)。[批量管理](docs/retail.md#批量管理)每次可为 1–50 款商品上下架、改分类或切换库存展示，批量调零售价仅限自有商品。公开商品页为 `/p/商品ID`，切勿把卡密写进商品资料。
-4. **买家付款**。多款自有卡密可加入[购物车](docs/retail.md#购物车与付款)合并付款。先按每款数量算阶梯价，再用一个优惠码或会员码，应付至少 1 USDT。仅接受 BSC 56 的 USDT，按订单给出的专属地址、金额和截止时间转账。等待链上最终确认，关闭页面后仍有定时任务继续处理。
+4. **买家付款**。多款自有卡密可加入[购物车](docs/retail.md#购物车与付款)合并付款。先按每款数量算阶梯价，再用一个优惠码或会员码，新店应付至少 0.10 USDT。默认收 BSC USDT。启用[更多付款选项](docs/markets.md)后，先选网络与币种，再确认金额。按原订单的网络、代币合约、专属地址、金额和截止时间转账。等待链上最终确认，关闭页面后仍有定时任务继续处理。
 5. **核对交付和归集**。店主在「订单工单」核对收款、交付和售后，在「资金归集」核对转入钱包的金额。买家在「本机订单」查看交付内容。查单和人工交付期限均从下单起算 **7 天**。换设备前可[导出加密凭证](docs/retail.md#换设备查单与隐私)。单凭截图、交易哈希或订单号都不能取码。
 
 开卖后可在[经营报表](docs/retail.md#本店成本与毛利)设置本店单件成本，按收款方式查看付款及交付情况。毛利使用下单时的成本，缺成本和非 USDT 进价单独列出。预计佣金与链上费用分开核对。可在搜索展示里为同类商品写[选购说明](docs/retail.md#分类选购页)，按需发布[英文商品页](docs/retail.md#英文商品页)和[英文帮助文章](docs/retail.md#英文帮助文章)。
@@ -69,11 +77,13 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 | 后台选择 | 建单与验款 | 归集选择 |
 | --- | --- | --- |
-| 钱包直连 | 店铺通过内置 BSC 只读节点计算订单地址、保存并核验链上收款 | 钱包批量签名，或另配自动执行器 |
-| 自托管或第三方委托 | 店铺记单，使用自己配置的 `SHOP_RPC_URL` 查询 | 钱包、自有执行器或单独委托。查询网关没有签名能力 |
+| 钱包直连 | 店铺使用对应网络的内置只读节点计算订单地址并核验链上收款 | 钱包批量签名，或另配自动执行器 |
+| 自托管或第三方委托 | 店铺记单，使用[按网络配置的只读节点](docs/markets.md)查询 | 钱包、自有执行器或单独委托。查询网关没有签名能力 |
 | 官方托管，默认 | 在 Stapleport 订单服务登记、查单，店铺独立核对链上证据 | 符合预算和执行条件时由官方执行器代归集，也可手动处理 |
 
-每笔使用独立地址。下单后换地址或切换模式只影响之后的新单。有效期内恰好足额到账并获链上最终确认后，店铺按商品类型发卡、启动采购或等待店主交付。少付、超付、迟付或证据不一致时请核对原订单。过期后才查单时会回查截止区块。归集前的款在订单地址上，不能计为已经转入收款钱包的净收入。一次手动归集最多选 10 条同一收款钱包的路径，签名人需有 BNB 支付网络费用。官方执行可能扣除垫付费用。详见[验款规则](docs/payment.md)和[核对归集](docs/sweep.md)。
+每笔使用独立地址。下单后换地址或切换模式只影响之后的新单。有效期内恰好足额到账并获链上最终确认后，店铺按商品类型发卡、启动采购或等待店主交付。少付、超付、迟付或证据不一致时请核对原订单。过期后才查单时会回查截止区块。归集前的款在订单地址上，不能计为已经转入收款钱包的净收入。一次手动归集最多选 10 条相同网络、代币和收款钱包的路径，签名人需在该网络持有 BNB 或 ETH 支付网络费用。官方执行可能扣除垫付费用。开启官方托管后，可在「店铺设置 → 试算自动归集门槛」核对当前门槛。试算不会改变收费或授予扣款权限。详见[验款规则](docs/payment.md)和[核对归集](docs/sweep.md)。
+
+托管单已全额归集但[回执迟到](docs/sweep.md#已归集但净额缺失)时，v4 可对符合条件的订单自动补查，店主也可在订单详情中补查。补查不会重复归集或发货。无法核实的净额留空，请按原链和币种核对钱包。
 
 ## 选择供货方式
 
@@ -98,7 +108,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | --- | --- | --- |
 | 存储与定时任务 | SQLite Durable Objects 与 Alarm | D1 与 Cron |
 | 密钥 | 独立的 ShopVault 随机生成，收款地址和 Bot Token 均不能解密库存 | 用 [shop-keys.html](shop-keys.html) 离线生成，另行备份 `SHOP_KEY` |
-| 入口 | [网页店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) · [Telegram 或演示店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) · [用 0.2.0 源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
+| 入口 | [网页店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) · [Telegram 或演示店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) · [用本版源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
 
 更新请按[原店升级步骤](docs/migration.md#原店升级)操作。两种方案之间不会自动迁移数据。已有 D1 店请继续用 `wrangler.d1.jsonc`，不要把默认配置部署到已有店铺。部署按钮会在自己的 Git 账号中创建独立副本，之后从上游同步更新前需检查改动。
 
@@ -114,7 +124,11 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 ## English overview
 
-[Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop 0.2.0 to your own Cloudflare account. For a web store, use the [one-field form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web). Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name.
+**CloudShop 0.3.0** starts new stores on v3 with BSC USDT and a 0.1 USDT retail minimum. Existing v2 stores keep their 1 USDT floor until the owner opts in. After a backup, the owner can [enable additional networks and try the fee calculator](docs/markets.md#english). The first additional option upgrades the store to v4. Across four networks there are seven options, including Base USDC. Buyers pay the same numeric amount in the selected token. Funds stay on that network.
+
+Payment finality, delivery and collection are tracked separately. [Checking a late receipt](docs/sweep.md#english) does not repeat delivery. Small payments may require a manual sweep. Fee previews grant no authority to debit funds. The new EIP-712 fee authorization and its executor are limited to local forks of BSC USDT and Base USDC. Neither is available on mainnet.
+
+[Try the interactive demo](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) or deploy CloudShop to your own Cloudflare account. For a web store, use the [one-field form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web). Sign in to Cloudflare, connect Git and select your Git account. Check the option to create a private Git repository (off by default) and enter a new project name.
 
 Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quick.md#english-quick-start) once with your own personal wallet (EOA), prefix the address with `eoa:`. Otherwise, use Data Studio. Back up the `admin_` key in a password manager. You can add a Telegram bot later.
 
@@ -136,6 +150,8 @@ Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quic
 | `npm run check` | Wrangler dry-run，核对两种入口和资源绑定 |
 | `npm run test:quick` | 快捷版实际构建、首次认领、Bot 配对、库存、更新及演示隔离。设置 `CLOUD_SHOP_TEST_ALARM=1` 可等待真实的本地 Alarm |
 | `npm run test:sqlite` | 在本地 SQLite Durable Object 中验证触发器、并发库存、回滚与交付 |
+| `npm run test:legacy` | 旧店升级与库存、订单兼容 |
+| `npm run test:markets` | SQLite DO 与 D1 验证小额店开启多网络、老单兼容和并发下单 |
 | `npm run test:worker` | 部署构建结果在本地 workerd 和临时 D1 的完整 HTTP 验证 |
 | `npm run test:telegram` | 店主机器人在本地 workerd 和临时 D1 的配对、菜单、解绑，Telegram 使用模拟服务 |
 | `npm run test:capacity:do` | 测量 SQLite Durable Object 的单品、合单、报表和库存批次行数 |
@@ -144,4 +160,4 @@ Set `SHOP_TREASURY` to your public BSC address. To [claim a new store](docs/quic
 | `npm run test:standalone` | 验收单文件 Worker |
 | `npm run installer -- 新目录` | 生成离线安装页、单文件程序和 SHA-256 校验清单，不覆盖现有文件 |
 
-[控制台安装](docs/dashboard.md) · [店铺经营](docs/retail.md) · [自建店主机器人](docs/telegram.md) · [接口契约](docs/api.md) · [表格迁店与升级](docs/migration.md) · [USDT 供货店](docs/peer.md) · [从独角进货](docs/supply.md) · [给独角供货](docs/upstream.md) · [收款](docs/payment.md) · [归集](docs/sweep.md) · [第三方组件许可](THIRD_PARTY_NOTICES.md)
+[控制台安装](docs/dashboard.md) · [店铺经营](docs/retail.md) · [自建店主机器人](docs/telegram.md) · [接口契约](docs/api.md) · [表格迁店与升级](docs/migration.md) · [USDT 供货店](docs/peer.md) · [从独角进货](docs/supply.md) · [给独角供货](docs/upstream.md) · [收款](docs/payment.md) · [多链与归集试算](docs/markets.md) · [归集](docs/sweep.md) · [第三方组件许可](THIRD_PARTY_NOTICES.md)

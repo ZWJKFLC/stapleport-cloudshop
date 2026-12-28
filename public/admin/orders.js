@@ -3,6 +3,8 @@ import { buyerRequirements } from './manual-fields.js'
 import {
   adminKey,
   idPattern,
+  marketName,
+  marketSymbol,
   modeNames,
   money,
   Problem,
@@ -72,6 +74,8 @@ const reasons = new Map(
     expiry_conflict: '付款期限与到账记录不一致，请核对。',
     additional_payment: '订单足额后又有款项到账。请核对追加款，不会重复发货。',
     sweep_unavailable: '暂时无法核对归集进度，交付不受影响。请稍后补查。',
+    receipt_pending: '订单地址已归集，正在补查托管回执。暂不计入已知钱包净额。',
+    receipt_missing: '订单地址已归集，暂时没有可核实的托管回执。可稍后点「补查状态」。',
     invalid_receipt: '收款回执无法验证。',
     invalid_evidence: '链上凭据无法验证。',
     order_mismatch: '回执与原订单信息不一致。',
@@ -136,10 +140,12 @@ export function orderRows(orders, suffix = '') {
           label(order.name + (order.variant ? ' · ' + order.variant : '') +
             (order.source === 'deposit' ? '' : ' × ' + order.quantity)),
           hint(code(order.id)),
+          order.market && hint(el('bdi', { class: 'mono', title: order.market.token }, '合约 ' + order.market.token)),
         ),
         div(
           'tight',
-          label(money(order.amount)),
+          label(money(order.amount, marketSymbol(order.market))),
+          order.market && hint(order.market.network + ' · ' + order.market.chainId),
           hint(timestamp(order.createdAt)),
           order.settlement && hint(settlements.get(order.settlement) ?? '归集待核实'),
         ),
@@ -227,6 +233,8 @@ function orderDetail(ctx, order, back) {
   const deposit = order.source === 'deposit'
   const manual = order.fulfillment === 'manual'
   const upstream = order.source === 'peer' || order.source === 'dujiao'
+  const { market } = order
+  const payment = (value) => money(value, marketSymbol(market))
   const refresh = act('补查状态', 'refresh', async () => {
     await api(path + '/refresh', {})
     await ctx.sync(undefined, '已补查原订单')
@@ -243,13 +251,16 @@ function orderDetail(ctx, order, back) {
       'duo align-top',
       stack(
         panel(
-          heading('收款记录', badge('BSC · USDT')),
+          heading('收款记录', badge(marketName(market))),
           facts(
+            market && summary('付款网络', market.network + ' · 链 ID ' + market.chainId),
+            market && summary('代币合约', code(market.token)),
             !deposit && summary(order.items ? '原价合计' : '商品单价', money(order.price)),
             order.tierDiscount && order.tierDiscount !== '0' && summary('阶梯优惠', money(order.tierDiscount)),
             order.couponDiscount && order.couponDiscount !== '0' && summary('优惠码减免', money(order.couponDiscount)),
-            summary('应付', money(order.amount)),
-            summary('已核实', money(order.received)),
+            summary('应付', payment(order.amount)),
+            summary(market ? '累计到账' : '已核实', payment(order.received)),
+            market && order.accepted != null && summary('已核收', payment(order.accepted)),
             summary('收款方案', modeNames.get(order.paymentMode) || '—'),
             summary('下单时间', timestamp(order.createdAt)),
             summary('付款截止', timestamp(order.expiresAt)),
@@ -257,6 +268,8 @@ function orderDetail(ctx, order, back) {
             summary('确认区块', code(order.block)),
             summary('区块哈希', code(order.blockHash)),
           ),
+          market && marketSymbol(market) !== 'USDT' &&
+            hint('商品与优惠按 USDT 标价，买家按相同面额支付 ' + marketSymbol(market) + '，不自动兑换。'),
           hint('补查仅核对原支付或已知采购单，不会再次下单。'),
         ),
         panel(
@@ -265,8 +278,8 @@ function orderDetail(ctx, order, back) {
             badge(settlements.get(order.settlement) ?? '待核实', order.settlement === 'swept' ? 'mint' : ''),
           ),
           facts(
-            summary('已归集', money(order.swept)),
-            summary('归集净额', money(order.net)),
+            summary('已归集', payment(order.swept)),
+            summary('归集净额', payment(order.net)),
             summary('收款钱包', code(order.treasury)),
             summary('归集交易', code(order.tx)),
           ),

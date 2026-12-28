@@ -3,6 +3,7 @@ import {
   BASKET,
   WEEK,
   validBasketItems,
+  validDue,
   validFieldValue,
   validId,
   validProof,
@@ -11,6 +12,7 @@ import {
   inTelegram,
 } from './model.js'
 import { readReceiptFile } from './receipt-file.js'
+import { legacyMarket, marketErrors, orderMarket, publicMarket, sameMarket, validMarketId } from './markets.js'
 
 const prefix = 'cloudshop:buyer:v1:'
 const keyOf = (receipt) => prefix + (receipt.id ? 'order:' + receipt.id : 'draft:' + receipt.productId)
@@ -19,6 +21,7 @@ const rejected = new Set([
   'basket_unavailable',
   'invalid_answer',
   'invalid_coupon',
+  ...marketErrors,
   'not_found',
   'shop_paused',
   'out_of_stock',
@@ -28,9 +31,23 @@ const rejected = new Set([
 ])
 const pending = new Map()
 
+const marketKey = (value) => typeof value === 'string' ? value : value.id
+
+function validPriorMarkets({ id, market, marketId, priorMarkets }) {
+  if (priorMarkets === undefined) return true
+  if (id !== null || !Array.isArray(priorMarkets) || !priorMarkets.length ||
+      !priorMarkets.every((item) => validMarketId(item) || publicMarket(item))) return false
+  const ids = priorMarkets.map(marketKey)
+  ids.push(market?.id ?? marketId ?? legacyMarket.id)
+  return new Set(ids).size === ids.length
+}
+
 function valid(receipt) {
   return (
     validProof(receipt?.proof) &&
+    (receipt.market === undefined || !!publicMarket(receipt.market)) &&
+    (receipt.marketId === undefined || validMarketId(receipt.marketId)) &&
+    !(receipt.market && receipt.marketId) && validPriorMarkets(receipt) &&
     validId(receipt.productId) &&
     Number.isSafeInteger(receipt.createdAt) &&
     Number.isSafeInteger(receipt.accessUntil) &&
@@ -109,13 +126,14 @@ export function unfinished(productId) {
   )
 }
 
-function makeDraft(productId) {
+function makeDraft(productId, binding) {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32))
   const proof = 'wc_' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
   const createdAt = now()
   const draft = {
     id: null,
     productId,
+    ...binding,
     proof,
     createdAt: Math.floor(createdAt),
     accessUntil: Math.floor(createdAt) + WEEK,
@@ -131,6 +149,7 @@ export async function restoreReceipt(file, passphrase, expectedId) {
   if (order.createdAt !== receipt.createdAt || order.accessUntil !== receipt.accessUntil)
     throw failure('mismatch')
   const record = { ...receipt, state: order.state }
+  if (order.market) record.market = order.market
   try {
     save(record)
   } catch (error) {
@@ -147,10 +166,13 @@ export async function loadOrder(receipt, action = 'read', body, persist = true) 
   if (!persist) return order
   const { id, productId, createdAt, accessUntil, state } = order
   const record = { id, productId, createdAt, accessUntil, state, proof: receipt.proof }
+  if (order.market || receipt.market || receipt.marketId || receipt.priorMarkets) record.market = orderMarket(order)
   if (!receipt.id) {
+    const saved = receipts().find((item) => item.id && item.proof === receipt.proof)
+    if (saved && (saved.id !== id || !sameMarket(orderMarket(saved), orderMarket(order)))) throw failure('mismatch')
     save(record)
     clearDraft(receipt)
-  } else if (state !== receipt.state) {
+  } else if (state !== receipt.state || record.market?.id !== receipt.market?.id) {
     try {
       save(record)
     } catch {}
@@ -158,29 +180,49 @@ export async function loadOrder(receipt, action = 'read', body, persist = true) 
   return order
 }
 
-async function submit(body, acknowledged) {
+function retryDraft({ market, marketId, priorMarkets = [], ...identity }, binding) {
+  const attempts = new Map()
+  for (const value of [...priorMarkets, market ?? marketId ?? legacyMarket]) attempts.set(marketKey(value), value)
+  const next = binding?.market?.id ?? binding?.marketId ?? legacyMarket.id
+  const known = attempts.get(next)
+  if (known && typeof known !== 'string') {
+    if (binding?.market && !sameMarket(known, binding.market)) throw failure('market_changed')
+    if (binding?.marketId) binding = { market: known }
+  }
+  attempts.delete(next)
+  const draft = { ...identity, ...binding }
+  if (attempts.size) draft.priorMarkets = [...attempts.values()]
+  return draft
+}
+
+async function submit(body, acknowledged, binding) {
   const { productId } = body
   const previous = unfinished(productId)
   if (previous?.id && previous.id !== acknowledged) return { id: previous.id }
-  let draft = read(keyOf({ productId }))
+  const original = read(keyOf({ productId }))
+  let draft = original
   if (draft) {
     try {
       return await loadOrder(draft)
     } catch (error) {
       if (error.code !== 'not_found') throw error
     }
+    draft = retryDraft(draft, binding)
+    save(draft)
   } else {
-    draft = makeDraft(productId)
+    draft = makeDraft(productId, binding)
   }
   try {
     return await loadOrder(draft, 'create', body)
   } catch (error) {
     if (rejected.has(error.code)) {
-      clearDraft(draft)
+      if (original && (original.market || original.marketId || draft.priorMarkets)) {
+        if (read(keyOf(original))?.proof === original.proof) save(original)
+      } else clearDraft(draft)
       throw error
     }
     if (error.code === 'storage' || error.code === 'rate_limited') throw error
-    if (productId === BASKET && error.code === 'mismatch') throw error
+    if ((productId === BASKET || body.marketId) && error.code === 'mismatch') throw error
     try {
       return await loadOrder(draft)
     } catch {
@@ -190,13 +232,23 @@ async function submit(body, acknowledged) {
 }
 
 export function placeOrder(
-  { productId, price, quantity, coupon, expectedAmount, answer, answers, version, items },
+  { productId, price, quantity, coupon, expectedAmount, answer, answers, version, items, marketId },
   acknowledged = null,
+  quotedMarket,
 ) {
   if (inTelegram()) throw failure('telegram_blocked')
   if (!validId(productId)) throw failure('bad_request')
   if (pending.has(productId)) return pending.get(productId)
   const input = { productId }
+  let binding
+  if (marketId !== undefined) {
+    if (!validMarketId(marketId)) throw failure('invalid_market')
+    if (!validDue(expectedAmount)) throw failure('bad_request')
+    const market = publicMarket(quotedMarket)
+    if (quotedMarket !== undefined && market?.id !== marketId) throw failure('market_changed')
+    binding = market ? { market } : { marketId }
+    input.marketId = marketId
+  }
   if (answers !== undefined) {
     if (productId === BASKET || answer !== undefined || !Number.isSafeInteger(version) || version < 0 ||
         !Array.isArray(answers) || !answers.length || answers.length > 5)
@@ -207,8 +259,7 @@ export function placeOrder(
   if (productId === BASKET) {
     if (
       !validBasketItems(items) ||
-      typeof expectedAmount !== 'string' ||
-      !/^[1-9]\d{0,7}(?:\.\d{1,6})?$/.test(expectedAmount)
+      !validDue(expectedAmount)
     )
       throw failure('bad_request')
     input.items = items.map(({ productId, quantity, price, version }) => ({
@@ -224,8 +275,8 @@ export function placeOrder(
   if (typeof expectedAmount === 'string') input.expectedAmount = expectedAmount
   const locks = globalThis.navigator?.locks
   const task = locks
-    ? locks.request(prefix + productId, () => submit(input, acknowledged))
-    : submit(input, acknowledged)
+    ? locks.request(prefix + productId, () => submit(input, acknowledged, binding))
+    : submit(input, acknowledged, binding)
   const result = task.finally(() => pending.delete(productId))
   pending.set(productId, result)
   return result

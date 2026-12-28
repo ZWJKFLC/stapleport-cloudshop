@@ -27,12 +27,15 @@ export class ShopStore extends DurableObject {
       SHOP_KEY: shopSecret({ SHOP_KEY: await response.text() }),
       TELEGRAM_BOT_TOKEN: this.env.TELEGRAM_BOT_TOKEN === 'skip' ? undefined : this.env.TELEGRAM_BOT_TOKEN,
       SHOP_TREASURY: this.env.SHOP_TREASURY,
-      SHOP_RPC_URL: this.env.SHOP_RPC_URL,
     }
     const { demo } = await initialize({ db: this.#db, env })
     if (demo) {
       env.TELEGRAM_BOT_TOKEN = undefined
-      env.SHOP_RPC_URL = undefined
+    } else {
+      env.SHOP_RPC_URL = this.env.SHOP_RPC_URL
+      env.SHOP_RPC_URL_1 = this.env.SHOP_RPC_URL_1
+      env.SHOP_RPC_URL_8453 = this.env.SHOP_RPC_URL_8453
+      env.SHOP_RPC_URL_42161 = this.env.SHOP_RPC_URL_42161
     }
     if (!demo && (await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + minute)

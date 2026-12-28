@@ -5,6 +5,7 @@ import {
   id,
   integer,
   micro,
+  retailPrice,
   nowOf,
   one,
   Problem,
@@ -152,7 +153,7 @@ function inventory(remote, held, p) {
 }
 
 export async function loadItem(ctx, sid, data) {
-  const price = micro(data.price)
+  const price = retailPrice(ctx, data.price)
   const keys = { productId: safeId(data.productId), skuId: safeId(data.skuId) }
   const { productId, skuId } = keys
   const s = await get(ctx, sid)

@@ -133,8 +133,8 @@ export const box = (cls, ...children) => h('div', { class: cls }, ...children)
 export const link = (href, cls, ...children) => h('a', { href, class: cls }, ...children)
 export const note = (text) => h('p', { class: 'muted note' }, text)
 export const textBlock = (tag, cls, text) => h(tag, { class: cls, dir: 'auto' }, text)
-export const price = (value) =>
-  h('span', { class: 'price', translate: 'no' }, h('strong', {}, value), h('small', {}, 'USDT'))
+export const price = (value, symbol = 'USDT') =>
+  h('span', { class: 'price', translate: 'no' }, h('strong', {}, value), h('small', {}, symbol))
 export const back = (href, title) => link(href, 'back', icon('back'), title)
 export const skeleton = () =>
   h('div', { class: 'skeleton', 'aria-busy': 'true' }, box('sk'), box('sk'), box('sk'))
@@ -241,6 +241,22 @@ export function message(error) {
     ),
     rate_limited: t('请求较频繁，请稍后再试。', 'Too many requests. Please try again later.'),
     conflict: t('状态已变化，请先核对原订单。', 'The status changed. Check the original order first.'),
+    market_required: t(
+      '本店需要选择支付网络和币种。请刷新后选择。',
+      'This store requires a payment network and token. Reload to make your choice.',
+    ),
+    invalid_market: t(
+      '支付网络或币种无效。请刷新后重新选择。',
+      'Invalid payment network or token. Reload and choose again.',
+    ),
+    market_unavailable: t(
+      '店铺暂不支持此支付网络或币种。请刷新后重新选择。',
+      'This payment network or token is unavailable. Reload and choose again.',
+    ),
+    market_changed: t(
+      '支付网络或币种已变更。请刷新并重新核对付款信息。',
+      'The payment network or token changed. Reload and check the payment details again.',
+    ),
     payment_unavailable: t(
       '目前无法确认收款状态。请稍后查看订单，避免重复转账。',
       'Payment status unavailable. Check back later and do not pay again.',

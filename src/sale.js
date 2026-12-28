@@ -1,4 +1,4 @@
-import { amount, integer, micro, nowOf, one, requireThat, safeId, sql } from './basic.js'
+import { amount, integer, retailPrice, nowOf, one, requireThat, safeId, sql } from './basic.js'
 
 export const saleFields = 's.price AS sale_price,s.starts AS sale_starts,s.ends AS sale_ends'
 export const saleJoin = "LEFT JOIN product_sales s ON s.product=p.id AND s.active=1 AND p.origin='local' AND s.price<p.price"
@@ -30,7 +30,7 @@ export async function saveSale(ctx, data) {
   if (remove) {
     change = sql(ctx.db, 'UPDATE product_sales SET active=0 WHERE product=? AND active=1 AND changes()=1', product)
   } else {
-    const price = micro(sale.price)
+    const price = retailPrice(ctx, sale.price)
     const starts = integer(sale.startsAt, 0, 253402300799998)
     const ends = integer(sale.endsAt, Math.max(starts, now) + 1, 253402300799999)
     requireThat(price < current.price)
