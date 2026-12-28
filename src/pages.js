@@ -191,7 +191,17 @@ async function helpResponse(ctx, path, slug) {
 export async function page(ctx, path) {
   const { origin } = ctx
   if (path === '/admin' || path === '/admin/')
-    return html({ title: '商家后台 · CloudShop', admin: true, quick: ctx.quick, demo: ctx.demo })
+    return html({
+      title: '商家后台 · CloudShop',
+      admin: true,
+      quick: ctx.quick,
+      demo: ctx.demo,
+      body: ctx.quick
+        ? '<main class="preload blank"><strong role="status">正在打开商家后台…</strong>' +
+          '<p class="muted">首次发布可能需要几十秒。若仍未打开，请刷新页面，无需重复部署。</p>' +
+          '<a class="button" href="/admin">重新打开后台</a></main>'
+        : '',
+    })
   if (path === '/team' || path === '/team/')
     return html({ title: '员工工作台 · CloudShop', admin: true, team: true, demo: ctx.demo })
   if (path === '/basket') return html({ title: '购物车', shop: ctx.db ? await getShop(ctx) : null })

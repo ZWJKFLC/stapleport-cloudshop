@@ -162,6 +162,23 @@ test('manual setup requires an explicit choice, existing settings and older quic
   assert.ok((await api.admin('product', local())).id)
 })
 
+test('only the quick admin page offers a retry before its modules load', async () => {
+  const request = (path, quick) => handle(new Request('https://store.example' + path), {}, { quick })
+  for (const path of ['/admin', '/admin/']) {
+    const res = await request(path, true)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get('cache-control'), /no-store/)
+    const html = await res.text()
+    const app = html.match(/<div id="app" data-quick="1">(.*?)<\/div>/s)?.[1] || ''
+    assert.match(app, /首次发布.*刷新页面.*无需重复部署/)
+    assert.match(app, /href="\/admin">重新打开后台<\/a>/)
+    assert.match(html, /<script type="module" src="\/admin\/app\.js"><\/script>/)
+    assert.doesNotMatch(html, /http-equiv="refresh"|onclick=|<script(?![^>]* src=)/i)
+    assert.doesNotMatch(await (await request(path, false)).text(), /重新打开后台/)
+  }
+  assert.doesNotMatch(await (await request('/team', true)).text(), /重新打开后台/)
+})
+
 test('only a pending quick shop displays payment setup guidance on the public storefront', async (t) => {
   const ctx = fixture(t)
   await initialize(ctx)
@@ -169,7 +186,7 @@ test('only a pending quick shop displays payment setup guidance on the public st
   browser(t, api)
   const html = await (await api.request('/')).text()
   assert.match(html, /选择收款方案.*前往后台开店/)
-  assert.doesNotMatch(html, /暂停接单|claim_[a-f0-9]{64}|admin_[a-f0-9]{64}/)
+  assert.doesNotMatch(html, /暂停接单|重新打开后台|claim_[a-f0-9]{64}|admin_[a-f0-9]{64}/)
   for (const secret of [treasury, api.key, ctx.env.SHOP_KEY, ctx.env.TELEGRAM_BOT_TOKEN]) assert.ok(!html.includes(secret))
   const data = await rendered(api, '/')
   assert.equal(data.shop.paymentModeRequired, true)
