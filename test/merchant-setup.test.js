@@ -27,7 +27,7 @@ function run(cwd, args, status = 0) {
   return result
 }
 
-test('the private signing Worker has a dedicated SQLite object, shop binding and minute trigger', () => {
+test('the standalone sweep executor has a dedicated SQLite object, shop binding and minute trigger', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const ignore = readFileSync(new URL('../.gitignore', import.meta.url), 'utf8').split(/\r?\n/)
   assert.equal(pkg.scripts['setup:sweep'], 'node scripts/setup-sweep.mjs')

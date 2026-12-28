@@ -1,7 +1,7 @@
 {
   "name": "stapleport-cloud-shop",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT and USDC checkout, local stock, suppliers and support.",
   "engines": {

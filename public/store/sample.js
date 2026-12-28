@@ -98,8 +98,8 @@ function ownerChecks() {
     )),
     h('h3', {}, t('直连和委托如何自动归集？', 'How can I automate Direct and Delegated sweeps?')),
     note(t(
-      '两种方式都默认手动归集。要自动归集，先部署店铺，再用本店后台的另一个部署按钮，在同一 Cloudflare 账号创建私有签名 Worker。',
-      'Both modes default to manual sweeps. For automation, deploy your store first. Then use the separate deploy button in your store dashboard to add a private signing Worker in the same Cloudflare account.',
+      '两种方式都默认手动归集。快捷版只需部署一次。开店后可在「资金归集」按指引启用内置自动归集执行器，也可选择独立部署。',
+      'Both modes default to manual sweeps. Deploy your quick-start store once. Later, follow the Sweeps instructions to enable the built-in automatic sweep executor or deploy it separately.',
     )),
     note(t(
       '用独立的小额钱包付 Gas。按网络和币种设置起归金额、延后时间和费用上限。先选「仅观察」，核对模拟结果后再开启自动执行。',

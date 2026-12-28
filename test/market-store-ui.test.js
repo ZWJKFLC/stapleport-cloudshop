@@ -69,7 +69,10 @@ for (const language of ['zh', 'en']) {
     ])
     assert.deepEqual(links('.sample-checks'), [guide + 'merchant-sweeps'])
     assert.match(page.textContent, en ? /Direct, Delegated or Hosted.*No mode is preselected/ : /钱包直连、自托管或第三方委托、官方托管.*没有预选/)
-    assert.match(page.textContent, en ? /manual sweeps.*separate deploy button.*private signing Worker.*same Cloudflare account/ : /手动归集.*另一个部署按钮.*同一 Cloudflare 账号.*私有签名 Worker/)
+    assert.match(page.textContent, en
+      ? /manual sweeps.*Deploy your quick-start store once.*built-in automatic sweep executor.*deploy it separately/
+      : /默认手动归集.*快捷版只需部署一次.*开店后.*内置自动归集执行器.*独立部署/)
+    assert.doesNotMatch(page.textContent, /SWEEP_PRIVATE_KEY|SWEEP_TREASURY/)
     assert.match(page.textContent, en ? /pay gas.*delay.*observe-only/ : /付 Gas.*延后.*仅观察/)
     assert.match(page.textContent, en ? /Capped automatic debits are disabled in production/ : /正式环境尚未启用限额自动扣费/)
     assert.match(page.textContent, en ? /Never enter real keys/ : /请勿输入真实密钥/)

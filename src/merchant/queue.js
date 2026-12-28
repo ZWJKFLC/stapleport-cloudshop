@@ -54,7 +54,7 @@ async function commit(ctx, { lease, address, treasury, tx }, now) {
       json_array_length(snapshot),?,?,'pending',lease,?,'broadcast_unknown'
     FROM merchant_rules r WHERE lease=? AND mode='auto' AND expires>? AND signer=? AND treasury=?
       AND treasury=(SELECT treasury FROM shop WHERE id=1)
-      AND EXISTS(SELECT 1 FROM merchant_signer s WHERE s.address=r.signer AND s.treasury=r.treasury AND s.seen>=?)
+      AND EXISTS(SELECT 1 FROM merchant_signer s WHERE s.address=r.signer AND s.treasury=r.treasury AND s.kind=? AND s.seen>=?)
       AND CAST(price AS INTEGER)>=CAST(? AS INTEGER) AND CAST(fee AS INTEGER)>=CAST(? AS INTEGER)
       AND NOT EXISTS(SELECT 1 FROM merchant_jobs WHERE chain=r.chain AND ${active})
       AND NOT EXISTS(SELECT 1 FROM merchant_jobs WHERE hash=?)
@@ -70,7 +70,7 @@ async function commit(ctx, { lease, address, treasury, tx }, now) {
         AND o.block_hash=json_extract(item.value,'$.blockHash') AND o.created=json_extract(item.value,'$.createdAt')
         AND o.payment_mode=json_extract(item.value,'$.paymentMode'))=json_array_length(snapshot)
     RETURNING hash`, tx.hash, JSON.stringify(tx), now, now, now + 90000, lease, now, address, treasury,
-  now - 600000, tx.gasPriceWei, tx.feeWei, tx.hash, dayStart(now), now, now)
+  ctx.executorKind, now - 600000, tx.gasPriceWei, tx.feeWei, tx.hash, dayStart(now), now, now)
   return inserted ? { ok: true } : decline()
 }
 
@@ -111,7 +111,11 @@ async function finish(ctx, input, now) {
 
 export async function merchantExchange(env, input, options = {}) {
   if (options.demo || !input || !identity(input)) return decline()
+  const embedded = options.executorKind === 'embedded'
+  if ((embedded && !options.executor?.embedded) || embedded !== !!options.executor?.configured)
+    return input.op === 'pull' ? { state: 'waiting', reason: 'executor_conflict' } : decline()
   const ctx = {
+    executorKind: embedded ? 'embedded' : 'standalone',
     env, db: env.DB, quick: !!options.quick, demo: false, clock: options.clock ?? options.payment?.now,
     payment: { ...options.payment, rpcUrl: env.SHOP_RPC_URL }, payments: options.payments,
   }
@@ -127,6 +131,7 @@ export async function merchantExchange(env, input, options = {}) {
   const now = nowOf(ctx)
   if (input.op === 'pull') return pull(ctx, shop, input, now)
   if (typeof input.lease !== 'string' || !/^[a-f0-9]{32}$/.test(input.lease)) return decline()
+  if (!await one(ctx.db, 'SELECT 1 FROM merchant_signer WHERE id=1 AND kind=?', ctx.executorKind)) return decline()
   if (input.op === 'wait') return stop(ctx.db, input, now)
   if (input.op === 'commit') return commit(ctx, input, now)
   if (input.op === 'finish') return finish(ctx, input, now)

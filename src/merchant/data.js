@@ -1,11 +1,13 @@
-import { all, amount, DAY, one, sql } from '../basic.js'
+import { all, amount, DAY, one, run, sql } from '../basic.js'
 import { defaultMarket, marketCatalog, supported } from '../markets.js'
 import { HUB } from '../payment/market.js'
 import { paymentHub } from '../payment/hub.js'
 
+const kindColumn = "kind TEXT NOT NULL DEFAULT 'standalone' CHECK(kind IN ('standalone','embedded'))"
 const schema = [
   `CREATE TABLE IF NOT EXISTS merchant_signer(
-     id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL, treasury TEXT NOT NULL, seen INTEGER NOT NULL)`,
+     id INTEGER PRIMARY KEY CHECK(id=1), address TEXT NOT NULL, treasury TEXT NOT NULL, seen INTEGER NOT NULL,
+     ${kindColumn})`,
   `CREATE TABLE IF NOT EXISTS merchant_rules(
      market TEXT PRIMARY KEY, chain INTEGER NOT NULL, treasury TEXT NOT NULL, signer TEXT NOT NULL, hub TEXT NOT NULL,
      version INTEGER NOT NULL, mode TEXT NOT NULL CHECK(mode IN ('manual','observe','auto')),
@@ -43,7 +45,16 @@ const schema = [
 const installed = (db) => one(db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='merchant_rules'")
 
 export async function ensureMerchant(db) {
-  if (!(await installed(db))) await db.batch(schema.map((q) => sql(db, q)))
+  const columns = await one(db, `SELECT COUNT(*) AS n, MAX(name='kind') AS current
+    FROM pragma_table_info('merchant_signer')`)
+  if (!columns.n) await db.batch(schema.map((q) => sql(db, q)))
+  else if (!columns.current) {
+    try {
+      await run(db, 'ALTER TABLE merchant_signer ADD COLUMN ' + kindColumn)
+    } catch (error) {
+      if (!/duplicate column name: kind/.test(error?.message)) throw error
+    }
+  }
 }
 
 export const dayStart = (now) => now - now % DAY

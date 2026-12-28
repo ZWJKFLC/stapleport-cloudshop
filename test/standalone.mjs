@@ -13,7 +13,7 @@ const sentinel = 'shop_' + '0123456789abcdef'.repeat(4)
 const build = () =>
   execFileSync(process.execPath, [join(root, 'scripts/standalone.mjs'), out], {
     cwd: tmpdir(),
-    env: { ...process.env, SHOP_KEY: sentinel },
+    env: { ...process.env, SHOP_KEY: sentinel, ['SWEEP_PRIVATE_KEY']: sentinel },
     stdio: 'pipe',
     encoding: 'utf8',
   })
@@ -27,8 +27,7 @@ assert.doesNotMatch(script, /sourceMappingURL=|(?:shop|admin)_[a-f\d]{64}/i)
 assert.match(script, /Paul Miller/)
 assert.match(script, /Kazuhiko Arase/)
 assert.match(script, /as MerchantQueue\b/)
-assert.doesNotMatch(script.replace('SWEEP_PRIVATE_KEY 只在签名 Worker 的 Cloudflare Secret 中填写。', ''),
-  /\bSWEEP_PRIVATE_KEY\b|\bMerchantSigner\b|\bSWEEP_ENGINE\b|\beth_sendRawTransaction\b/)
+assert.doesNotMatch(script, /\b(?:MerchantSigner|SweepExecutor|SWEEP_ENGINE|eth_sendRawTransaction)\b/)
 assert(Buffer.byteLength(script) < 1024 * 1024)
 
 const worker = await runtime(script)
@@ -100,7 +99,9 @@ try {
   assert.match(team.headers.get('x-robots-tag'), /noindex/)
   assert((await team.text()).includes('src="/admin/team-portal.js"'))
   await asset('/admin/team-portal.js')
-  await asset('/admin/app.js')
+  const admin = await asset('/admin/app.js')
+  assert.equal(script.split('SWEEP_PRIVATE_KEY').length, admin.split('SWEEP_PRIVATE_KEY').length)
+  assert.doesNotMatch(admin, /\.\s*SWEEP_PRIVATE_KEY\b|\[\s*['"]SWEEP_PRIVATE_KEY['"]\s*\]/)
   await asset('/admin/style.css')
   await asset('/store/style.css')
   assert((await asset('/store/app.js')).includes('/assets/qr.mjs'))

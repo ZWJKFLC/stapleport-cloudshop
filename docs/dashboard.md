@@ -1,12 +1,12 @@
 # 用浏览器开一家 CloudShop
 
-这是纯网页手动安装版。只填收款地址即可[一键开店](quick.md)，机器人可以稍后添加。两种方式的数据库不同，请先选定安装方式。
+这是纯网页手动安装版。只填一次 EVM 公开收款地址即可[一键开店](quick.md)，机器人可以稍后添加。两种方式的数据库不同，请先选定安装方式。
 
-安装 **CloudShop 0.4.0** 时，请在 [v0.4.0 发布页](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0)核对版本和发布者，选用同版的 `CloudShop.html` 与 `SHA256SUMS`，也可以[从源码生成安装包](#从源码生成单文件)。核对文件摘要后，在本机浏览器打开 HTML。程序已内置，无需再下载 `cloud-shop.mjs`，也无需将自己的 Cloudflare 账号连接到 Git 或安装命令行工具。
+请在 [CloudShop v0.5.0 发布页](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)核对版本和发布者，下载同版的 `CloudShop.html` 与 `SHA256SUMS`，也可以[从源码生成安装包](#从源码生成单文件)。核对文件摘要后，在本机浏览器打开 HTML。程序已内置，无需再下载 `cloud-shop.mjs`，也无需将自己的 Cloudflare 账号连接到 Git 或安装命令行工具。
 
-安装页内的一键部署按钮使用公开分支的当前版本，创建的是快捷版店铺。源码里的 `shop-keys.html` 可生成密钥并打开开店向导，不含完整 Worker 程序。[0.2.0 历史安装包](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0)的新店为 v2，仅收 BSC USDT，零售底价为 1 USDT。[English D1 guide](#english-d1-guide)
+安装页内的一键部署按钮使用 `web` 和 `main` 公开分支的当前版本，创建的是快捷版店铺。源码里的 `shop-keys.html` 可生成密钥并打开开店向导，不含完整 Worker 程序。[0.2.0 历史安装包](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0)的新店为 v2，仅收 BSC USDT，零售底价为 1 USDT。[English D1 guide](#english-d1-guide)
 
-**新店须在首次开店时选择收款方案。** D1 单文件和源码版均提供 `MerchantQueue`，可连接商家自有的私有签名 Worker。选择直连或委托后，默认用钱包手动归集。仅在需要自动或延后归集时另配签名 Worker。
+**新店须在首次开店时选择收款方案。** 直连和委托默认手动归集。D1 单文件和源码版均提供 `MerchantQueue`，自动或延后归集仅支持独立部署自动归集执行器。请勿将 `SWEEP_PRIVATE_KEY` 添加到 D1 店铺 Worker。
 
 **以下创建空库和生成密钥的步骤仅适用于新店。** 更新已有店铺请先看[原店升级](migration.md#原店升级)。保留原 Worker、原 `DB` 绑定、`SHOP_KEY` 和 Cron。首次校验原公开版 v1 库时会自动升级至 v2，定时任务也可能先触发，请提前备份。v2 店不会自动启用小额零售或多链。
 
@@ -41,7 +41,7 @@
 
 **可选的[商家自动归集](merchant-sweep.md)。** 直连和委托由本店建单、验款，默认手动归集。全程无需 Stapleport 后端，仍需 RPC 和链上 Collect Hub。店铺可继续使用带 `MerchantQueue` 的 D1 单文件。
 
-如需自动或延后归集，开店后到「资金归集 → 商家自动归集」点[部署私有签名 Worker](merchant-sweep.md#从后台部署签名-worker)。该按钮需要连接 Git。选择同一 Cloudflare 账号，勾选私有仓库，照抄后台显示的 `店铺Worker名-sweep`。在签名 Worker 的 Cloudflare Secrets 中填写去掉 `eoa:` 的公开收款地址和本店专用的低余额 Gas 钱包私钥。签名端单独使用 Cron 和 `MerchantSigner` Durable Object，无需新建 D1。连接后逐链逐币设置规则，先选「仅观察」。已有签名端、长名称、自管 Hub 或固定源码版本请用[本地配置](merchant-sweep.md#用同版源码配置签名-worker)。
+开店后到「资金归集 → 商家自动归集」点[独立部署自动归集执行器](merchant-sweep.md#独立部署自动归集执行器)。按钮需要 Git，跟随公开 `sweep` 分支，先确认与店铺版本匹配。选择同一 Cloudflare 账号，勾选私有仓库，照抄后台显示的 `店铺Worker名-sweep`。只在该私有 Worker 的 Cloudflare Secrets 中填 `SWEEP_TREASURY`（去掉 `eoa:` 的公开收款地址）和 `SWEEP_PRIVATE_KEY`（专用低余额 Gas 钱包私钥）。**严禁使用收款钱包私钥，切勿在店铺页面输入私钥。** 独立执行器另用一个 Cron 和 `MerchantSigner` Durable Object，无需新建 D1。连接后核对两个钱包，逐链逐币设置规则，先选「仅观察」再按需启用。已有独立执行器、长名称、自管 Hub 或固定源码版本请用[本地配置](merchant-sweep.md#用同版源码独立部署)。
 
 ## 在离线向导选货源
 
@@ -74,7 +74,7 @@
 
 ## 从源码生成单文件
 
-使用 v0.4.0 配套源码和 Node.js 22.13 或更高版本，建议 Node 24。选一个未使用的输出目录。
+使用与目标版本匹配的源码和 Node.js 22.13 或更高版本，建议 Node 24。选一个未使用的输出目录。
 
 ```sh
 npm ci
@@ -92,12 +92,12 @@ npm run installer -- dist/install-d1
 
 ## English D1 guide
 
-1. **Pick the build.** Check the publisher and version on the [v0.4.0 release page](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0). Verify `CloudShop.html` against the matching `SHA256SUMS`. The one-click buttons follow the public branches and create a Durable Objects store. To build the installer from the matching source with Node 22.13 or later (24 recommended), run `npm ci`, `npm run test:standalone` and `npm run installer -- dist/install-d1`. The last command writes the HTML, `cloud-shop.mjs` and checksums to a fresh directory. The source `shop-keys.html` has no bundled Worker. The [older 0.2.0 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0) starts at v2 with BSC USDT only and a 1 USDT retail minimum.
+1. **Pick the build.** Check the publisher and version on the [CloudShop v0.5.0 release page](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0). Verify `CloudShop.html` against the matching `SHA256SUMS`. The one-click buttons follow the public `web` and `main` branches and create a Durable Objects store. To build the installer from the matching source with Node 22.13 or later (24 recommended), run `npm ci`, `npm run test:standalone` and `npm run installer -- dist/install-d1`. The last command writes the HTML, `cloud-shop.mjs` and checksums to a fresh directory. The source `shop-keys.html` has no bundled Worker. The [older 0.2.0 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.2.0) starts at v2 with BSC USDT only and a 1 USDT retail minimum.
 2. **New D1 stores only.** Open the offline installer and back up the generated pair privately. Create a dedicated Worker and an empty D1 database bound as `DB`. Set `SHOP_KEY` to the full `shop_` value as a Worker secret. Paste the complete bundled program into Edit code, deploy it and add the Cron trigger `* * * * *`. The bundle includes the web assets. Sign in at your own HTTPS `/admin` with the `admin_` key. Choose [Direct, Delegated or Hosted](payment.md#modes-rpcs-and-checks) on the first setup form. No mode is preselected. For Delegated, set `SHOP_RPC_URL` to an independent BSC HTTPS read RPC and refresh first. Save your BSC payout address and run 「开店自检」. Allow up to 15 minutes for Cron changes.
 3. **For a source deployment**, set the Worker name and the `DB` binding’s database name and ID in `wrangler.d1.jsonc`. Keep `ASSETS` and Cron. After `npm ci` and `npm run check`, verify the account with `npx wrangler login` and run `npm run deploy:d1`. This deploys both code and assets. The default deploy command targets Durable Objects.
-4. **Checkout in 0.4.0.** New stores start at v3 with a 0.1 USDT retail minimum and BSC USDT. To enable [more options](markets.md), verify the same wallet on every selected network and configure delegated RPC secrets first if applicable. BSC uses `SHOP_RPC_URL`. Ethereum, Base and Arbitrum One use `SHOP_RPC_URL_1`, `SHOP_RPC_URL_8453` and `SHOP_RPC_URL_42161`. Keep BSC USDT, add at least one option in 「店铺设置 → 收款网络与币种（可选）」, acknowledge wallet control and confirm with the admin key to upgrade to v4. Run the read-only check for each option. It cannot verify wallet ownership or actual payments.
+4. **Checkout.** New stores start at v3 with a 0.1 USDT retail minimum and BSC USDT. To enable [more options](markets.md), verify the same wallet on every selected network and configure delegated RPC secrets first if applicable. BSC uses `SHOP_RPC_URL`. Ethereum, Base and Arbitrum One use `SHOP_RPC_URL_1`, `SHOP_RPC_URL_8453` and `SHOP_RPC_URL_42161`. Keep BSC USDT, add at least one option in 「店铺设置 → 收款网络与币种（可选）」, acknowledge wallet control and confirm with the admin key to upgrade to v4. Run the read-only check for each option. It cannot verify wallet ownership or actual payments.
 5. **[Existing stores](migration.md#upgrading-an-existing-store)** need a backup before deploying. Keep the original Worker, `DB`, `SHOP_KEY`, Cron and any RPCs needed for outstanding orders. With a pasted bundle, replace just the full program in the original Worker. Existing stores retain their payment mode and order terms. A scheduled run can upgrade v1 to v2 before login. Upgrades to v3 and v4 require separate approvals. Keep compatible software after either upgrade.
 
-**Optional [merchant-run sweeps](merchant-sweep.md#english).** Direct and Delegated use your own Cloudflare account, RPCs and the on-chain Collect Hub without a Stapleport backend. Sweeps start in manual mode. The 0.4.0 D1 bundle exposes `MerchantQueue`, so you can keep your pasted shop.
+**Optional [merchant-run sweeps](merchant-sweep.md#english).** Direct and Delegated use your own Cloudflare account, RPCs and the on-chain Collect Hub without a Stapleport backend. Sweeps start in manual mode. Both the D1 bundle and source deployment expose `MerchantQueue` and support only a standalone sweep executor. Keep `SWEEP_PRIVATE_KEY` out of the D1 shop Worker.
 
-To [add a signer](merchant-sweep.md#deploy-the-signer-from-the-dashboard), open `/admin#sweep?merchant=1` and select 「部署私有签名 Worker」. This button requires a Git connection. Choose the same Cloudflare account and a private repository. Paste the exact `<shop-worker-name>-sweep` project name. In the signer’s Cloudflare Secrets, enter the public treasury address without `eoa:` and a dedicated low-balance gas wallet key. The signer uses its own Cron Trigger and `MerchantSigner` Durable Object without another D1 database. Verify the connection, set limits and delays per network and token, then observe simulations before enabling automation. For existing signers, long names, merchant-managed Hubs or pinned releases use the [local configuration](merchant-sweep.md#configure-the-signer-from-matching-source).
+To [deploy a standalone sweep executor](merchant-sweep.md#standalone-sweep-executor), open `/admin#sweep?merchant=1` and select 「独立部署自动归集执行器」. This button requires Git and follows the public `sweep` branch. Verify that its version matches your shop. Choose the same Cloudflare account and a private repository. Paste the exact `<shop-worker-name>-sweep` project name. In that private Worker’s Cloudflare Secrets, enter the public payout address without `eoa:` for `SWEEP_TREASURY` and a dedicated low-balance gas wallet key for `SWEEP_PRIVATE_KEY`. **Never use the payout wallet key or enter private keys on a shop page.** The executor uses its own Cron Trigger and `MerchantSigner` Durable Object without another D1 database. Verify both wallets, set limits and delays per network and token, then observe simulations before enabling automation. For existing executors, long names, merchant-managed Hubs or pinned releases use [matching source](merchant-sweep.md#deploy-from-matching-source).

@@ -10,10 +10,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "SHOP_VAULT", "class_name": "ShopVault" },
-      { "name": "SHOP_STORE", "class_name": "ShopStore" }
+      { "name": "SHOP_STORE", "class_name": "ShopStore" },
+      { "name": "SWEEP_ENGINE", "class_name": "SweepExecutor" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopVault", "ShopStore"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShopVault", "ShopStore"] },
+    { "tag": "v2", "new_sqlite_classes": ["SweepExecutor"] }
+  ],
   "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "none", "not_found_handling": "none" },
   "observability": { "enabled": false }
 }

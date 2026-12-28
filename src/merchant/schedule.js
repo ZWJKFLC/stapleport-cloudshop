@@ -63,11 +63,17 @@ async function receipt(db, address, treasury, now, hash) {
 }
 
 export async function pull(ctx, shop, { address, treasury }, now) {
-  const { db } = ctx
-  await run(db, `INSERT INTO merchant_signer(id,address,treasury,seen) VALUES(1,?,?,?)
+  const { db, executorKind } = ctx
+  await run(db, `INSERT INTO merchant_signer(id,address,treasury,seen,kind) VALUES(1,?,?,?,?)
     ON CONFLICT(id) DO UPDATE SET address=excluded.address,treasury=excluded.treasury,
-    seen=excluded.seen WHERE seen<=excluded.seen-120000 OR address<>excluded.address OR treasury<>excluded.treasury`,
-  address, treasury, now)
+      seen=excluded.seen,kind=excluded.kind
+    WHERE (kind=excluded.kind AND (seen<=excluded.seen-120000 OR address<>excluded.address OR treasury<>excluded.treasury))
+       OR (kind<>excluded.kind AND seen<excluded.seen-600000 AND excluded.treasury=(SELECT treasury FROM shop WHERE id=1)
+         AND NOT EXISTS(SELECT 1 FROM merchant_rules WHERE mode<>'manual' OR expires>?)
+         AND NOT EXISTS(SELECT 1 FROM merchant_jobs WHERE ${active}))`,
+  address, treasury, now, executorKind, now)
+  if (!await one(db, 'SELECT 1 FROM merchant_signer WHERE id=1 AND kind=? AND address=? AND treasury=?',
+    executorKind, address, treasury)) return waiting('executor_conflict')
   // One task per wake. Interleave receipts and rules so a stalled chain cannot starve another.
   const due = await one(db, `SELECT hash,updated FROM merchant_jobs WHERE ${active} AND signer=?
     AND treasury=? AND expires<=? ORDER BY updated,created LIMIT 1`, address, treasury, now)
