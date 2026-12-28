@@ -158,7 +158,8 @@ test('verification and sweep locks both respect retry hints across manual and sc
 
 test('only the exact official proxy reduces the successful pending poll frequency', async (t) => {
   for (const url of ['https://api.stapleport.com/api/rpc', 'https://other.example.org/api/rpc']) {
-    const { s, order, bearer } = await legacyOrder(t, 'delegated', url)
+    const { s, order, bearer } = await legacyOrder(t, 'delegated', 'https://node.example.org/rpc')
+    s.env.SHOP_RPC_URL = url
     s.sim.step()
     await s.refresh(bearer)
     const delay = url.includes('stapleport') ? 90000 : 12000

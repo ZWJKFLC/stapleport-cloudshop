@@ -94,6 +94,11 @@ async function runtime(t, quick) {
   }
   const login = () => api.admin('login', { key: api.key })
   await login()
+  if (quick) await api.admin('payment-mode', { paymentMode: 'hosted' })
+  else {
+    await error(api.request('/api/admin/shop', merchant({ paymentMode: undefined }), 'admin'), 400, 'bad_request')
+    assert.equal((await api.dash()).shop, null)
+  }
   await api.admin('shop', merchant())
   const product = await api.admin('product', local({ price: '0.1', codes }))
   await api.admin('english', {

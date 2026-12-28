@@ -84,7 +84,11 @@ function shopClass({ sqlite, handle, tick, initialize, micro, tag, metered, seed
       const stats = { statements: 0, changesChecks: 0, cursors: 0, rowsRead: 0, rowsWritten: 0, queries: [] }
       const db = sqlite(metered(storage, stats))
       const env = { ...this.env, DB: db }
-      if (path === '/__init') return Response.json(await initialize({ env, db, clock }))
+      if (path === '/__init') {
+        const setup = await initialize({ env, db, clock })
+        const { activation_code: code } = storage.sql.exec('SELECT activation_code FROM shop_activation WHERE id=1').one()
+        return Response.json({ ...setup, code })
+      }
       if (path === '/__history') {
         const ip = await tag({ env }, 'buyer-ip', request.headers.get('cf-connecting-ip') || 'local')
         return Response.json(seed(storage, await request.json(), ip))
@@ -220,8 +224,11 @@ async function profile(name, count) {
   }
   const admin = (action, path, body) => sample(action, '/api/admin/' + path, body, 'admin')
   const codes = (prefix, size) => Array.from({ length: size }, (_, i) => prefix + i)
-  assert.deepEqual(await shop.data('/__init'), { demo: false })
+  const { code, ...setup } = await shop.data('/__init')
+  assert.deepEqual(setup, { demo: false })
+  await shop.admin('activate', { code })
   await sample('login', '/api/admin/login', { key: shop.key })
+  await shop.admin('payment-mode', { paymentMode: 'hosted' })
   await shop.admin('shop', merchant())
   const first = await admin('product-25', 'product', local({ codes: codes('A-', 25) }))
   const second = await shop.admin('product', local({ name: '双语字典', price: '3', codes: codes('B-', 25) }))

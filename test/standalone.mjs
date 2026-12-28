@@ -26,6 +26,9 @@ assert(!script.includes(root))
 assert.doesNotMatch(script, /sourceMappingURL=|(?:shop|admin)_[a-f\d]{64}/i)
 assert.match(script, /Paul Miller/)
 assert.match(script, /Kazuhiko Arase/)
+assert.match(script, /as MerchantQueue\b/)
+assert.doesNotMatch(script.replace('SWEEP_PRIVATE_KEY 只在签名 Worker 的 Cloudflare Secret 中填写。', ''),
+  /\bSWEEP_PRIVATE_KEY\b|\bMerchantSigner\b|\bSWEEP_ENGINE\b|\beth_sendRawTransaction\b/)
 assert(Buffer.byteLength(script) < 1024 * 1024)
 
 const worker = await runtime(script)

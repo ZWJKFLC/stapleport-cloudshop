@@ -111,7 +111,7 @@ await testStore(real, async (api) => {
     assert.equal(response.status, 200)
     const summary = await response.json()
     assert.equal(summary.shop.name, 'CloudShop')
-    assert.equal(summary.shop.open, true)
+    assert.equal(summary.shop.open, false)
     assert(!('treasury' in summary.shop))
     assert.deepEqual(summary.products, [])
   }
@@ -123,7 +123,11 @@ await testStore(real, async (api) => {
   assert.equal((await api.request('/key')).status, 404)
   const key = await claim(api)
   assert.deepEqual(api.requests, [])
+  assert.equal((await api.dash()).shop.paymentMode, null)
+  await error(api.request('/api/admin/product', local(), 'admin'), 409, 'payment_mode_required')
+  await api.admin('payment-mode', { paymentMode: 'hosted' })
   const { shop } = await api.dash()
+  assert.equal(shop.open, true)
   assert.equal(shop.treasury, treasury)
   assert.equal(shop.paymentMode, 'hosted')
   if (process.env.CLOUD_SHOP_TEST_ALARM === '1') {
@@ -176,6 +180,7 @@ for (const fields of [{ SHOP_TREASURY: treasury }, { SHOP_TREASURY: treasury, TE
     assert.doesNotMatch(page, /data-demo|admin_[0-9a-f]{64}|claim_[0-9a-f]{64}/)
     const key = await claim(api)
     assert.equal((await api.dash()).shop.treasury, treasury)
+    await api.admin('payment-mode', { paymentMode: 'direct' })
     const first = await api.admin('product', local({ active: false }))
     assert.equal(first.added, 1)
     await error(api.request('/api/admin/telegram/connect', {}, 'admin'), 409, 'telegram_missing')
@@ -184,12 +189,32 @@ for (const fields of [{ SHOP_TREASURY: treasury }, { SHOP_TREASURY: treasury, TE
     await api.admin('login', { key })
     const updated = await api.dash()
     assert.equal(updated.shop.treasury, treasury)
+    assert.equal(updated.shop.paymentMode, 'direct')
     assert.equal(updated.products.find(({ id }) => id === first.id).stock, 1)
     assert.equal((await api.admin('telegram')).telegram.configured, true)
     assert.deepEqual(api.requests, [])
   })
 }
 console.log('PASS address-only store · optional bot, same keys after adding a token, no network')
+
+await testStore({ SHOP_TREASURY: treasury }, async (api) => {
+  const key = await claim(api)
+  const choice = { paymentMode: 'delegated' }
+  await error(api.request('/api/admin/payment-mode', choice, 'admin'), 409, 'rpc_required')
+  await api.change({ SHOP_TREASURY: treasury, SHOP_RPC_URL: 'https://node.example.org/rpc' })
+  await api.admin('login', { key })
+  const dashboard = await api.dash()
+  assert.equal(dashboard.shop.open, false)
+  assert.equal(dashboard.shop.paymentMode, null)
+  assert.equal(dashboard.rpcConfigured, true)
+  const replies = await Promise.all(Array.from({ length: 3 }, () =>
+    api.request('/api/admin/payment-mode', choice, 'admin')))
+  assert.deepEqual(replies.map((r) => r.status).sort(), [200, 409, 409])
+  assert.equal((await api.dash()).shop.paymentMode, 'delegated')
+  assert.equal((await api.data('/api/shop')).shop.open, true)
+  assert.deepEqual(api.requests, [])
+  console.log('PASS delegated choice · pending through RPC configuration and login, exactly one concurrent winner')
+})
 
 await testStore(other, async (api) => {
   assert.match(await (await api.request('/admin')).text(), /data-demo="1"/)

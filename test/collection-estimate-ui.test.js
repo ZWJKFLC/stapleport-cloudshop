@@ -18,6 +18,7 @@ const preview = {
 }
 const quote = { ok: true, market: bsc, checkedAt: now, amount: '0.1', live, preview }
 const payload = { marketId: bsc.id, amount: '0.1', maxFee: '0.02', maxBps: 150, minNet: '0.08' }
+const formDefaults = { marketId: bsc.id, amount: '0.1', maxFee: '0.02', maxPercent: '1.5', minNet: '0.08' }
 const unavailable = { state: 'unavailable', minimum: null, shareBps: null, quotedAt: null }
 
 class Control extends Element {
@@ -90,7 +91,7 @@ test('only eligible hosted shops offer an explicit one-off query with seven opti
   assert.match(form.textContent, /本次试算上限.*150 基点等于 1\.50%/)
   assert.equal(input('marketId').querySelectorAll('option').length, 7)
   assert.match(input('marketId').textContent, /Base · USDC（未开通）.*Arbitrum One · USD₮0（未开通）/)
-  for (const [name, value] of Object.entries(payload)) assert.equal(input(name).value, String(value))
+  for (const [name, value] of Object.entries(formDefaults)) assert.equal(input(name).value, value)
   assert.deepEqual(calls, [])
   await run(form)
   assert.deepEqual(calls, [['/api/admin/collection/estimate', 'POST', payload]])
@@ -103,7 +104,8 @@ test('only eligible hosted shops offer an explicit one-off query with seven opti
     ctx.data.shop.paymentMode = mode
     const note = collectionEstimate(ctx)
     assert(!note.querySelector('form'))
-    assert.match(note.textContent, mode === 'direct' ? /自行支付链上费用/ : /另行约定/)
+    assert.match(note.textContent, /无需查询官方门槛.*自有 Worker.*启用自动归集.*延后条件.*Gas 钱包支付/)
+    assert.equal(note.querySelector('a').attrs.href, '#sweep')
   }
   delete ctx.data.paymentMarkets
   assert.equal(collectionEstimate(ctx), null)
@@ -120,7 +122,7 @@ test('the selected market, amount and personal limits stay independent of actual
   input('amount').input('0.100000')
   input('maxFee').input('0.000001')
   input('minNet').input('0')
-  input('maxBps').input('10000')
+  input('maxPercent').input('100')
   assert(form.textContent.includes(arb.token))
   assert.match(form.textContent, /100\.00%/)
   assert.deepEqual(calls, [])
@@ -135,6 +137,46 @@ test('the selected market, amount and personal limits stay independent of actual
   assert.doesNotMatch(output.textContent, /Arbitrum|预计净收/)
 })
 
+test('the small order example retains the chosen asset, clears stale results and never submits by itself', async (t) => {
+  const { calls, form, input, output } = environment(t, { ...quote, market: base }, { ...quote, market: base })
+  input('marketId').input(base.id)
+  assert.match(form.textContent, /订单标价USDC/)
+  await run(form)
+  assert.match(output.textContent, /预计净收/)
+  const preset = form.field('estimate-small')
+  assert.equal(preset.attrs.type, 'button')
+  preset.events.click()
+  assert.equal(calls.length, 1)
+  assert.equal(input('maxPercent').value, '15')
+  assert.match(output.textContent, /参数已更改/)
+  assert.equal(form.querySelector('details').open, true)
+  await run(form)
+  assert.deepEqual(calls[1][2], { marketId: base.id, amount: '0.10', maxFee: '0.015', maxBps: 1500, minNet: '0.085' })
+  assert.match(output.textContent, /0\.099 USDC/)
+  input('marketId').input(arb.id)
+  assert.match(form.textContent, /订单标价USD₮0/)
+  assert.doesNotMatch(output.textContent, /预计净收/)
+})
+
+test('Arbitrum shows the L1 share inside cost and rejects missing or mismatched fee portions', async (t) => {
+  const response = (arbitrum) => ({ ...quote, market: arb, preview: { ...preview, arbitrum } })
+  const { form, input, output } = environment(t,
+    response({ execution: '0.00068', l1Data: '0.00002' }),
+    response({ execution: '0.0007', l1Data: '0' }),
+    response({ execution: '0.0007', l1Data: '0.00002' }), response(undefined))
+  input('marketId').input(arb.id)
+  await run(form)
+  assert.match(output.textContent, /试算手续费0\.001 USD₮0.*预计净收0\.099 USD₮0/)
+  assert.match(output.textContent, /链上成本0\.0007 USD₮0.*L2 执行费0\.00068 USD₮0.*L1 数据费0\.00002 USD₮0.*已计入/)
+  await run(form)
+  assert.match(output.textContent, /L1 数据费<0\.000001 USD₮0/)
+  for (let n = 0; n < 2; n++) {
+    await run(form)
+    assert.match(output.textContent, /暂时无法核对试算报价/)
+    assert.doesNotMatch(output.textContent, /预计净收|L1 数据费/)
+  }
+})
+
 test('unsafe amounts, unknown markets and invalid basis points never leave the form', async (t) => {
   const { calls, input, form, error, ctx } = environment(t, {
     ...quote, amount: '10000000', live: unavailable, preview: null,
@@ -143,7 +185,7 @@ test('unsafe amounts, unknown markets and invalid basis points never leave the f
     marketId: ['unknown', '56/' + base.token],
     amount: ['0.099999', '-1', '0.0000001', '01', '1e3', '10000000.000001', ''],
     maxFee: ['0', '-2', '10000001', '1.0000001'],
-    maxBps: ['0', '10001', '0.5', '1e1', '-2', ''],
+    maxPercent: ['0', '100.01', '0.001', '1e1', '-2', ''],
     minNet: ['-1', '0.0000001', '10000000.000001'],
   })) {
     for (const value of bad) {
@@ -151,14 +193,14 @@ test('unsafe amounts, unknown markets and invalid basis points never leave the f
       await run(form)
       assert(error.textContent, name + ' ' + value)
     }
-    input(name).input(String(payload[name]))
+    input(name).input(formDefaults[name])
   }
   ctx.demo = true
   await run(form)
   assert.deepEqual(calls, [])
   ctx.demo = false
   for (const name of ['amount', 'maxFee', 'minNet']) input(name).input('10000000')
-  input('maxBps').input('1')
+  input('maxPercent').input('0.01')
   assert.match(form.textContent, /0\.01%/)
   await run(form)
   assert.equal(calls.length, 1)

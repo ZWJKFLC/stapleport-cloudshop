@@ -407,6 +407,7 @@ test('the generated installer keeps the same offline choices, pins the embedded 
     cwd: tmpdir(),
     env: { ...process.env, SHOP_KEY: fixture, TELEGRAM_BOT_TOKEN: botFixture },
   })
+  const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const installer = readFileSync(join(output, 'CloudShop.html'), 'utf8')
   const program = readFileSync(join(output, 'cloud-shop.mjs'), 'utf8')
   assert.ok(!installer.includes(fixture) && !program.includes(fixture))
@@ -416,12 +417,19 @@ test('the generated installer keeps the same offline choices, pins the embedded 
     digest(installer, 'hex') + '  CloudShop.html\n' + digest(program, 'hex') + '  cloud-shop.mjs\n')
   for (const wizard of [html, installer]) {
     assert.match(wizard, /手动 D1 版和快捷版都可以稍后连接 Telegram/)
+    assert.match(wizard, /钱包直连、自托管或第三方委托、官方托管三种方案之一.*SHOP_RPC_URL/)
+    assert.match(wizard, /部署私有签名 Worker.*同一 Cloudflare 账号.*私有仓库.*后台项目名.*merchant-sweep\.md.*不要输入收款钱包私钥/)
+    assert.match(wizard, /Gas 钱包私钥只填入签名 Worker 的 Cloudflare Secret.*仅观察/)
     assert.match(wizard, /skip[\s\S]+0x…[\s\S]+Data Studio[\s\S]+eoa:0x…/)
-    assert.match(wizard, /0\.3\.0<\/b> 新店默认只收 BSC USDT，零售底价为 0\.1 USDT/)
+    assert.ok(wizard.includes(`<b>${version}</b> 新店默认只收 BSC USDT，零售底价为 0.1 USDT`))
+    assert.match(wizard, /没有预选项.*SHOP_RPC_URL.*升级保留原方案和历史订单/)
+    assert.match(wizard, /直连和委托默认手动归集.*官方托管单不进入商家自动归集队列/)
+    assert.doesNotMatch(wizard, /开发预览|本预览版/)
     assert.match(wizard, /Base USDC.*v2 旧店保留 1 USDT.*试算费用不会授权扣款/)
     assert.match(wizard, /去私聊配对[\s\S]+Start/)
   }
-  assert.ok(installer.includes('内置 0.3.0 手动 D1 版'))
+  assert.ok(installer.includes(`内置 CloudShop ${version} 手动 D1 版。`))
+  assert.match(installer, /已有 D1 店铺请先备份.*原 Worker.*保留数据库绑定、密钥和定时任务/)
   assert.ok(installer.includes('从公开分支一键部署'))
   assert.ok(installer.includes('固定版本请使用本页内置的 D1 程序或随包源码'))
   const template = 'https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop'
