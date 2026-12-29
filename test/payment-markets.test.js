@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { pathFor } from '../src/payment/evm.js'
 import { checkPayment, issuePayment } from '../src/payment/index.js'
 import { HUB } from '../src/payment/market.js'
 import { blockAt, fixture, markets } from './market-fixture.js'
@@ -149,6 +150,31 @@ test('saved terms bind the original chain and token, including verified orders a
   }
 })
 
+test('legacy unmarked orders retain the original text path and new channels require 32 lowercase digits', async () => {
+  assert.equal(pathFor('0x1234'), '0x1ac7d1b81b7ba1025b36ccb86723da6ee5a87259f1c2fd5abe69d3200b512ec8')
+  const f = fixture(bscTether, 'delegated')
+  const { treasury, channel, amount, createdAt, mode } = f.request
+  const saved = {
+    treasury, channel, amount, createdAt, mode,
+    collectId: 'local_' + channel, address: f.order.wallet_address, expiresAt: f.order.expires_at.ms,
+  }
+  f.pay(10).sweep(12).at(30)
+  const paid = await checkPayment(saved, f.options)
+  assert.equal(paid.state, 'collected')
+  assert.equal(paid.received, String(f.due))
+  assert.equal(paid.swept, paid.received)
+  assert.equal(paid.verifiedFor, undefined)
+  assert.deepEqual(f.errors, [])
+  for (const mode of modes) {
+    const g = fixture(base, mode)
+    for (const value of ['0x1234', '0x' + channel, '0X' + channel, '0x' + channel.slice(2),
+      channel.toUpperCase(), channel.slice(1), channel + 'a']) {
+      await assert.rejects(issuePayment({ ...g.request, channel: value }, g.options), invalid)
+    }
+    assert.deepEqual(g.calls, [])
+  }
+})
+
 test('hosted chain, contract, precision, ticker, and amount cannot be changed at issue or check', async () => {
   for (const patch of [
     { chain_id: 56 }, { expect_amount: '100000000000000000' },
@@ -203,6 +229,40 @@ test('the RPC must match the chain, token, precision, and pinned finalized block
   f.rewrite = (m, p, v) => m === 'eth_getBlockByNumber' && p[0] === blockAt(f.final).number
     ? { ...v, hash: f.tx } : v
   await assert.rejects(f.check(), unavailable)
+})
+
+test('all modes reject malformed ABI, mismatched receipt fields and the reserved maximum amount', async () => {
+  const change = (index, update) => (value) => {
+    const words = value.slice(2).match(/.{64}/g)
+    words[index] = update(words[index])
+    return '0x' + words.join('')
+  }
+  const flip = (word) => (BigInt('0x' + word) ^ 1n).toString(16).padStart(64, '0')
+  const unpadded = (word) => '1' + word.slice(1)
+  const max = 'f'.repeat(64)
+  const corrupt = [
+    () => '0x',
+    (v) => v.slice(0, -64),
+    (v) => v + '0'.repeat(64),
+    ...Array.from({ length: 12 }, (_, i) => change(i, flip)),
+    change(7, unpadded),
+    change(8, unpadded),
+    (v) => [4, 9, 11].reduce((data, i) => change(i, () => max)(data), v),
+  ]
+  for (const mode of modes) {
+    const f = fixture(base, mode)
+    await f.issue()
+    f.pay(21).at(1200)
+    for (const rewrite of corrupt) {
+      f.rewrite = (m, p, v) => m === 'eth_call' && p[0].data.startsWith('0x25b9516b') ? rewrite(v) : v
+      const rejected = await f.check()
+      assert.equal(rejected.state, 'review')
+      assert.equal(rejected.reason, 'invalid_evidence')
+      assert.equal(rejected.verifiedFor, undefined)
+      await assert.rejects(f.check({ verified: true }), unavailable)
+    }
+    assert.deepEqual(f.errors, [])
+  }
 })
 
 test('a stale latest block, excessive finality lag, future data or inverted tips stop payment', async () => {
@@ -299,6 +359,90 @@ test('late finality never releases early, and payment at the cutoff is late on a
       assert.deepEqual(g.errors, [])
     }
   }
+})
+
+function ethersResult(method, params, value) {
+  if (method === 'eth_chainId') return String(Number(value))
+  if (method !== 'eth_getBlockByNumber') return value
+  return { ...value, number: Number(value.number), timestamp: Number(value.timestamp) }
+}
+
+test('external ethers gateways keep finality and historical cutoffs for every market and legacy BSC', async () => {
+  for (const asset of [...markets, undefined]) {
+    const f = fixture(asset ?? bscTether, 'delegated')
+    if (!asset) delete f.request.market
+    f.rewrite = ethersResult
+    await f.issue()
+    f.pay(21).at(22)
+    assert.equal((await f.check()).state, 'pending')
+    f.at(1200)
+    const paid = await f.check()
+    assert.equal(paid.state, 'funded')
+    assert.equal(paid.block, Number(blockAt(f.final).number))
+    assert.equal(paid.blockHash, blockAt(f.final).hash)
+    f.sweep(22).at(3000)
+    const collected = await f.check()
+    assert.equal(collected.state, 'collected')
+    assert.equal(collected.time, f.saved.expiresAt - 1000)
+    assert.equal(collected.net, undefined)
+    assert.equal(f.reads.some(([method]) => method === 'eth_getTransactionReceipt'), false)
+    assert.deepEqual(f.errors, [])
+  }
+})
+
+test('external gateways reject wrong chains and malformed quantities before crediting funds', async () => {
+  const f = fixture(bscTether, 'delegated')
+  await f.issue()
+  f.pay(21).at(1200)
+  const rejected = async () => {
+    await assert.rejects(f.issue(), { code: 'invalid_evidence' })
+    assert.equal((await f.check()).state, 'review')
+    await assert.rejects(f.check({ verified: true }), unavailable)
+  }
+  for (const id of ['1', '056', '56 ', '+56', '56.0', '5.6e1', '0x038', 56, ['56']]) {
+    f.rewrite = (m, p, v) => m === 'eth_chainId' ? id : ethersResult(m, p, v)
+    await rejected()
+  }
+  for (const key of ['number', 'timestamp']) {
+    for (const bad of [undefined, null, false, 0, -1, 0.5, 2 ** 48, 2 ** 53, '1', '0x1']) {
+      f.rewrite = (m, p, v) => m === 'eth_getBlockByNumber'
+        ? { ...ethersResult(m, p, v), [key]: bad } : ethersResult(m, p, v)
+      await rejected()
+    }
+  }
+  f.rewrite = (m, p, v) => m === 'eth_getBlockByNumber' && p[0] === blockAt(-1).number
+    ? { ...ethersResult(m, p, v), hash: undefined } : ethersResult(m, p, v)
+  assert.equal((await f.check()).state, 'review')
+  f.rewrite = (m, p, v) => m === 'eth_chainId' ? undefined : ethersResult(m, p, v)
+  await assert.rejects(f.check(), unavailable)
+  f.rewrite = ethersResult
+  const { fetch } = f.options
+  for (const fields of [{ chainId: 1 }, { chainId: 56, chain_id: 1 }]) {
+    f.options.fetch = async (...args) => Response.json({ ...await (await fetch(...args)).json(), ...fields })
+    await rejected()
+  }
+  assert.deepEqual(f.errors, [])
+})
+
+test('plain JSON-RPC and the official proxy still require hex quantities on delegated checks', async () => {
+  const f = fixture(bscTether, 'delegated')
+  await f.issue()
+  f.pay(21).at(1200)
+  const { fetch, rpcUrl } = f.options
+  for (const method of ['eth_chainId', 'eth_getBlockByNumber']) {
+    f.rewrite = (m, p, v) => m === method ? ethersResult(m, p, v) : v
+    f.options.rpcUrl = 'https://rpc.vendor.org/evm'
+    assert.equal((await f.check()).state, 'review')
+    const options = { ...f.options, rpcUrl: 'https://api.stapleport.com/api/rpc', async fetch(url, init) {
+      const { chain_id, request } = JSON.parse(init.body)
+      assert.equal(chain_id, 56)
+      const response = await fetch(rpcUrl, { ...init, body: JSON.stringify({ chainId: chain_id, request }) })
+      return Response.json({ ...await response.json(), chain_id })
+    } }
+    f.options.rpcUrl = rpcUrl
+    assert.equal((await checkPayment(f.saved, options)).state, 'review')
+  }
+  assert.deepEqual(f.errors, [])
 })
 
 test('delegated plain JSON-RPC applies base units and separates partial, excess and expired funds', async () => {

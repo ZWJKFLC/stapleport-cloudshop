@@ -236,6 +236,26 @@ for (const market of expected) {
     await forgetSweep(options.storage, item)
     assert.equal(pendingSweep(options.storage), null)
   })
+
+  test(market.network + ' ' + market.symbol + ' requires EIP-155 when the transaction omits its chain ID', async () => {
+    const { methods, provider, record, receipt, transaction: { chainId, ...tx } } = wallet(market)
+    const legacy = { type: '0x0', v: hex(2 * market.chainId + 36) }
+    const verify = (fields) => {
+      methods.eth_getTransactionByHash = { ...tx, ...fields }
+      return verifySweep(provider, record)
+    }
+    for (const fields of [legacy, { ...legacy, chainId }]) assert.equal(await verify(fields), 'confirmed')
+    assert.equal(await verify({ ...legacy, v: hex(2 * market.chainId + 35) }), 'confirmed')
+    assert.equal(await verify({ chainId, type: '0x2', v: '0x1' }), 'confirmed')
+    for (const fields of [
+      { v: legacy.v }, { type: '0x0' }, { ...legacy, chainId: '0x2' }, { ...legacy, chainId: null },
+      ...['0x1b', '0x1c', '0x27', '0x094'].flatMap((v) => [{ ...legacy, v }, { ...legacy, v, chainId }]),
+      ...['0x1', '0x2', '0x3', '0x4', '0x7f'].flatMap((type) => [{ ...legacy, type }, { type, v: '0x1' }]),
+      { type: '0x7f', chainId }, { type: '0x2', chainId, v: legacy.v },
+    ]) await assert.rejects(verify(fields), SweepError)
+    receipt.type = '0x2'
+    await assert.rejects(verify(legacy), SweepError)
+  })
 }
 
 test('wrong networks and changed contracts stop at read-only checks, including after manual approval', async () => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { runtime } from './runtime.js'
@@ -238,22 +239,20 @@ function checkGrowth(metrics) {
   compare('catalogue/dashboard', 'history/dashboard', 450)
 }
 
-async function measure(worker) {
-  const metrics = []
-  const queries = new Map()
-  let now = epoch
-  let payment = 'pending'
-  let ip = '192.0.2.1'
-  async function sample(name, path, body, auth) {
-    const response = await worker.request(path, body, auth, {
-      'x-test-time': String(now),
-      'x-test-payment': payment,
-      'cf-connecting-ip': ip,
-    })
+function sampler(worker, metrics, headers, queries) {
+  return async function sample(name, path, body, auth) {
+    let response
+    if (Buffer.isBuffer(body)) {
+      assert.equal(auth, 'admin')
+      const extra = { ...headers(), origin: worker.origin, cookie: worker.cookie(), 'content-type': 'application/octet-stream' }
+      response = await worker.send(new Request(worker.origin + path, { method: 'POST', headers: extra, body }))
+    } else response = await worker.request(path, body, auth, headers())
     const { queries: shapes, ...stats } = JSON.parse(response.headers.get('x-test-meta'))
-    const result = response.headers.get('content-type').includes('application/json')
-      ? await response.json()
-      : await response.text()
+    const type = response.headers.get('content-type')
+    let result
+    if (type.includes('application/json')) result = await response.json()
+    else if (type === 'application/octet-stream') result = Buffer.from(await response.arrayBuffer())
+    else result = await response.text()
     assert.equal(response.status, 200, name + ' ' + (result.error ?? ''))
     assert(stats.requests <= requestLimit, name + ' exceeds the D1 request budget')
     assert(stats.requests > 0 && stats.observed > 0, name + ' missing D1 row metadata')
@@ -264,9 +263,77 @@ async function measure(worker) {
       stats.written = null
     }
     metrics.push({ name, ...stats })
-    for (const [sql, count] of shapes) queries.set(sql, count)
+    for (const [sql, count] of shapes) queries?.set(sql, count)
     return result
   }
+}
+
+async function measureDigital(worker) {
+  const metrics = []
+  let now = epoch
+  let payment = 'pending'
+  const headers = () => ({ 'x-test-time': String(now), 'x-test-payment': payment, 'cf-connecting-ip': '192.0.2.1' })
+  const sample = sampler(worker, metrics, headers)
+  await worker.data('/api/admin/login', { key: worker.key }, undefined, headers())
+  await worker.data('/api/admin/shop', merchant(), 'admin', headers())
+  const file = { name: 'capacity.bin', size: 1024 * 1024 + 1 }
+  const bytes = randomBytes(file.size)
+  const path = '/api/admin/files'
+  const { id, partSize, parts } = await sample('upload/begin', path, file, 'admin')
+  assert(Number.isSafeInteger(partSize) && partSize > 0)
+  assert.equal(parts, Math.ceil(bytes.length / partSize))
+  const chunk = (part) => bytes.subarray(part * partSize, (part + 1) * partSize)
+  for (let part = 0; part < parts; part++) {
+    const result = await sample('upload/part-' + part, path + '/' + id + '/' + part, chunk(part), 'admin')
+    assert.equal(result.ok, true)
+  }
+  const ready = await sample('upload/finish', path + '/' + id + '/finish', {}, 'admin')
+  assert.deepEqual(ready, { ok: true, id, ...file, ready: true })
+  const list = await sample('files/list', path, undefined, 'admin')
+  assert.equal(list.usedBytes, file.size)
+  assert.equal(list.files.length, 1)
+  const product = { name: 'Download', price: '5.25', fulfillment: 'file', fileId: id }
+  const { id: pid } = await sample('product/publish', '/api/admin/product', product, 'admin')
+  const buyer = proof()
+  const pending = await sample('order/create', '/api/orders', purchase(pid), buyer)
+  assert.equal(pending.order.state, 'pending')
+  assert.equal(pending.order.file, undefined)
+  now += 15000
+  const refresh = (name) => sample(name, '/api/order/refresh', {}, buyer)
+  assert.equal((await refresh('order/pending-refresh')).order.state, 'pending')
+  payment = 'funded'
+  now += 15000
+  const { order } = await refresh('order/confirm')
+  assert.equal(order.state, 'delivered')
+  assert.deepEqual(order.file, file)
+  const grant = await sample('download/grant', '/api/order/download', {}, buyer)
+  const { ticket } = grant
+  assert(typeof ticket === 'string' && ticket.length > 0)
+  assert.equal(grant.expiresAt, now + 600000)
+  const info = await sample('download/metadata', '/api/download', { ticket })
+  assert(info.ticket === ticket && info.expiresAt === grant.expiresAt)
+  for (const data of [grant, info]) {
+    assert.equal(data.name, file.name)
+    assert.equal(data.size, file.size)
+    assert.equal(data.partSize, partSize)
+    assert.equal(data.parts, parts)
+  }
+  for (let part = 0; part < parts; part++) {
+    const data = await sample('download/part-' + part, '/api/download', { ticket, part })
+    assert(Buffer.isBuffer(data) && data.equals(chunk(part)), 'Mismatched download part ' + part)
+  }
+  assert.deepEqual(worker.unexpected, [])
+  return { size: file.size, partSize, parts, requestLimit, metrics }
+}
+
+async function measure(worker) {
+  const metrics = []
+  const queries = new Map()
+  let now = epoch
+  let payment = 'pending'
+  let ip = '192.0.2.1'
+  const headers = () => ({ 'x-test-time': String(now), 'x-test-payment': payment, 'cf-connecting-ip': ip })
+  const sample = sampler(worker, metrics, headers, queries)
   await sample('setup/login', '/api/admin/login', { key: worker.key })
   const codes = Array.from({ length: 25 }, (_, i) => 'CAPACITY-' + i)
   const { id: pid } = await sample(
@@ -337,9 +404,14 @@ async function measure(worker) {
 
 const worker = await runtime(build())
 try {
-  const result = await measure(worker)
+  const digital = process.argv.includes('--digital')
+  const result = digital ? await measureDigital(worker) : await measure(worker)
   if (process.argv.includes('--json')) console.log(JSON.stringify(result, null, 2))
-  else {
+  else if (digital) {
+    console.log('Local workerd + Miniflare D1, simulated payment. Store setup excluded.')
+    console.log(`${result.size} bytes, ${result.parts} parts of up to ${result.partSize} bytes. All bytes verified.`)
+    console.table(result.metrics.map(({ name, requests, read, written }) => ({ name, requests, read, written })))
+  } else {
     console.log('Local workerd + Miniflare D1, simulated payments. Measured SQL row metadata only.')
     console.log(
       'One SKU, then ' +

@@ -7,6 +7,7 @@ import { basketSchema } from '../migrations/basket.js'
 import { saleSchema } from '../migrations/sale.js'
 import { promotionSchema } from '../migrations/promotions.js'
 import { retailSchema } from '../migrations/retail.js'
+import { digitalSchema } from '../migrations/digital.js'
 import { all, DAY, id, run, sql } from '../src/basic.js'
 import { ordersCsv, salesReport } from '../src/reports.js'
 import { ordersFile } from '../public/admin/reports-csv.js'
@@ -21,7 +22,8 @@ const other = id('p_')
 async function fixture(t, promotions = true) {
   const db = database()
   t.after(() => db.close())
-  const extensions = [...retailSchema, ...saleSchema, ...basketSchema, ...promotionSchema, ...costSchema, ...referralSchema]
+  const extensions = [...retailSchema, ...saleSchema, ...basketSchema, ...promotionSchema, ...costSchema,
+    ...referralSchema, ...digitalSchema]
   const schema = [...tables, ...extensions.filter((q) => promotions || !q.includes('snapshot_promotions'))]
   await db.batch(schema.map((q) => sql(db, q)))
   for (const pid of [product, other]) {
