@@ -13,7 +13,8 @@ const seo = (s) =>
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029')
-function response(body, content, status = 200, privatePage = false, nonce = '') {
+function response(body, content, status = 200, privatePage = false, nonce = '', allowMedia = false) {
+  const media = allowMedia ? " media-src 'self' blob:;" : ''
   const headers = {
     'content-type': content + '; charset=utf-8',
     'cache-control': privatePage ? 'private, no-store' : 'public, max-age=0, must-revalidate',
@@ -23,7 +24,7 @@ function response(body, content, status = 200, privatePage = false, nonce = '') 
     'cross-origin-opener-policy': 'same-origin',
     'cross-origin-resource-policy': 'same-origin',
     'permissions-policy': 'microphone=(), camera=(), geolocation=(), payment=()',
-    'content-security-policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; connect-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
+    'content-security-policy': `default-src 'none'; script-src 'self' 'nonce-${nonce}'; connect-src 'self'; style-src 'self'; img-src 'self' data:;${media} font-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`,
     ...(privatePage ? { 'x-robots-tag': 'noindex, nofollow, noarchive, nosnippet' } : {}),
   }
   return new Response(body, { status, headers })
@@ -102,10 +103,10 @@ ${display ? `<script id="store-data" nonce="${nonce}" type="application/json">${
 </head>
 <body>
 <div id="app"${bilingual ? ' data-bilingual="1"' : ''}${quick ? ' data-quick="1"' : ''}${demo ? ' data-demo="1"' : ''}${help ? ' data-help="1"' : ''}>${typeof body === 'function' ? body(language) : language + body}</div>
-${staticPage ? '' : `<noscript>${en ? 'Enable JavaScript to order, collect a delivery or manage the shop.' : '下单、取码及管理功能需要启用 JavaScript。'}</noscript>
+${staticPage ? '' : `<noscript>${en ? 'Enable JavaScript to order, collect a delivery or manage the shop.' : '下单、查看交付内容及管理店铺需要启用 JavaScript。'}</noscript>
 <script type="module" src="/${app}/${team ? 'team-portal' : 'app'}.js"></script>`}
 </body></html>`
-  return response(head, 'text/html', status, !canonical, nonce)
+  return response(head, 'text/html', status, !canonical, nonce, !admin && !staticPage)
 }
 
 function displayData(ctx, path, shop, products) {

@@ -1,6 +1,6 @@
 # CloudShop · 浏览器与 Worker 接口
 
-[收款方案](payment.md#选择收款方式) · [多链收款](markets.md) · [商家自动归集](merchant-sweep.md) · [English API notes](#english)
+[收款方案](payment.md#选择收款方式) · [多链收款](markets.md) · [商家自动归集](merchant-sweep.md) · [文件、正文与 API 交付](digital.md#店面接口) · [商家接收端](digital-api.md) · [English API notes](#english)
 
 ## 店铺版本与金额
 
@@ -21,6 +21,8 @@
 价格、优惠、应付、成交额、会员累计和佣金按 USDT 标价。买家在所选网络按相同面额支付该代币，不跨链、不自动兑换。金额用十进制字符串，零售输入最多 6 位小数。`received`、`accepted`、`swept`、`unswept`、`balance`、`net` 等单笔链上金额按收款币种显示，最多保留对应代币精度。无需再次换算单位。
 
 ## 店面与买家
+
+文件、付费正文和 API 商品均单独购买一份。新增 `fulfillment` 值为 `file`、`content`、`api`。付款后应以 `state=delivered` 和原单取货期限为准，API 可能仍在处理。文件需用买家原凭证从 `POST /api/order/download` 签发短期票，再从 `POST /api/download` 分块读取。文件管理、上架字段、过期与重试见[数字交付接口](digital.md#店面接口)。
 
 公开页面有首页 `/`、商品 `/p/:id`、分类页 `/c/:slug`、对应英文页 `/en/`、`/en/p/:id`、`/en/c/:slug`、中英文文章目录 `/help/`、`/en/help/` 与正文 `/help/:slug`、`/en/help/:slug`。购物车 `/basket`、本机订单 `/orders`、单笔付款取货 `/order/:id`、店主后台 `/admin` 和成员工作台 `/team` 为私有页面。店面用 `<div id="app">`、`/store/app.js` 和 `/store/style.css`。首页和单品页可读取 Worker 嵌入并转义的公开数据。二维码组件 `/assets/qr.mjs` 仅编码该单收款地址。不要把凭证、卡密或买家填写的内容写进 URL、日志或埋点。
 
@@ -307,6 +309,8 @@ v4 报表有以下补充规则。
 只读摘要不改变订单、资金、库存、货源或工单。重复更新按本次连接的更新编号抑制，闲置满一周允许 Telegram 重新分配编号。发送失败时允许 Telegram 重试。新连接会使旧链接和旧回调密钥失效。聊天参数不得当作商家会话或买家取码凭证。
 
 ## English
+
+See [private downloads and paid content](digital.md#english) and the [API fulfillment contract](digital-api.md#english) for the optional digital delivery features.
 
 ### Store versions and payment markets
 

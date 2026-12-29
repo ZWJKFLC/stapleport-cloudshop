@@ -20,7 +20,8 @@ import { instructions, paymentSection, orderSummary, stateLabel } from './paymen
 import { receipts, findReceipt, loadOrder } from './receipts.js'
 import { receiptPanel } from './receipt-panel.js'
 import { loyaltyPanel } from './loyalty.js'
-import { BASKET, paymentView, safeMessage, TERMINAL, pollDelay, remainingTime, validOrderAnswers, validProof } from './model.js'
+import { orderFilePanel } from './file-panel.js'
+import { BASKET, paymentView, safeMessage, TERMINAL, pollDelay, remainingTime, takesAnswers, validOrderAnswers, validProof } from './model.js'
 import { failure, now } from './api.js'
 import { answerList } from './manual-fields.js'
 import { marketHistory } from './market-picker.js'
@@ -67,7 +68,7 @@ export function orderList(shop, products) {
         marketHistory(record),
         note(dateText(record.createdAt)),
       ),
-      box('last-state', h('span', {}, t('上次查看', 'Last seen')), h('strong', {}, stateLabel(record.state))),
+      box('last-state', h('span', {}, t('上次查看', 'Last seen')), h('strong', {}, stateLabel(record.state, record))),
       icon('arrow'),
     )
   }
@@ -244,7 +245,7 @@ function ticketPanel(send) {
     if (!safeMessage(body, [...codes, order.delivery || ''])) {
       feedback.replaceChildren(
         warning(
-          t('请移除凭证、卡密、会员码等敏感内容后再发送。', 'Remove codes and sensitive credentials before sending.'),
+          t('请移除凭证、卡密、会员码、下载链接等敏感内容后再发送。', 'Remove codes, download links and sensitive credentials before sending.'),
         ),
       )
       return
@@ -290,28 +291,42 @@ function privateText(order, value, delivery) {
   )
   const content = h('div', { class: 'stack', id })
   const allowed = () => button.isConnected && !document.hidden && now() < order.accessUntil
+  const paidContent = delivery && order.fulfillment === 'content'
+  const activation = delivery && order.fulfillment === 'api'
   const label = delivery
-    ? t('查看交付内容', 'View delivery')
+    ? paidContent
+      ? t('查看付费内容', 'Read paid content')
+      : activation ? t('查看开通结果', 'View activation result') : t('查看交付内容', 'View delivery')
     : t('查看下单信息', Array.isArray(value) ? 'View your answers' : 'View your answer')
+  const hide = delivery
+    ? activation ? t('隐藏开通结果', 'Hide activation result') : t('隐藏内容', 'Hide content')
+    : t('隐藏下单信息', Array.isArray(value) ? 'Hide your answers' : 'Hide your answer')
   button.replaceChildren(icon('eye'), label)
   button.addEventListener('click', () => {
     if (!allowed()) return
     const show = !content.childElementCount
     button.setAttribute('aria-expanded', String(show))
-    button.replaceChildren(icon('eye'), show ? t('隐藏内容', 'Hide details') : label)
+    button.replaceChildren(icon('eye'), show ? hide : label)
     if (!show) return content.replaceChildren()
     if (Array.isArray(value)) return content.append(answerList(value))
-    const title = delivery ? t('交付内容', 'Delivery') : order.prompt || t('下单信息', 'Your answer')
+    const title = delivery
+      ? paidContent ? t('付费内容', 'Paid content') : activation ? t('开通结果', 'Activation result') : t('交付内容', 'Delivery')
+      : order.prompt || t('下单信息', 'Your answer')
+    const long = delivery && (value.length > 600 || value.split('\n', 12).length >= 12)
+    const canCopy = () => allowed() && content.childElementCount > 0
     content.append(
       box(
         'address',
         box(
           'row',
           textBlock('strong', 'multiline', title),
-          delivery && copyButton(value, t('复制内容', 'Copy delivery'), 'order-delivery-copy', allowed),
+          delivery && copyButton(value, t('复制内容', 'Copy delivery'), 'order-delivery-copy', canCopy),
         ),
         h('p', {
-          class: 'multiline receipt-value',
+          class: 'multiline receipt-value' + (long ? ' receipt-reading' : ''),
+          role: long ? 'region' : undefined,
+          'aria-label': long ? title : undefined,
+          tabindex: long ? 0 : undefined,
           dir: 'auto',
           translate: 'no',
           'data-nosnippet': true,
@@ -323,31 +338,31 @@ function privateText(order, value, delivery) {
   return box('stack', button, content)
 }
 
-function orderStatus(order, view, lastError) {
+function orderStatus(order, view, lastError, file) {
   const section = paymentSection(order, view, lastError)
-  if (order.fulfillment === 'manual') {
-    if (order.state === 'paid') {
+  if (order.fulfillment === 'manual' && order.state === 'paid') {
+    section.append(
+      note(t(
+        '商家将手动交付。请稍后回到这里查看结果，也可通过下方工单联系商家。',
+        'The merchant will fulfill this order manually. Check back here or contact them using the ticket below.',
+      )),
+    )
+  }
+  if (order.state === 'delivered' && order.productId !== BASKET) {
+    if (['manual', 'content', 'api'].includes(order.fulfillment)) {
       section.append(
-        note(t(
-          '商家将手动交付。请稍后回到这里查看结果，也可通过下方工单联系商家。',
-          'The merchant will fulfill this order manually. Check back here or contact them using the ticket below.',
-        )),
-      )
-    } else if (order.state === 'delivered') {
-      section.append(
-        typeof order.delivery === 'string' && order.delivery.trim()
+        typeof order.delivery === 'string' && order.delivery.trim() && order.delivery.length <= 20_000
           ? privateText(order, order.delivery, true)
           : warning(t('暂时无法显示交付内容，请刷新或联系商家。', 'Refresh or contact the merchant to view delivery.')),
       )
     }
-  }
-  if (order.state === 'delivered' && order.productId !== BASKET) {
+    if (file) section.append(file.node)
     const guide = instructions(order.instructions)
     if (guide) section.append(guide)
   }
-  if (order.fulfillment === 'manual' && order.answers?.length)
+  if (takesAnswers(order.fulfillment) && order.answers?.length)
     section.append(privateText(order, order.answers, false))
-  else if (typeof order.answer === 'string' && order.answer.trim())
+  else if (takesAnswers(order.fulfillment) && typeof order.answer === 'string' && order.answer.trim())
     section.append(privateText(order, order.answer, false))
   return section
 }
@@ -358,6 +373,7 @@ export function orderPage(id, shop, temporary) {
   let receipt,
     order,
     loyalty,
+    file,
     timer,
     monitor,
     lastError,
@@ -381,15 +397,24 @@ export function orderPage(id, shop, temporary) {
   const content = box('split order-split', payment, details)
   const standalone = box('stack')
 
-  function closeLoyalty() {
+  function closePrivatePanels() {
     loyalty?.destroy()
     loyalty = null
+    file?.destroy?.()
+    file = null
   }
   function stop() {
     done = true
-    closeLoyalty()
+    closePrivatePanels()
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('pagehide', hidePage)
+    status.replaceChildren()
     clearTimeout(timer)
     clearInterval(monitor)
+  }
+  function hidePage() {
+    stop()
+    page.replaceChildren(skeleton())
   }
   function openTemporary(result) {
     stop()
@@ -435,8 +460,9 @@ export function orderPage(id, shop, temporary) {
     if (document.hidden || (!previousView && !force)) return
     if (force || view.canPay !== previousView?.canPay || view.overdue !== previousView?.overdue) {
       previousView = view
-      closeLoyalty()
-      const section = orderStatus(order, view, lastError)
+      closePrivatePanels()
+      file = orderFilePanel(order, receipt)
+      const section = orderStatus(order, view, lastError, file)
       loyalty = loyaltyPanel(order, receipt)
       if (loyalty) section.append(loyalty.node)
       status.replaceChildren(section)
@@ -518,23 +544,17 @@ export function orderPage(id, shop, temporary) {
       schedule()
     }
   }
-  document.addEventListener('visibilitychange', () => {
+  function onVisibility() {
     if (done) return
     if (document.hidden) {
       clearTimeout(timer)
-      closeLoyalty()
+      closePrivatePanels()
       status.replaceChildren(skeleton())
       previousView = undefined
     } else if (!busy) check('read')
-  })
-  window.addEventListener(
-    'pagehide',
-    () => {
-      stop()
-      page.replaceChildren(skeleton())
-    },
-    { once: true },
-  )
+  }
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('pagehide', hidePage, { once: true })
   check('read', undefined, temporary?.order)
   return page
 }

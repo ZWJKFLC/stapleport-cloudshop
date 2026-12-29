@@ -1,6 +1,7 @@
 import {
   BASKET,
   STATES,
+  digital,
   sameGroup,
   validBasketItems,
   validBasketId,
@@ -13,6 +14,7 @@ import {
   validPricing,
   validProof,
   validQuote,
+  validTicket,
 } from './model.js'
 import { legacyMarket, orderMarket, sameMarket, validMarketId, validMarkets } from './markets.js'
 import { referralId } from './referral.js'
@@ -26,9 +28,34 @@ export function now() {
   return serverClock.time + Math.max(Date.now() - serverClock.at, performance.now() - serverClock.tick)
 }
 
-async function request(path, proof, data, signal) {
+async function readPart(response, expected) {
+  const type = response.headers.get('Content-Type') ?? ''
+  const length = response.headers.get('Content-Length')
+  if (!/^application\/octet-stream(?:\s*;|$)/i.test(type) ||
+      (length !== null && Number(length) !== expected) || !response.body) {
+    await response.body?.cancel()
+    throw failure('invalid_part')
+  }
+  const block = new Uint8Array(expected)
+  const reader = response.body.getReader()
+  let offset = 0
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    if (value.length > expected - offset) {
+      await reader.cancel()
+      throw failure('invalid_part')
+    }
+    block.set(value, offset)
+    offset += value.length
+  }
+  if (offset !== expected) throw failure('invalid_part')
+  return block
+}
+
+async function request(path, proof, data, signal, partLength) {
   if (signal?.aborted) throw failure('cancelled')
-  const headers = { Accept: 'application/json' }
+  const headers = { Accept: partLength === undefined ? 'application/json' : 'application/octet-stream' }
   if (proof !== undefined) {
     if (!validProof(proof)) throw failure('missing')
     headers.Authorization = 'Bearer ' + proof
@@ -56,17 +83,29 @@ async function request(path, proof, data, signal) {
       const tick = performance.now()
       serverClock = { time: stamp + 1000 + tick - started, at: Date.now(), tick }
     }
-    const json = await response.json()
+    const result = response.ok && partLength !== undefined ? await readPart(response, partLength) : await response.json()
     if (controller.signal.aborted) throw failure('cancelled')
     if (!response.ok) {
-      if (json?.error === 'open_in_browser') throw failure('telegram_blocked')
-      throw failure(typeof json?.error === 'string' ? json.error : 'network')
+      if (result?.error === 'open_in_browser') throw failure('telegram_blocked')
+      throw failure(typeof result?.error === 'string' ? result.error : 'network')
     }
-    return json
+    return result
   } finally {
     clearTimeout(cancel)
     signal?.removeEventListener('abort', abort)
   }
+}
+
+export function requestDownload(receipt, signal) {
+  if (!validProof(receipt?.proof)) throw failure('missing')
+  return request('/api/order/download', receipt.proof, {}, signal)
+}
+
+export function readDownload(ticket, signal, part, length) {
+  if (!validTicket(ticket)) throw failure('download_expired')
+  if (part !== undefined && (!Number.isSafeInteger(part) || part < 0 || part >= 1024 ||
+      !Number.isSafeInteger(length) || length < 1 || length > 512 * 1024)) throw failure('invalid_part')
+  return request('/api/download', undefined, { ticket, part }, signal, length)
 }
 
 export async function requestLoyalty(receipt, signal) {
@@ -96,7 +135,13 @@ function readData(doc, id, type) {
 
 function validStock(product) {
   if (!product) return false
-  const { stock, stockDisplay = 'exact', stockBand } = product
+  const { stock, stockDisplay = 'exact', stockBand, fulfillment } = product
+  if (fulfillment !== undefined && !['manual', 'auto'].includes(fulfillment) && !digital(fulfillment)) return false
+  if (digital(fulfillment) && (
+    product.basket || product.maxQuantity !== 1 || stockBand !== undefined ||
+    (stock !== null && !(fulfillment === 'api' && stock === 0)) ||
+    (product.prompt && (fulfillment !== 'api' || typeof product.prompt !== 'string'))
+  )) return false
   if (!['exact', 'status', 'range', 'hidden'].includes(stockDisplay)) return false
   if (stock !== null && (!Number.isSafeInteger(stock) || stock < 0)) return false
   if (stockDisplay !== 'exact' && stock !== null && stock !== 0) return false
@@ -107,7 +152,7 @@ function validStock(product) {
 function listing(stockInfo, item) {
   const { id, stock, maxQuantity, emptyDescription } = stockInfo
   const { sku, name, category = '', description, offers } = item
-  const { fulfillment, rank, version, tiers, sale } = stockInfo
+  const { rank, version, tiers, sale } = stockInfo
   const labels = ['group', 'variant', 'seoTitle', 'seoDescription', 'prompt']
   if (
     item['@type'] !== 'Product' ||
@@ -121,7 +166,6 @@ function listing(stockInfo, item) {
     offers?.priceCurrency !== 'USDT' ||
     !validPricing({ price: offers.price, tiers, sale }) ||
     !validStock(stockInfo) ||
-    (fulfillment !== undefined && !['manual', 'auto'].includes(fulfillment)) ||
     (rank !== undefined && (!Number.isInteger(rank) || rank < 0 || rank > 9999)) ||
     (version !== undefined && (!Number.isSafeInteger(version) || version < 0)) ||
     !validManualFields(stockInfo) ||
@@ -188,7 +232,7 @@ function pageShop(path, doc, { english, id }) {
   const result = products.map((info, i) => listing(info, items[i]))
   if (english && result.some((p, i) =>
     !validBasketId(p.id) || !Number.isSafeInteger(p.version) || p.fulfillment === 'manual' ||
-    p.prompt || !listingUrl(items[i].url, '/en/p/' + p.id)
+    p.prompt || p.fields || !listingUrl(items[i].url, '/en/p/' + p.id)
   )) throw failure('network')
   if (detail && result.length > 1 && result.some((p) => !sameGroup(result[0], p)))
     throw failure('network')
@@ -270,6 +314,11 @@ export async function requestOrder(receipt, action = 'read', body) {
     (action === 'create' && input.marketId && input.expectedAmount !== order.amount) ||
     !validId(order.productId) ||
     !STATES.includes(order.state) ||
+    (digital(order.fulfillment) && (
+      order.quantity !== 1 || order.productId === BASKET ||
+      (receipt.id && (order.createdAt !== receipt.createdAt || order.accessUntil !== receipt.accessUntil))
+    )) ||
+    (digital(receipt.fulfillment) && receipt.fulfillment !== order.fulfillment) ||
     !validOrderAnswers(order) ||
     order.productId !== receipt.productId ||
     (order.productId === BASKET && !validBasketOrder(order, action === 'create' ? body : undefined)) ||

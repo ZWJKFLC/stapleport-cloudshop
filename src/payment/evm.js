@@ -1,7 +1,8 @@
 import { keccak_256 } from '@noble/hashes/sha3.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
-import { requireValue } from './transport.js'
+import { failure, requireValue } from './transport.js'
 import { BSC_USDT, HUB, USDT } from './market.js'
+import { compareAmounts, readReceipts } from './receipts.js'
 
 export { HUB, USDT }
 const chainQuery = ['eth_chainId', []]
@@ -75,14 +76,28 @@ function totals(result, invoice) {
       f[2] === word(32) &&
       f[3] === word(64) &&
       f[5] === word(1) &&
-      f[6] === invoice.path.slice(2) &&
-      f[7] === pad(invoice.market.token) &&
-      f[8] === pad(invoice.address) &&
-      f[4] === f[11],
+      /^0{24}/.test(f[7]) &&
+      /^0{24}/.test(f[8]),
   )
-  const [balance, swept, received] = f.slice(9).map((x) => BigInt('0x' + x))
-  requireValue(balance + swept === received && received < (1n << 256n) - 1n)
-  return { balance, swept, received }
+  const request = { token: invoice.market.token, paths: [invoice.path], accounts: [invoice.address] }
+  const info = {
+    path: '0x' + f[6],
+    token: '0x' + f[7].slice(-40),
+    account: '0x' + f[8].slice(-40),
+    balance: BigInt('0x' + f[9]),
+    paid_total: BigInt('0x' + f[10]),
+    received: BigInt('0x' + f[11]),
+  }
+  const group = { accountinfos: [info], total_received: BigInt('0x' + f[4]) }
+  try {
+    const [receipt] = readReceipts([request], [group])
+    const { accountMatched, balance, paidTotal, received } = receipt.rows[0]
+    requireValue(accountMatched && received < (1n << 256n) - 1n)
+    return { balance, swept: paidTotal, received }
+  } catch (error) {
+    if (error instanceof RangeError) throw failure('invalid_evidence')
+    throw error
+  }
 }
 
 function blockTime(block) {
@@ -309,7 +324,8 @@ export async function openingEvidence(client, invoice, latest) {
 export async function deadlineEvidence(client, invoice, latest) {
   const { createdAt, expiresAt, due } = invoice
   const { low, prior } = await historyBefore(client, invoice, latest, expiresAt)
-  requireValue(prior.received === due, prior.received > due ? 'overpaid' : 'late_payment')
+  const { relation } = compareAmounts({ received: prior.received, baseline: 0n, due })
+  requireValue(relation === 'exact', relation === 'excess' ? 'overpaid' : 'late_payment')
   requireValue(blockTime(low) + 999 >= createdAt)
   return { ...checkpoint(low), deadlineReceived: prior.received.toString() }
 }

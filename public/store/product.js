@@ -12,11 +12,12 @@ import {
   warning,
   back,
   contact,
+  digitalNotice,
   receiptNotice,
   retry,
   dateText,
 } from './ui.js'
-import { maximum, localQuote, inTelegram, validAnswer } from './model.js'
+import { digital, maximum, localQuote, inTelegram, validAnswer } from './model.js'
 import { failure, requestQuote } from './api.js'
 import { placeOrder, unfinished } from './receipts.js'
 import { productArt } from './art.js'
@@ -265,11 +266,21 @@ function checkout(product, markets) {
     'form',
     { class: 'stack checkout', submit, autocomplete: 'off' },
     prior,
-    box(
-      'row',
-      box('', h('label', { for: 'quantity' }, t('数量', 'Quantity')), limit),
-      box('stepper', decrease, quantity, increase),
-    ),
+    digital(product.fulfillment)
+      ? box(
+          'row single-limit',
+          h('span', {}, t('数量', 'Quantity')),
+          h('strong', {}, t('单独购买 · 每单 1 件', '1 per order')),
+        )
+      : box(
+          'row',
+          box('', h('label', { for: 'quantity' }, t('数量', 'Quantity')), limit),
+          box('stepper', decrease, quantity, increase),
+        ),
+    product.fulfillment === 'api' && (fields || answer) && note(t(
+      '核款后，店铺会将下方回答提交给开通服务。仅填写开通所需的信息。',
+      'After payment is verified, the store sends your answers to the activation service. Provide only what it needs.',
+    )),
     fields?.node,
     answer &&
       box(
@@ -303,7 +314,7 @@ function checkout(product, markets) {
     buy,
     add,
     add && addFeedback,
-    receiptNotice(product.fulfillment === 'manual'),
+    receiptNotice(product.fulfillment === 'manual' || digital(product.fulfillment)),
   )
 }
 
@@ -347,10 +358,12 @@ export function productPage({ shop, products }, id) {
         box('unit', productPrice(product.price), h('span', {}, t(' / 件', ' each'))),
         saleDetails(product.sale),
         tierList(product),
-        homePath === '/en/' && note('Your cart, orders and support requests use the original product name.'),
+        homePath === '/en/' && note(digital(product.fulfillment)
+          ? 'Orders and support requests use the original product name.'
+          : 'Your cart, orders and support requests use the original product name.'),
         !shop.markets?.length && box('network', icon('stack'), 'BNB Smart Chain · BEP-20'),
         note(
-          product.fulfillment === 'manual'
+          digitalNotice(product.fulfillment) ?? (product.fulfillment === 'manual'
             ? t(
                 '请在截止前按订单准确付款。链上最终确认后，商家即可人工处理，无需等待归集。请稍后回到订单页查看交付内容。',
                 'Pay the exact amount before the deadline. The seller can deliver after on-chain finality without waiting for a sweep. Return to your order for the result.',
@@ -358,7 +371,7 @@ export function productPage({ shop, products }, id) {
             : t(
                 '请在截止前按订单准确付款。链上最终确认后即发货或启动采购，无需等待归集。',
                 'Pay the exact total before the deadline. Delivery or procurement starts at on-chain finality, without waiting for funds to be swept.',
-              ),
+              )),
         ),
         unavailable
           ? box(
@@ -368,7 +381,9 @@ export function productPage({ shop, products }, id) {
                   ? message({ code: 'telegram_blocked' })
                   : !shop.open
                     ? t('店铺已暂停接单。', 'Sales are paused.')
-                    : t('该商品已售罄。', 'This item is sold out.'),
+                    : product.fulfillment === 'api'
+                      ? t('开通服务暂不可用，请稍后再试或联系店主。', 'Activation is unavailable. Try again later or contact the merchant.')
+                      : t('该商品已售罄。', 'This item is sold out.'),
               ),
               retry(),
             )

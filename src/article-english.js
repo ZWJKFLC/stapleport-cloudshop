@@ -1,11 +1,11 @@
 import { all, nowOf, one, Problem, requireThat, run } from './basic.js'
 import { content } from './articles.js'
+import { englishEligible } from './english.js'
 
 const validSlug = (slug) => typeof slug === 'string' && slug.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)
-const translatedProducts = `WITH translated AS NOT MATERIALIZED (
+const translatedProducts = (eligible = englishEligible) => `WITH translated AS NOT MATERIALIZED (
   SELECT e.product FROM product_english e JOIN products p ON p.id=e.product
-  WHERE p.active=1 AND e.enabled=1 AND e.stale=0
-    AND NOT EXISTS (SELECT 1 FROM manual_products WHERE product=p.id))`
+  WHERE p.active=1 AND e.enabled=1 AND e.stale=0 AND ${eligible})`
 const available = `a.published=1 AND EXISTS (SELECT 1 FROM shop WHERE id=1 AND open=1)
   AND CASE WHEN a.product IS NULL THEN EXISTS (SELECT 1 FROM translated)
     ELSE EXISTS (SELECT 1 FROM translated WHERE product=a.product) END`
@@ -14,7 +14,7 @@ export async function readArticleEnglish(ctx, slug) {
   requireThat(ctx.session, 401, 'unauthorized')
   requireThat(!ctx.demo, 404, 'not_found')
   requireThat(validSlug(slug), 400, 'invalid_article_slug')
-  const row = await one(ctx.db, `${translatedProducts}
+  const row = await one(ctx.db, `${translatedProducts()}
     SELECT a.slug,a.kind,a.title,a.summary,a.body,a.product AS productId,
       a.published,a.published_at AS publishedAt,a.updated AS version,
       t.updated AS revision,t.enabled,t.stale,t.title AS enTitle,t.summary AS enSummary,t.body AS enBody,
@@ -73,14 +73,17 @@ export async function publicEnglishArticles(ctx, shop, { slug = null, limit = 20
   if (ctx.demo || !shop?.open) return []
   const detail = slug !== null
   if (detail ? !validSlug(slug) : !Number.isSafeInteger(limit) || limit < 1) return []
+  const read = (eligible) => all(ctx.db, `${translatedProducts(eligible)}
+    SELECT t.slug,a.kind,t.title,coalesce(nullif(t.summary,''),substr(t.body,1,180)) AS summary,
+      a.product AS productId,t.published_at AS publishedAt,t.updated AS version${detail ? ',t.body' : ''}
+    FROM article_english t JOIN shop_articles a ON a.slug=t.slug
+    WHERE t.enabled=1 AND t.stale=0 AND ${available}${detail ? ' AND t.slug=?' : ''}
+    ORDER BY t.updated DESC,t.slug LIMIT ?`, ...(detail ? [slug, 1] : [Math.min(limit, 200)]))
   try {
-    return await all(ctx.db, `${translatedProducts}
-      SELECT t.slug,a.kind,t.title,coalesce(nullif(t.summary,''),substr(t.body,1,180)) AS summary,
-        a.product AS productId,t.published_at AS publishedAt,t.updated AS version${detail ? ',t.body' : ''}
-      FROM article_english t JOIN shop_articles a ON a.slug=t.slug
-      WHERE t.enabled=1 AND t.stale=0 AND ${available}${detail ? ' AND t.slug=?' : ''}
-      ORDER BY t.updated DESC,t.slug LIMIT ?`, ...(detail ? [slug, 1] : [Math.min(limit, 200)]))
+    return await read()
   } catch (error) {
+    if (/no such table: (?:main\.)?digital_products\b/.test(error?.message))
+      return read('NOT EXISTS (SELECT 1 FROM manual_products WHERE product=p.id)')
     if (/no such table: (?:main\.)?(?:article_english|shop_articles|product_english|manual_products)\b/.test(error?.message)) return []
     throw error
   }

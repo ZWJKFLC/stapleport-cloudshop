@@ -43,10 +43,14 @@ export function selectLanguage(route, bilingual) {
   if (translated) return (route.english ? '/' : '/en/') + (route.id ? 'p/' + route.id : '')
 }
 
+export function switchLanguage() {
+  locale = t('en', 'zh-CN')
+  rememberLanguage(locale)
+  history.replaceState({ ...history.state, locale }, '')
+}
+
 export function toggleLanguage() {
-  const next = t('en', 'zh-CN')
-  rememberLanguage(next)
-  history.replaceState({ ...history.state, locale: next }, '')
+  switchLanguage()
   location.reload()
 }
 
@@ -84,6 +88,8 @@ const paths = {
   back: 'M20 12H4m7-7-7 7 7 7',
   external: 'M5 19 19 5M6 5h13v13',
   copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  play: 'M6 4v16l13-8Z',
   check: 'M4 12.5 10 18 20 6',
   clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2',
   alert:
@@ -189,6 +195,26 @@ export function contact(support) {
         box('', h('strong', {}, t('商家售后', 'Merchant support')), textBlock('p', 'multiline', support)),
       )
     : null
+}
+
+export function digitalNotice(method) {
+  switch (method) {
+    case 'file':
+      return t(
+        '付款核实后，请在本机订单下载文件。取货期限为下单后 7 天。',
+        'Once payment is verified, download the file from Orders within 7 days of placing your order.',
+      )
+    case 'content':
+      return t(
+        '付款核实后，请在本机订单查看正文并保存随附文件（如有）。取货期限为下单后 7 天。',
+        'Once payment is verified, open Orders to read the content and save any attachment within 7 days of ordering.',
+      )
+    case 'api':
+      return t(
+        '付款核实后，店铺将自动提交开通请求。请在下单后 7 天内到本机订单查看并保存结果。',
+        'Once payment is verified, the store requests activation automatically. Check Orders and save the result within 7 days of ordering.',
+      )
+  }
 }
 
 export function receiptNotice(manual = false) {

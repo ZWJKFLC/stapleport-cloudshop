@@ -42,7 +42,9 @@ async function pending(db, seen, lines) {
   const { after, counted } = seen.paid
   const rows = await all(
     db,
-    `SELECT verified, rowid AS seq, origin='local' AND state='paid' AS manual FROM orders WHERE ${awaiting}
+    `SELECT verified, rowid AS seq, origin='local' AND state='paid'
+       AND NOT EXISTS (SELECT 1 FROM digital_orders WHERE order_id=orders.id) AS manual
+     FROM orders WHERE ${awaiting}
      AND (verified,rowid)>(?,?) ORDER BY verified,rowid LIMIT ${pageSize}`,
     ...after,
   )

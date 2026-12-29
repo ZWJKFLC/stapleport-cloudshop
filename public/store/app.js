@@ -5,6 +5,7 @@ import {
   homePath,
   locale,
   selectLanguage,
+  switchLanguage,
   toggleLanguage,
   icon,
   box,
@@ -24,12 +25,15 @@ import { orderList, orderPage } from './orders.js'
 import { basketLink } from './basket-controls.js'
 import { applyTheme } from './themes.js'
 import { captureReferral } from './referral.js'
+import { downloadFragment, downloadPage } from './download-page.js'
 
 const root = document.getElementById('app')
 const guides = document.getElementById('store-categories')
 const path = location.pathname
 const route = catalogRoute(path)
-const alternate = selectLanguage(route, root.dataset.bilingual === '1')
+let incoming = downloadFragment()
+let download
+const alternate = selectLanguage(incoming === undefined ? route : null, root.dataset.bilingual === '1')
 const single = /^\/order\/([a-z0-9_]{1,64})$/.exec(path)
 const isPrivate = path === '/orders' || !!single
 const isBasket = path === '/basket'
@@ -39,7 +43,22 @@ if (isBasket) document.title = t('购物车', 'Cart')
 inTelegram()
 const showReferral = captureReferral()
 
+function openDownload(ticket) {
+  download?.destroy()
+  download = downloadPage(ticket)
+  mount(null, download.node)
+}
+
+function changeLanguage() {
+  if (!download) return toggleLanguage()
+  switchLanguage()
+  document.documentElement.lang = locale
+  download.load()
+  mount(null, download.node)
+}
+
 function mount(shop, view) {
+  const translated = !download && alternate
   const name = shop?.name || t('数字商店', 'Digital Store')
   const header = h(
     'header',
@@ -49,13 +68,13 @@ function mount(shop, view) {
       'nav',
       { 'aria-label': t('店铺导航', 'Store navigation') },
       h(
-        alternate ? 'a' : 'button',
+        translated ? 'a' : 'button',
         {
           class: 'language',
           lang: t('en', 'zh-Hans'),
-          ...(alternate
+          ...(translated
             ? { href: alternate, hreflang: t('en', 'zh-Hans') }
-            : { type: 'button', click: toggleLanguage }),
+            : { type: 'button', click: changeLanguage }),
           'aria-label': t('Switch to English', '切换到中文'),
         },
         icon('globe'),
@@ -72,7 +91,7 @@ function mount(shop, view) {
       link('/orders', 'orders-btn' + (isPrivate ? ' current' : ''), icon('orders'), t('本机订单', 'Orders')),
     ),
   )
-  const main = h('main', { 'data-nosnippet': isPrivate || isBasket }, view)
+  const main = h('main', { 'data-nosnippet': isPrivate || isBasket || !!download }, view)
   const footer = h(
     'footer',
     {},
@@ -83,7 +102,7 @@ function mount(shop, view) {
       link(homePath, '', t('店铺首页', 'Storefront'), icon('arrow')),
     ),
   )
-  showReferral(footer)
+  if (!download) showReferral(footer)
   root.replaceChildren(header, main, footer)
 }
 
@@ -91,8 +110,10 @@ async function boot() {
   let data
   try {
     data = await getShop(path)
+    if (download) return
     applyTheme(data.shop?.theme)
   } catch (error) {
+    if (download) return
     if (!isPrivate) {
       mount(null, empty('alert', t('暂时无法打开店铺', 'Store unavailable'), message(error), retry()))
       return
@@ -114,15 +135,22 @@ async function boot() {
   else if (demo) view = (await import('./sample.js')).sample(shop)
   else view = catalog({ shop, products, guides, quick: root.dataset.quick === '1' })
   if (route?.id && guides) view.append(guides)
-  mount(shop, view)
+  if (!download) mount(shop, view)
 }
 
-if (!root.textContent.trim()) mount(null, skeleton())
+window.addEventListener('hashchange', () => {
+  const ticket = downloadFragment()
+  if (ticket !== undefined) openDownload(ticket)
+})
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) location.reload()
 })
-boot().catch(() =>
-  mount(
+if (incoming !== undefined) {
+  openDownload(incoming)
+  incoming = undefined
+} else {
+  if (!root.textContent.trim()) mount(null, skeleton())
+  boot().catch(() => !download && mount(
     null,
     empty(
       'alert',
@@ -133,5 +161,5 @@ boot().catch(() =>
       ),
       retry(),
     ),
-  ),
-)
+  ))
+}

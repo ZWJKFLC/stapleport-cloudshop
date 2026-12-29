@@ -55,11 +55,21 @@ export function questionPayload(form, item) {
   return { prompt: '', fields }
 }
 
-export function discardNotice(product, manual, automatic, editor) {
-  if (!manual) return ''
+function discardedQuestions(group, selected, dropped) {
+  const useFields = selected && group.querySelector('[name=questionMode]').value === 'fields'
+  if ((!selected || useFields) && group.querySelector('[name=prompt]').value.trim())
+    dropped.push('单个问题的提示')
+  const questions = [...group.querySelectorAll('.manual-question')]
+  if (!useFields && questions.some((node) => node.querySelector('input[type=text]').value.trim() ||
+    node.querySelector('textarea').value.trim())) dropped.push('自定义表单中的问题')
+  if (useFields && questions.some((node) => node.querySelector('select').value !== 'select' &&
+    node.querySelector('textarea').value.trim())) dropped.push('已改为文本题的单选选项')
+}
+
+export function discardNotice(product, manual, automatic, editor, digital = new Map()) {
   const byHand = product.fulfillment === 'manual'
   const dropped = []
-  if (byHand && automatic) {
+  if (product.fulfillment && automatic) {
     const codes = automatic.querySelector('[name=codes]')
     if (codes.readOnly) throw new Problem('file_pending')
     if (codes.value.trim() || automatic.querySelector('[name=wholesale]').value.trim())
@@ -67,16 +77,16 @@ export function discardNotice(product, manual, automatic, editor) {
     const quantity = control(editor, 'maxQuantity')
     if (!quantity.selectedOptions[0].defaultSelected) dropped.push('自动发卡的每单限购设置')
   }
-  if (!byHand && manual.querySelector('[name=capacity]').value) dropped.push('人工接单量')
-  const useFields = byHand && manual.querySelector('[name=questionMode]').value === 'fields'
-  if ((!byHand || useFields) && manual.querySelector('[name=prompt]').value.trim())
-    dropped.push('单个问题的提示')
-  const questions = [...manual.querySelectorAll('.manual-question')]
-  if (!useFields && questions.some((node) => node.querySelector('input[type=text]').value.trim() ||
-    node.querySelector('textarea').value.trim())) dropped.push('自定义表单中的问题')
-  if (useFields && questions.some((node) => node.querySelector('select').value !== 'select' &&
-    node.querySelector('textarea').value.trim())) dropped.push('已改为文本题的单选选项')
-  return dropped.length ? '保存后将舍弃' + dropped.join('、') + '。取消可切回原设置继续编辑。' : ''
+  if (manual) {
+    if (!byHand && manual.querySelector('[name=capacity]').value) dropped.push('人工接单量')
+    discardedQuestions(manual, byHand, dropped)
+  }
+  for (const [mode, draft] of digital) {
+    const selected = mode === product.fulfillment
+    if (!selected && draft.changed()) dropped.push({ api: 'API 商品编码', file: '文件选择', content: '付费正文或附件选择' }[mode])
+    if (mode === 'api') discardedQuestions(draft.view, selected, dropped)
+  }
+  return dropped.length ? '保存后将舍弃' + [...new Set(dropped)].join('、') + '。取消可切回原设置继续编辑。' : ''
 }
 
 function show(group, visible) {
@@ -131,7 +141,7 @@ function questionRow(index, move, remove) {
   }
 }
 
-export function questionEditor(item) {
+export function questionEditor(item, example = '例如，请填写需要翻译的目标语言') {
   const initial = (item?.fields ?? []).map((data) => ({ ...data, options: data.options?.join('\n') }))
   const picker = field('买家需求', 'questionMode', {
     value: initial.length ? 'fields' : 'prompt',
@@ -141,7 +151,7 @@ export function questionEditor(item) {
   const simple = el('fieldset', {}, field(
     '买家需求提示（可选）',
     'prompt',
-    { maxlength: 80, value: item?.prompt, placeholder: '例如，请填写需要翻译的目标语言' },
+    { maxlength: 80, value: item?.prompt, placeholder: example },
     '填写后，买家下单时必须回答。留空则无需回答。',
   ))
   const count = el('input', { type: 'hidden', name: 'questionCount' })

@@ -79,8 +79,15 @@ export function vault(ctx) {
       .then((raw) => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']))
   return ctx.key
 }
-const to64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)))
-const from64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0))
+const to64 = (b) => {
+  const bytes = new Uint8Array(b)
+  if (bytes.toBase64) return bytes.toBase64()
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(binary)
+}
+const from64 = (b) => Uint8Array.fromBase64 ? Uint8Array.fromBase64(b) : Uint8Array.from(atob(b), (c) => c.charCodeAt(0))
 export async function seal(ctx, label, value) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
   const cipher = await crypto.subtle.encrypt(

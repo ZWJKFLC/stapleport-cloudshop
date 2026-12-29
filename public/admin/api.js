@@ -9,6 +9,8 @@ export async function api(path, body) {
   const writing = body !== undefined
   const fallback = writing ? 'uncertain' : 'unavailable'
   if (typeof path !== 'string') throw new Problem('bad_request')
+  const binary = body instanceof Blob
+  if (binary !== /^\/files\/f_[a-f0-9]{32}\/(?:0|[1-9]\d*)$/.test(path)) throw new Problem('bad_request')
   const specialPath = path === '/merchant-sweep' || (writing
     ? path === '/article-english' || path === '/payment-markets' || path === '/payment-mode'
     : /^\/article-english\/(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path))
@@ -30,9 +32,9 @@ export async function api(path, body) {
       referrerPolicy: 'same-origin',
       signal: AbortSignal.timeout(45000),
       headers: writing
-        ? { 'Content-Type': 'application/json', Accept: 'application/json' }
+        ? { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', Accept: 'application/json' }
         : { Accept: 'application/json' },
-      body: writing ? JSON.stringify(body) : undefined,
+      body: binary ? body : writing ? JSON.stringify(body) : undefined,
     })
     if (response.status === 401 && path !== '/activation' && path !== '/activate') {
       if (path !== '/login') expire()

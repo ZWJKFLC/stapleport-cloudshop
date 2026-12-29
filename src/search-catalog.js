@@ -15,7 +15,22 @@ const label = (p) => [p.name, p.variant].filter(Boolean).join(' · ')
 export { label as productLabel }
 const groupId = (p) => p.group.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
 const payment = '仅支持 BNB Smart Chain（BSC）上的 USDT。请在截止前按订单金额付款。'
-const delivery = (p) => (p.fulfillment === 'manual' ? '商家人工交付' : '自动发货或启动采购')
+const digital = {
+  file: {
+    zh: '文件下载', en: 'File download',
+    action: '请在本机订单下载文件', actionEn: 'download the file from Orders',
+  },
+  content: {
+    zh: '付费内容', en: 'Paid content',
+    action: '请在本机订单查看正文并保存随附文件（如有）', actionEn: 'open Orders to read the content and save any attachment',
+  },
+  api: {
+    zh: 'API 交付', en: 'API delivery',
+    action: '店铺将自动提交开通请求。请在本机订单查看并保存结果',
+    actionEn: 'the store requests activation automatically. Check Orders and save the result',
+  },
+}
+const delivery = (p) => digital[p.fulfillment]?.zh ?? (p.fulfillment === 'manual' ? '商家人工交付' : '自动发货或启动采购')
 const chinese = {
   home: '/',
   product: path,
@@ -49,7 +64,7 @@ const english = {
   home: '/en/',
   product: (p) => '/en' + path(p),
   payment: 'Pay the exact amount in USDT on BNB Smart Chain (BSC) before the order deadline.',
-  delivery: (p) => p.basket ? 'Automatic delivery' : 'Automatic delivery via supplier',
+  delivery: (p) => digital[p.fulfillment]?.en ?? (p.basket ? 'Automatic delivery' : 'Automatic delivery via supplier'),
   paused: 'Sales paused',
   sold: 'Sold out',
   stock: (n) => n === null ? 'In stock' : `${n} in stock`,
@@ -178,6 +193,12 @@ function facts(p, shop, copy = chinese, includeSale = true) {
     .join(' · ')
 }
 
+function deliveryProperty(p, copy) {
+  return { '@type': 'PropertyValue', name: copy.method, value: copy.delivery(p) }
+}
+
+export const digitalProperty = (p, shop) => digital[p.fulfillment] && deliveryProperty(p, copyFor(shop))
+
 function item(origin, shop, p) {
   const copy = copyFor(shop)
   const url = origin + copy.product(p)
@@ -200,7 +221,7 @@ function item(origin, shop, p) {
       eligibleQuantity: { '@type': 'QuantitativeValue', minValue: min, maxValue: max, unitText: copy.unit },
     }))
   }
-  const properties = [{ '@type': 'PropertyValue', name: copy.method, value: copy.delivery(p) }]
+  const properties = [deliveryProperty(p, copy)]
   if (p.variant) properties.push({ '@type': 'PropertyValue', name: copy.variant, value: p.variant })
   const band = bandLabel(p, shop, copy)
   if (band) properties.push({ '@type': 'PropertyValue', name: copy.stockLevel, value: band })
@@ -223,8 +244,9 @@ export function guideCard(p, shop) {
   const copy = copyFor(shop)
   const stock = status(p, shop, copy)
   const tiered = prices(p).length > 0
-  const manual = p.fulfillment === 'manual'
-  const method = copy === english || manual ? copy.delivery(p) : p.basket ? '自动发卡' : '上游供货'
+  const method = copy === english || p.fulfillment === 'manual' || digital[p.fulfillment]
+    ? copy.delivery(p)
+    : p.basket ? '自动发卡' : '上游供货'
   const form = p.prompt || p.fields?.some((f) => f.required)
   const section = copy === english ? p.category || p.group : p.group || p.category
   const details = [method, form && '下单需填写非敏感需求', copy.limit(p.maxQuantity)].filter(Boolean).join(' · ')
@@ -372,22 +394,30 @@ export function productMetadata(origin, shop, p, others = []) {
 
 function orderNote(shop, p) {
   const available = shop.open && p.stock !== 0
+  const method = digital[p.fulfillment]
   if (copyFor(shop) === english) {
-    const fulfillment = p.basket
-      ? 'Automatic delivery starts after final on-chain confirmation.'
-      : 'The store orders this item from its supplier after final on-chain confirmation.'
+    const fulfillment = method
+      ? `After final on-chain confirmation, ${method.actionEn} within 7 days of placing your order.`
+      : p.basket
+        ? 'Automatic delivery starts after final on-chain confirmation.'
+        : 'The store orders this item from its supplier after final on-chain confirmation.'
     return `<p class="note">${available ? escapeHtml(paymentText(shop)) + ' ' : ''}${fulfillment}</p>
 <p class="note">Your cart, orders and support requests use the original product name.</p>`
   }
-  return `<p class="note">${available ? escapeHtml(paymentText(shop)) : ''}链上最终确认后，${delivery(p)}。</p>
+  const action = method ? method.action + '。取货期限为下单后 7 天' : delivery(p)
+  const forwards = p.fulfillment === 'api' && (p.prompt || p.fields?.length)
+  const warning = '请勿提供密码或验证码。'
+  return `<p class="note">${available ? escapeHtml(paymentText(shop)) : ''}链上最终确认后，${action}。</p>
+${forwards ? `<p>店铺会将填写的需求发送给开通服务。${warning}</p>` : ''}
 ${p.prompt ? `<p class="multiline">下单需填写非敏感需求。商家提示　${escapeHtml(p.prompt)}</p>` : ''}
-${p.fields ? `<p>仅填写非敏感交付需求。请勿提供密码或验证码。</p><ul>${p.fields.map((f) =>
+${p.fields ? `<p>仅填写非敏感交付需求。${forwards ? '' : warning}</p><ul>${p.fields.map((f) =>
   `<li>${escapeHtml(f.label)}（${f.required ? '必填' : '可选'}）</li>`).join('')}</ul>` : ''}`
 }
 
 export function productPage(origin, shop, [p, ...others], help = '') {
   const copy = copyFor(shop)
   const details = [p.category || copy.category, status(p, shop, copy), copy.limit(p.maxQuantity)]
+  if (digital[p.fulfillment]) details.push(copy.delivery(p), copy === english ? 'Buy separately' : '单独购买')
   return {
     ...productMetadata(origin, shop, p, others),
     body: `<main class="stack"><nav class="row"><a class="brand" href="${copy.home}">${brand(shop)}</a>${help}</nav>
@@ -408,13 +438,14 @@ ${orderNote(shop, p)}
 export function englishSummary(origin, shop, products) {
   if (!products.length) return ''
   const terms = shop.open
-    ? paymentText(shop) + ' Delivery or supplier ordering starts after final on-chain confirmation.'
+    ? paymentText(shop) + ' The store processes the order after final on-chain confirmation.'
     : english.warning
   const listings = products.map((p) => {
     const details = [
       p.group,
       facts(p, shop, english),
       english.limit(p.maxQuantity),
+      digital[p.fulfillment] && 'Buy separately. Access your order for 7 days from the time you place it.',
       excerpt(p.seoDescription || p.description || ''),
     ]
     return `- [${safeText(label(p))}](${origin}${english.product(p)}) · ${safeText(details.filter(Boolean).join(' · '))}`
@@ -446,7 +477,10 @@ export function llms(origin, shop, products, help = '') {
   const terms = shop.open ? paymentText(shop) + '链上最终确认后按商品说明安排交付。' : '店铺已暂停接单。'
   const summary = [shop.headline, terms].filter(Boolean).join(' ')
   const listings = products.map((p) => {
-    const details = [p.group, facts(p, shop), excerpt(p.seoDescription || p.description)].filter(Boolean)
+    const details = [
+      p.group, facts(p, shop), digital[p.fulfillment] && '单独购买，下单后 7 天内可查单',
+      excerpt(p.seoDescription || p.description),
+    ].filter(Boolean)
     return `- [${safeText(label(p))}](${origin}${path(p)}) · ${safeText(details.join(' · '))}`
   })
   return `# ${safeText(shop.name)}

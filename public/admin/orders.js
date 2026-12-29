@@ -125,8 +125,22 @@ function ticketBadge(status) {
   return status && badge(tickets.get(status) || '工单', status === 'open' ? 'amber' : '')
 }
 
+const methods = { manual: '人工交付', file: '文件下载', content: '付费内容', api: '接口交付' }
+const apiStates = { pending: '接口待处理', retrying: '接口处理中', attention: '接口待核对', delivered: '接口已交付' }
+const apiIssues = {
+  configuration: '接口地址或密钥已变更。请恢复原订单使用的配置，再核对商家系统。',
+  invalid_order: '订单信息不完整。请先核对商品编码和买家需求。',
+  expired: '订单已超过买家查单期限，已停止调用接口。',
+  unavailable: '接口暂未返回可确认的结果。对方可能已完成发放。',
+  rejected: '商家接口拒绝了这笔请求。请核对商品编码、商家日志和验签配置。',
+  invalid_response: '商家接口的回执格式或订单号不符。请先核对实际发放记录。',
+  retry_limit: '已达到自动尝试次数上限。请在商家系统核对发放记录。',
+}
+
 function orderBadge(order) {
   if (order.deliveryExpired) return badge('查单已到期', 'amber')
+  if (order.fulfillment === 'api' && order.state === 'paid')
+    return badge(apiStates[order.apiStatus] ?? '接口待处理', 'amber')
   return order.fulfillment === 'manual' && order.state === 'paid'
     ? badge('待人工交付', 'amber')
     : stateBadge(order.state)
@@ -165,6 +179,7 @@ const filters = new Map([
   ['all', '全部订单'],
   ['pending', '处理中'],
   ['manual', '待人工交付'],
+  ['api', '接口待处理'],
   ['review', '待复核'],
   ['tickets', '工单'],
 ])
@@ -263,6 +278,7 @@ function orderDetail(ctx, order, back) {
   const path = '/orders/' + validId(order.id)
   const deposit = order.source === 'deposit'
   const manual = order.fulfillment === 'manual'
+  const external = order.fulfillment === 'api'
   const upstream = order.source === 'peer' || order.source === 'dujiao'
   const { market } = order
   const payment = (value) => money(value, marketSymbol(market))
@@ -323,11 +339,14 @@ function orderDetail(ctx, order, back) {
       ),
       stack(
         panel(
-          heading(deposit ? '预存记录' : '交付记录', badge(manual ? '人工交付' : sourceLabel(order.source))),
+          heading(deposit ? '预存记录' : '交付记录', badge(methods[order.fulfillment] ?? sourceLabel(order.source))),
           facts(
             order.variant && summary('规格', order.variant),
             !deposit && summary('数量', order.quantity),
-            manual && summary('买家查单截止', timestamp(order.createdAt + 7 * 86400000)),
+            methods[order.fulfillment] && summary('买家查单截止', timestamp(order.createdAt + 7 * 86400000)),
+            external && summary('接口商品编码', code(order.apiSku)),
+            external && order.apiStatus && summary('接口请求次数', String(order.apiAttempts)),
+            external && !!order.apiNext && summary('下一次检查', timestamp(order.apiNext)),
             deposit && summary('分销商 ID', code(order.dealerId)),
             deposit && summary('计入余额', order.state === 'delivered' ? money(order.amount) : '待确认'),
             upstream && summary('供应商 ID', code(order.supplierId)),
@@ -342,7 +361,10 @@ function orderDetail(ctx, order, back) {
             ))),
             hint('各项为阶梯优惠后的小计，整单优惠码减免另计。'),
           ),
-          manual && buyerRequirements(order),
+          (manual || external) && buyerRequirements(order),
+          external && order.apiIssue && banner(apiIssues[order.apiIssue] ?? '请在商家系统核对原订单。', 'warn'),
+          external && order.state === 'paid' && order.apiStatus === 'attention' && !order.deliveryExpired &&
+            retryApi(ctx, order, path),
           order.deliveryExpired && !order.collectionHold &&
             banner('买家查单权限已到期，无法再从订单页取回交付内容。请核对原订单并另行处理售后。', 'warn'),
           order.canDeliver === true && order.collectionHold?.verified !== false &&
@@ -352,6 +374,26 @@ function orderDetail(ctx, order, back) {
         !deposit && ticketPanel(ctx, order.ticket, path, order.ticketExpired),
       ),
     ),
+  )
+}
+
+function retryApi(ctx, order, path) {
+  return form(
+    'retry-api',
+    async (target) => {
+      const key = adminKey(read(target, 'key'))
+      control(target, 'key').value = ''
+      if (!(await decision(
+        '已核对商家系统的原订单？',
+        stack(order.name, code(order.id), hint('请确认接口按此订单号去重。重复请求可能导致重复充值或延长会员时间。')),
+        '用原订单号重试',
+      ))) return
+      const result = await api(path + '/retry-api', { key })
+      await ctx.sync(undefined, result.apiStatus === 'delivered' ? '已收到交付回执' : '请查看最新接口状态')
+    },
+    hint('核对发放记录后，可向原接口重新请求一次。商家系统应对同一订单返回首次结果。'),
+    keyField(),
+    submit('重试接口交付', 'refresh'),
   )
 }
 

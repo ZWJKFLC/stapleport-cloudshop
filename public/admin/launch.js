@@ -1,9 +1,11 @@
 import { idPattern, validId } from './values.js'
 import { badge, button, copy, div, el, heading, hint, label, link, row, storefront } from './ui.js'
 import { hasInventory, isManual } from './product-editor.js'
+import { apiBlocked, digitalLabels, isDigital } from './digital.js'
 import { upstreamStatus } from './products.js'
 
 export function stockState(item) {
+  if (apiBlocked(item)) return 'blocked'
   if (item.source !== 'local' && item.stockIssue) return 'blocked'
   return item.stock === null || item.stock > 0 ? 'available' : 'empty'
 }
@@ -22,6 +24,7 @@ function step(title, note, ...actions) {
 }
 
 function supplyMode(item) {
+  if (isDigital(item)) return digitalLabels.get(item.fulfillment) + ' · 每单 1 份'
   if (isManual(item))
     return '人工交付 · ' + (item.stock === null ? '不限接单量' : '可接 ' + item.stock + ' 单')
   if (hasInventory(item)) return '自有库存 · 自动发卡'
@@ -29,6 +32,7 @@ function supplyMode(item) {
 }
 
 function stockInstruction(item) {
+  if (isDigital(item)) return '请核对交付设置并保存商品。'
   if (isManual(item)) return '可接单量为零，请调整剩余名额。'
   if (hasInventory(item)) return '库存已售罄，请补充未售卡密。'
   const { issue, detail } = upstreamStatus(item)
@@ -39,8 +43,8 @@ function listing(products, first) {
   if (!products.length)
     return step(
       '上架首款商品',
-      '自动发卡需导入卡密，人工交付可设置接单量。也可以迁入未售库存或从上游选品。',
-      link('自有库存或人工交付', '#products/new', 'plus', 'button compact'),
+      '可选择自动发卡、文件下载、付费内容、API 或人工交付，也可以迁入库存或从上游选品。',
+      link('添加自有商品', '#products/new', 'plus', 'button compact'),
       link('表格迁店', '#products/migration', 'upload', 'button compact'),
       link('接入上游', '#suppliers', 'supplier', 'button compact'),
     )
@@ -63,7 +67,7 @@ function listing(products, first) {
     '暂无可购商品',
     stockInstruction(item) + (item.active ? '' : '核对后还需上架。'),
     link(
-      isManual(item) ? '调整接单量' : hasInventory(item) ? '导入卡密' : '核对上游',
+      isDigital(item) ? '核对交付' : isManual(item) ? '调整接单量' : hasInventory(item) ? '导入卡密' : '核对上游',
       inventoryTarget(item),
       hasInventory(item) ? 'upload' : 'edit',
       'button compact',

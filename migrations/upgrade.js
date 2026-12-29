@@ -15,6 +15,7 @@ import { retailSchema } from './retail.js'
 import { promotionSchema } from './promotions.js'
 import { articleSchema } from './articles.js'
 import { mediaSchema } from './media.js'
+import { digitalSchema } from './digital.js'
 
 export const schemaVersion = 2
 const replaced = ['guard_order', 'reserve_local', 'release_order', 'guard_delivery', 'limit_coupons', 'wholesale_stock']
@@ -35,6 +36,7 @@ const redirectSchema = [
 const extensions = [
   ...appearanceSchema, ...retailSchema, ...englishSchema, ...loyaltySchema, ...promotionSchema, ...saleSchema, ...basketSchema, ...costSchema,
   ...upstreamSchema, ...inventorySchema, ...articleSchema, ...categorySchema, ...mediaSchema, ...teamSchema, ...referralSchema, ...redirectSchema, ...changeSchema,
+  ...digitalSchema,
 ]
 export const createSchema = [...tables, ...extensions, ...guards]
 export const fromVersionOne = [

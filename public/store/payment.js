@@ -1,6 +1,6 @@
-import { h, t, box, note, icon, message, price, dateText, copyButton, textBlock, warning } from './ui.js'
+import { h, t, box, note, icon, message, price, dateText, copyButton, textBlock, warning, digitalNotice } from './ui.js'
 import { now } from './api.js'
-import { BASKET, paymentView, remainingTime, inTelegram, subtotal } from './model.js'
+import { BASKET, digital, paymentView, remainingTime, inTelegram, subtotal } from './model.js'
 import { orderMarket, tokenName } from './markets.js'
 import { contractCode, denomination, marketLabel, networkLabel } from './market-picker.js'
 
@@ -15,7 +15,19 @@ const labels = {
   expired: ['付款时间已过', 'Payment window closed'],
   review: ['等待人工核实', 'Under review'],
 }
-export const stateLabel = (state) => t(...labels[state])
+export function stateLabel(state, order) {
+  if (state === 'paid' && order?.fulfillment === 'api') {
+    if (order.apiStatus === 'attention') return t('已收款，请联系店主', 'Paid, contact the merchant')
+    if (order.apiStatus === 'retrying') return t('已收款，正在重试开通', 'Paid, retrying activation')
+    return t('已收款，正在开通', 'Paid, activation in progress')
+  }
+  if (state === 'delivered') {
+    if (order?.fulfillment === 'file') return t('文件可下载', 'File ready')
+    if (order?.fulfillment === 'content') return t('内容已解锁', 'Content unlocked')
+    if (order?.fulfillment === 'api') return t('开通结果已送达', 'Activation result ready')
+  }
+  return t(...labels[state])
+}
 
 function stateHelp(order, view) {
   if (view.overdue || order.state === 'expired')
@@ -35,6 +47,8 @@ function stateHelp(order, view) {
         'Do not pay the full amount again. Check the network, fees and received amount. Ask support how to resolve the difference.',
       )
     case 'confirming':
+      if (digital(order.fulfillment))
+        return t('请勿重复付款。', 'Do not pay again. ') + digitalNotice(order.fulfillment)
       if (order.fulfillment === 'manual')
         return t(
           '请勿重复付款。链上最终确认后，商家即可按购买要求交付，无需等待归集。',
@@ -46,6 +60,24 @@ function stateHelp(order, view) {
       )
     case 'paid':
     case 'procuring':
+      if (order.fulfillment === 'api') {
+        if (order.apiStatus === 'attention') return t(
+          '开通结果需要店主核实。请通过下方工单联系店主，勿重复下单或付款。',
+          'The merchant needs to check your activation. Open a support ticket below. Do not reorder or pay again.',
+        )
+        if (order.apiStatus === 'retrying') return t(
+          '本次开通暂未完成，店铺会自动重试。请稍后查看原订单，勿重复付款。',
+          'Activation is taking longer than expected. The store will retry automatically. Check this order later and do not pay again.',
+        )
+        return t(
+          '店铺正在处理开通请求。请在此查看结果，勿重复付款。',
+          'Your activation request is being processed. Check here for the result and do not pay again.',
+        )
+      }
+      if (digital(order.fulfillment)) return t(
+        '款项已核实。请稍后在本单取货，勿重复付款。',
+        'Payment verified. Check this order shortly for delivery. Do not pay again.',
+      )
       if (order.fulfillment === 'manual')
         return t('款项已核实，请勿重复付款。', 'Payment verified. Do not pay again.')
       return t(
@@ -58,6 +90,10 @@ function stateHelp(order, view) {
         'Do not send more funds. Keep your order ID and payment record and open a support ticket.',
       )
     case 'delivered':
+      if (digital(order.fulfillment)) return t(
+        '请在下单后 7 天内保存所购内容。取货截止时间为 ',
+        'Save your purchase within 7 days of ordering. Access ends ',
+      ) + dateText(order.accessUntil, true)
       if (order.fulfillment === 'manual')
         return t('商家已交付，请及时保存交付内容。', 'The seller has fulfilled your order. Save the delivery details securely.')
       return t(
@@ -157,15 +193,20 @@ function transfer(order, market) {
       h('code', { 'data-testid': 'order-address', translate: 'no', dir: 'ltr' }, order.address),
     ),
     note(
-      order.fulfillment === 'manual'
+      digital(order.fulfillment)
         ? t(
-            '请按时足额付款。链上最终确认后，商家即可处理，无需等待归集。请勿复用地址或重复付款。',
-            'Pay the exact amount on time. The seller can proceed at finality without waiting for a sweep. Never reuse an address or pay twice.',
+            '请按时足额付款，勿复用地址或重复付款。链上最终确认后即可处理本单。',
+            'Pay the exact amount on time. Never reuse an address or pay twice. Processing starts at on-chain finality.',
           )
-        : t(
-            '请按时足额付款。链上最终确认后即发货或启动采购，无需等待归集。请勿复用地址或重复付款。',
-            'Pay the exact amount on time. Delivery or procurement starts at finality without waiting for a sweep. Never reuse an address or pay twice.',
-          ),
+        : order.fulfillment === 'manual'
+          ? t(
+              '请按时足额付款。链上最终确认后，商家即可处理，无需等待归集。请勿复用地址或重复付款。',
+              'Pay the exact amount on time. The seller can proceed at finality without waiting for a sweep. Never reuse an address or pay twice.',
+            )
+          : t(
+              '请按时足额付款。链上最终确认后即发货或启动采购，无需等待归集。请勿复用地址或重复付款。',
+              'Pay the exact amount on time. Delivery or procurement starts at finality without waiting for a sweep. Never reuse an address or pay twice.',
+            ),
     ),
   )
 }
@@ -206,7 +247,7 @@ function paymentDetails(order, market) {
     render()
   })
   render()
-  return box('stack', content, toggle)
+  return box('stack', content, toggle, digital(order.fulfillment) && note(digitalNotice(order.fulfillment)))
 }
 
 function delivered(order, codes, description) {
@@ -295,14 +336,15 @@ export function paymentSection(order, view, offline) {
   const status = view.overdue ? 'expired' : order.state
   const blocked = inTelegram()
   const pay = view.canPay && !offline && !blocked
-  const statusClass = ['review', 'expired', 'partial'].includes(status) ? 'caution' : ''
+  const attention = status === 'paid' && order.fulfillment === 'api' && order.apiStatus === 'attention'
+  const statusClass = attention || ['review', 'expired', 'partial'].includes(status) ? 'caution' : ''
   return box(
     'stack',
     h(
       'h1',
       { class: 'state ' + statusClass, 'data-testid': 'order-status', role: 'status' },
       box('state-icon', icon(status === 'delivered' ? 'check' : statusClass ? 'alert' : 'clock')),
-      stateLabel(status),
+      stateLabel(status, order),
     ),
     !pay && box('network', icon('stack'), marketLabel(market)),
     pay ? paymentDetails(order, market) : h('p', { class: 'description' }, stateHelp(order, view)),
@@ -321,7 +363,7 @@ export function paymentSection(order, view, offline) {
           `Overpaid by ${view.excess} ${token}. Please contact support.`,
         ),
       ),
-    status === 'delivered' && order.fulfillment !== 'manual' &&
+    status === 'delivered' && order.fulfillment !== 'manual' && !digital(order.fulfillment) &&
       (order.productId === BASKET ? basketDelivery(order) : delivered(order, view.codes)),
   )
 }

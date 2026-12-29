@@ -1,4 +1,6 @@
 import { manualFields } from './manual-fields.js'
+import { deliveryMode, digitalSettings } from './digital-products.js'
+import { apiReady, apiTarget } from './digital-api.js'
 import { saleFields, saleJoin, pricing } from './sale.js'
 import { all, amount, integer, nowOf, one, requireThat, safeId, seal, sql, text } from './basic.js'
 import { mediaFields } from './media.js'
@@ -8,13 +10,15 @@ import { withTiers } from './promotions.js'
 const joins = `FROM products p
   LEFT JOIN product_options x ON x.product=p.id
   LEFT JOIN manual_products m ON m.product=p.id
+  LEFT JOIN digital_products d ON d.product=p.id
   ${saleJoin}`
 
 export function productRow(ctx, pid, active = false) {
   return one(
     ctx.db,
     `SELECT p.*,x.group_name,x.variant,x.position,x.quantity_limit,x.stock_display,
-      x.seo_title,x.seo_description,m.prompt,m.fields,${saleFields} ${joins}
+      x.seo_title,x.seo_description,m.prompt,m.fields,d.kind AS digital_kind,d.file_id,
+      d.body AS digital_body,d.api_sku,d.api_target,${saleFields} ${joins}
       WHERE p.id=?${active ? ' AND p.active=1' : ''}`,
     safeId(pid),
   )
@@ -34,7 +38,7 @@ function stockFields(p, admin) {
   const fields = { stock: p.stock }
   if (mode !== 'exact') fields.stockDisplay = mode
   if (admin) return fields
-  if (p.stock_issue != null || p.stock === 0) fields.stock = 0
+  if (p.stock_issue != null || p.stock === 0 || p.api_unavailable) fields.stock = 0
   else if (mode !== 'exact') {
     fields.stock = null
     if (mode === 'range' && p.stock > 0)
@@ -55,7 +59,9 @@ function display(ctx, p, admin, time) {
     version: p.updated,
     ...mediaFields(ctx, p),
     ...(p.origin === 'local' && p.prompt == null && { basket: true }),
-    ...(p.prompt != null && { fulfillment: 'manual', prompt: p.prompt }),
+    ...(p.digital_kind && { fulfillment: p.digital_kind }),
+    ...(p.digital_kind === 'api' && p.prompt && { prompt: p.prompt }),
+    ...(!p.digital_kind && p.prompt != null && { fulfillment: 'manual', prompt: p.prompt }),
     ...(p.translation && { english: JSON.parse(p.translation) }),
     ...(p.fields && { fields: JSON.parse(p.fields) }),
     ...(p.group_name && { group: p.group_name, variant: p.variant }),
@@ -70,6 +76,9 @@ function display(ctx, p, admin, time) {
     source: p.origin,
     updatedAt: p.updated,
     ...(p.has_instructions && { hasInstructions: true }),
+    ...(p.file_id && { fileId: p.file_id }),
+    ...(p.api_sku && { apiSku: p.api_sku }),
+    ...(p.digital_kind === 'api' && { apiAvailable: !p.api_unavailable }),
     ...(p.migration_sku && { migrationSku: p.migration_sku }),
     ...(p.supplier && {
       upstreamId: p.upstream,
@@ -87,7 +96,7 @@ function display(ctx, p, admin, time) {
 }
 
 export async function listProducts(ctx, admin = false, productId = null, translations = false) {
-  const columns = admin ? 'p.*,x.instructions IS NOT NULL AS has_instructions' :
+  const columns = admin ? 'p.*,d.file_id,d.api_sku,(x.instructions IS NOT NULL OR d.body IS NOT NULL) AS has_instructions' :
     'p.id,p.name,p.category,p.description,p.price,p.stock,p.origin,p.stock_issue,p.updated'
   const detail = productId !== null
   const where = detail
@@ -98,7 +107,7 @@ export async function listProducts(ctx, admin = false, productId = null, transla
     : admin ? '' : 'WHERE p.active=1'
   const english = translations ? 'e.body AS translation,' : ''
   const query = `SELECT ${columns},${english}x.group_name,x.variant,x.position,x.quantity_limit,
-      x.stock_display,x.seo_title,x.seo_description,m.prompt,m.fields,${saleFields},
+      x.stock_display,x.seo_title,x.seo_description,m.prompt,m.fields,d.kind AS digital_kind,d.api_target,${saleFields},
       img.version AS media_version,img.alt AS media_alt ${joins}
     ${translations ? 'LEFT JOIN product_english e ON e.product=p.id AND e.enabled=1 AND e.stale=0' : ''}
     LEFT JOIN shop_media img ON img.target=p.id AND img.enabled=1 AND p.active=1
@@ -108,9 +117,13 @@ export async function listProducts(ctx, admin = false, productId = null, transla
   try {
     rows = await read()
   } catch (error) {
-    if (!/no such table: (?:main\.)?(?:product_options|product_english)\b/.test(error?.message)) throw error
+    if (!/no such table: (?:main\.)?(?:product_options|product_english|digital_products)\b/.test(error?.message)) throw error
     await ready(ctx)
     rows = await read()
+  }
+  if (rows.some((p) => p.digital_kind === 'api')) {
+    const target = apiReady(ctx) ? await apiTarget(ctx) : null
+    for (const p of rows) if (p.digital_kind === 'api' && p.api_target !== target) p.api_unavailable = true
   }
   rows.sort((a, b) => (b.id === productId) - (a.id === productId) || (b.position || 0) - (a.position || 0))
   const time = nowOf(ctx)
@@ -126,8 +139,7 @@ const line = (value, max) => {
 const stock = (value) => value === null ? null : integer(value, 0, 999999)
 
 export async function productSettings(ctx, pid, data, current) {
-  const manual = current ? current.prompt != null : data.fulfillment === 'manual'
-  requireThat(data.fulfillment === undefined || data.fulfillment === (manual ? 'manual' : 'auto'))
+  const { manual, kind } = deliveryMode(current, data)
   const local = !current || current.origin === 'local'
   requireThat(!manual || (local && !data.codes?.length && !data.wholesale), 400, 'invalid_manual')
   requireThat(manual || (data.capacity === undefined && !data.prompt && data.expectedStock === undefined))
@@ -170,5 +182,6 @@ export async function productSettings(ctx, pid, data, current) {
       pid, group || null, variant || null, rank, limit, mode, instructions, title, description,
     ))
   }
+  if (kind) statements.push(...await digitalSettings(ctx, pid, kind, data, current))
   return { manual, statements, adjust, capacity }
 }

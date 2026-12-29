@@ -1,6 +1,7 @@
 import { amount, id, nowOf, one, Problem, requireThat, run, sql, WEEK } from './basic.js'
 import { confirm } from './auth.js'
 import { deliverService } from './delivery.js'
+import { runApi } from './digital-api.js'
 import { packedCode } from './catalog.js'
 import * as gateway from './payment/index.js'
 import { gatewayOptions } from './markets.js'
@@ -256,6 +257,10 @@ export async function advance(ctx, row, manual = false) {
       }
     }
     row = await byId(ctx, row.id)
+    if (row.digital_kind === 'api' && row.state === 'paid') {
+      await runApi(ctx, row.id)
+      row = await byId(ctx, row.id)
+    }
     if (row.collection_policy && row.state === 'delivered') await checkSweep(ctx, row)
     if (row.due === null || (row.state !== 'paid' && row.state !== 'procuring') || row.due > nowOf(ctx)) return row
   }
