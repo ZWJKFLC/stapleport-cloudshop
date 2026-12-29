@@ -1,7 +1,7 @@
 {
   "name": "stapleport-cloud-shop",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "A self-hosted digital store on Cloudflare Workers and SQLite with USDT and USDC checkout, local stock, suppliers and support.",
   "engines": {
@@ -21,6 +21,7 @@
     "test:markets": "node test/markets-worker.mjs",
     "test:worker": "node test/worker-smoke.mjs",
     "test:merchant": "node test/merchant-worker.mjs",
+    "test:digital": "node --test test/digital*.test.js && node test/digital-worker.mjs",
     "test:telegram": "node test/telegram-worker.mjs",
     "test:quick": "node test/quick-worker.mjs",
     "test:capacity": "node test/capacity.mjs",

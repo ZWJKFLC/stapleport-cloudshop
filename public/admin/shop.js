@@ -282,7 +282,7 @@ export function setupPage(ctx, hash) {
         '同时导入卡密并上架',
         'includeProduct',
         setupSource(hash) !== 'supplier',
-        '使用供应商货源时可关闭，开店后再选品。',
+        '要销售文件、付费内容、API 或人工交付商品，可关闭此项，先开空店再到「商品库存」添加。也可在开店后从供应商选品。',
       ),
       details,
       vendorGuide,

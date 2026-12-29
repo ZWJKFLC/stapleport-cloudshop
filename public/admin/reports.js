@@ -147,6 +147,7 @@ function recap(totals, filters, markets) {
       row(
         link('已交付 ' + delivered, route(filters, { status: 'delivered' }), null, 'text-link'),
         link('待人工交付 ' + manualPending, route(filters, { status: 'manual' }), null, 'text-link'),
+        !!totals.apiPending && link('接口待处理 ' + totals.apiPending, route(filters, { status: 'api' }), null, 'text-link'),
         link('待复核 ' + review, route(filters, { status: 'review' }), null, 'text-link'),
       ),
       hint('成交订单优惠合计 ' + money(totals.discount)),
@@ -227,7 +228,8 @@ function rows(report, filters) {
                 hint(localTime(o.createdAt)),
                 hint(o.id),
               ),
-              row(o.manualPending ? badge('待人工交付', 'amber') : stateBadge(o.state)),
+              row(o.manualPending ? badge('待人工交付', 'amber') :
+                o.fulfillment === 'api' && o.state === 'paid' ? badge('接口待处理', 'amber') : stateBadge(o.state)),
               div('tight', hint('实付 (' + marketSymbol(o.market) + ')'), label(money(o.received, ''))),
               div('tight', hint('成交额 (USDT)'), label(money(o.sales, ''))),
               div('tight', hint('钱包净额 (' + marketSymbol(o.market) + ')'), label(money(o.net, ''))),

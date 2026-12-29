@@ -35,6 +35,26 @@ export function requireValue(valid, code = 'invalid_evidence') {
   if (!valid) throw failure(code)
 }
 
+function externalGatewayResult(method, response, chainId) {
+  for (const key of ['chainId', 'chain_id']) {
+    if (Object.hasOwn(response, key)) requireValue(response[key] === chainId)
+  }
+  const { result } = response
+  if (method === 'eth_chainId') {
+    const tag = '0x' + chainId.toString(16)
+    requireValue(result === tag || result === String(chainId))
+    return tag
+  }
+  if (method !== 'eth_getBlockByNumber') return result
+  const { number, timestamp } = result
+  if (typeof number === 'string' && typeof timestamp === 'string') return result
+  requireValue(
+    Number.isSafeInteger(number) && number > 0 && number < 2 ** 48 &&
+      Number.isSafeInteger(timestamp) && timestamp > 0 && Number.isSafeInteger(timestamp * 1000),
+  )
+  return { ...result, number: '0x' + number.toString(16), timestamp: '0x' + timestamp.toString(16) }
+}
+
 function checkHistory(response, method) {
   if (method !== 'eth_getBlockByNumber' && method !== 'eth_call') return
   const message = response?.error?.message ?? response?.error
@@ -209,7 +229,7 @@ export function transport(options, mode, market) {
             value?.success === true && value.result != null && !('error' in value),
             'chain_unavailable',
           )
-          return value.result
+          return officialProxy ? value.result : externalGatewayResult(item.method, value, chainId)
         }),
       )
     }

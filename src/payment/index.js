@@ -2,6 +2,7 @@ import { MIN_RETAIL } from '../basic.js'
 import { BSC_USDT, selectMarket } from './market.js'
 import { independentOrderId, isIndependentId, paymentHub } from './hub.js'
 import { policyOrder } from './policy-access.js'
+import { compareAmounts } from './receipts.js'
 import {
   HUB,
   checkFreshness,
@@ -241,23 +242,25 @@ async function settlementInfo(client, invoice, latest, order) {
 async function verify(client, invoice, latest, hint, order, verified) {
   const { due, expiresAt, createdAt } = invoice
   const { time, received, swept } = latest
+  const { relation } = compareAmounts({ received, baseline: 0n, due })
+  const enough = relation === 'exact' || relation === 'excess'
   let proof = latest
   if (client.market && time + 999 < createdAt) {
     requireValue(!verified, 'chain_unavailable')
-    if (received !== 0n) return result('review', latest, 'invalid_evidence')
+    if (relation !== 'none') return result('review', latest, 'invalid_evidence')
     if (client.now() < expiresAt && hint.amount === 0n && !hint.signaled) return result('pending', latest)
     return result('confirming', latest, 'awaiting_finality')
   }
   if (verified) {
-    requireValue(received >= due, 'chain_unavailable')
+    requireValue(enough, 'chain_unavailable')
   } else {
     const elapsed = client.now() >= expiresAt
     const closed = time >= expiresAt
-    if (!closed && (received > due || (!elapsed && hint.amount > due))) {
+    if (!closed && (relation === 'excess' || (!elapsed && hint.amount > due))) {
       return result('review', latest, 'overpaid')
     }
     if (elapsed !== closed) return result('confirming', latest, 'awaiting_finality')
-    if (closed && received >= due) {
+    if (closed && enough) {
       try {
         proof = await deadlineEvidence(client, invoice, latest)
       } catch (error) {
@@ -267,14 +270,14 @@ async function verify(client, invoice, latest, hint, order, verified) {
         throw error
       }
     }
-    if (hint.amount > received || (hint.signaled && received === 0n)) {
-      return closed && received < due
+    if (hint.amount > received || (hint.signaled && relation === 'none')) {
+      return closed && !enough
         ? result('review', latest, 'inconsistent_amount')
         : result('confirming', latest, 'awaiting_finality')
     }
-    if (received < due) {
-      if (closed) return received === 0n ? result('expired', latest) : result('review', latest, 'underpaid')
-      return result(received === 0n ? 'pending' : 'partial', latest)
+    if (!enough) {
+      if (closed) return relation === 'none' ? result('expired', latest) : result('review', latest, 'underpaid')
+      return result(relation === 'none' ? 'pending' : 'partial', latest)
     }
     if (proof.time + 999 < createdAt || proof.time >= expiresAt)
       return result('review', latest, 'invalid_evidence')
@@ -287,14 +290,14 @@ async function verify(client, invoice, latest, hint, order, verified) {
       }
     }
   }
-  const reason = received > due ? 'additional_payment' : undefined
+  const reason = relation === 'excess' ? 'additional_payment' : undefined
   const state = swept >= due ? 'collected' : 'funded'
   const payment = result(state, latest, reason, proof)
-  if (received > due && !verified) {
+  if (relation === 'excess' && !verified) {
     requireValue(proof.deadlineReceived === due.toString())
     payment.deadlineReceived = proof.deadlineReceived
   }
-  if (state === 'collected' && received === due && invoice.mode === 'hosted') {
+  if (state === 'collected' && relation === 'exact' && invoice.mode === 'hosted') {
     return { ...payment, ...(await settlementInfo(client, invoice, latest, order)) }
   }
   return payment

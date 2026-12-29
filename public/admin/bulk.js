@@ -1,6 +1,7 @@
 import { api } from './api.js'
+import { apiBlocked } from './digital.js'
 import { stockDisplayField, stockDisplayHelp, stockDisplays } from './product-editor.js'
-import { categoryLabel, inventoryLabel, productFilters, sourceLabel, upstreamStatus } from './products.js'
+import { categoryLabel, inventoryLabel, productFilters, productSource, upstreamStatus } from './products.js'
 import { disabledTiers } from './promotions.js'
 import { saleSummary, stopsSale } from './sale.js'
 import { amount, money, Problem, retailMinimum, retailMicros } from './values.js'
@@ -65,9 +66,10 @@ export function bulkPrice(original, { mode, price, percent }) {
   return (digits.slice(0, -6) + '.' + digits.slice(-6)).replace(/\.?0+$/, '')
 }
 
-function blocked(p, action) {
+function blocked(p, action, deliveryApiReady) {
   if (action === 'publish') {
     if (p.active) return '已上架'
+    if (apiBlocked(p, deliveryApiReady === true)) return '需先在商品编辑器确认交付接口'
     if (p.stockIssue) return '存在上游异常'
     if (p.stock !== null && !(p.stock > 0)) return '暂无可售库存'
   }
@@ -87,7 +89,7 @@ export function bulkPayload(products, options) {
       version < 0 || version >= Number.MAX_SAFE_INTEGER)
       throw new BulkIssue('商品信息已变更，请刷新后再选择。')
     ids.add(id)
-    const reason = blocked(p, action)
+    const reason = blocked(p, action, options.deliveryApiReady)
     if (reason) throw new BulkIssue('「' + title(p) + '」' + reason + '，请先调整选择。')
     if (action !== 'price') return { id, version }
     try {
@@ -153,7 +155,7 @@ function confirmBatch(products, body) {
 
 function productLine(p, checkbox) {
   const issue = upstreamStatus(p)?.issue
-  const source = p.fulfillment === 'manual' ? '人工交付' : sourceLabel(p.source)
+  const source = productSource(p)
   return el(
     'label',
     { class: 'bulk-line' },
@@ -178,7 +180,7 @@ function productLine(p, checkbox) {
 }
 
 export function bulkPage(ctx) {
-  const { products } = ctx.data
+  const { products, deliveryApiReady } = ctx.data
   const top = titleBar(
     '批量管理',
     ctx.demo ? '演示店只读，无法批量修改商品。' : '每次处理 1 至 50 款商品。更改筛选条件会清空勾选。',
@@ -220,13 +222,13 @@ export function bulkPage(ctx) {
   function update(message = '') {
     const selected = selection()
     const action = value('action')
-    const invalid = selected.find((p) => blocked(p, action))
+    const invalid = selected.find((p) => blocked(p, action, deliveryApiReady))
     total.textContent = '已选 ' + selected.length + ' / ' + limit + ' 款'
     clear.disabled = !selected.length
     all.disabled = !rows.length || rows.length > limit || selected.length === rows.length
     preview.disabled = ctx.demo || !selected.length
     for (const { box } of rows) box.disabled = !box.checked && selected.length >= limit
-    notice.textContent = invalid ? '「' + title(invalid) + '」' + blocked(invalid, action) + '，请先调整选择。'
+    notice.textContent = invalid ? '「' + title(invalid) + '」' + blocked(invalid, action, deliveryApiReady) + '，请先调整选择。'
       : message || (rows.length > limit ? '结果超过 50 款，请缩小范围或逐款勾选。' : '')
     editor.querySelector('[role=alert]').replaceChildren()
   }
@@ -274,6 +276,7 @@ export function bulkPage(ctx) {
     let data
     try {
       data = bulkPayload(selected, {
+        deliveryApiReady,
         action: value('action'), category: value('category'), mode: value('mode'),
         price: value('price'), percent: value('percent'), stockDisplay: value('stockDisplay'),
       })

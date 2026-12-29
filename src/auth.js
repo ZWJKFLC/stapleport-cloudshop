@@ -1,5 +1,6 @@
 import { schemaVersion as marketVersion } from '../migrations/payment-markets.js'
 import { hasPolicies } from '../migrations/collection-policy.js'
+import { installDigital, installed, readMeta } from '../migrations/digital.js'
 import { fromVersionOne, schemaVersion as previous } from '../migrations/upgrade.js'
 import { createSchema, schemaVersion as version, upgradeRetail } from '../migrations/retail-v3.js'
 import {
@@ -48,7 +49,7 @@ async function checkSchema(ctx, meta, fingerprint) {
     const rows = await ctx.db.batch([
       ...fromVersionOne.map((query) => sql(ctx.db, query)),
       sql(ctx.db, 'UPDATE app_meta SET version=? WHERE id=1 AND version=1 AND key_tag=?', previous, fingerprint),
-      sql(ctx.db, 'SELECT * FROM app_meta WHERE id=1'),
+      sql(ctx.db, `SELECT *,${installed} FROM app_meta WHERE id=1`),
     ])
     meta = rows.at(-1).results[0]
   }
@@ -56,6 +57,8 @@ async function checkSchema(ctx, meta, fingerprint) {
   ctx.marketSchema = meta.version === marketVersion
   ctx.policySchema = meta.policies === 1
   ctx.minRetail = meta.version === previous ? UNIT : MIN_RETAIL
+  if (meta.digital == null) await installDigital(ctx.db)
+  else requireThat(meta.digital === 1, 503, 'setup_required')
 }
 
 export async function enableMicroRetail(ctx, data) {
@@ -78,28 +81,28 @@ export async function bootstrap(ctx) {
   const fingerprint = await tag(ctx, 'schema', 'v1')
   let meta
   try {
-    meta = await one(ctx.db, 'SELECT * FROM app_meta WHERE id=1')
+    meta = await readMeta(ctx.db, `SELECT *,${installed} FROM app_meta WHERE id=1`)
   } catch (err) {
     if (!missingDatabase(err)) throw err
   }
   if (!meta && await one(ctx.db, "SELECT 1 FROM sqlite_master WHERE name IN ('products','orders') LIMIT 1")) {
-    meta = await one(ctx.db, 'SELECT * FROM app_meta WHERE id=1')
+    meta = await readMeta(ctx.db, `SELECT *,${installed} FROM app_meta WHERE id=1`)
     requireThat(meta, 503, 'key_mismatch')
   }
   if (!meta) {
     const rows = await ctx.db.batch([
       ...createSchema.map((q) => sql(ctx.db, q)),
       sql(ctx.db, 'INSERT OR IGNORE INTO app_meta(id,version,key_tag) VALUES(1,?,?)', version, fingerprint),
-      sql(ctx.db, 'SELECT * FROM app_meta WHERE id=1'),
+      sql(ctx.db, `SELECT *,${installed} FROM app_meta WHERE id=1`),
     ])
     meta = rows.at(-1).results[0]
   }
   await checkSchema(ctx, meta, fingerprint)
 }
 
-export async function ready(ctx, { upgrade = true } = {}) {
+export async function ready(ctx, { upgrade = true, payments = true } = {}) {
   shopSecret(ctx.env)
-  const row = await one(ctx.db, `SELECT version,key_tag,${hasPolicies} AS policies FROM app_meta WHERE id=1`)
+  const row = await readMeta(ctx.db, `SELECT version,key_tag,${installed},${payments ? hasPolicies : '0'} AS policies FROM app_meta WHERE id=1`)
   if (!upgrade) requireThat([previous, version, marketVersion].includes(row?.version), 401, 'invalid_api_key')
   await checkSchema(ctx, row, await tag(ctx, 'schema', 'v1'))
 }
@@ -117,13 +120,13 @@ export async function login(ctx, { key }) {
   return json({ ok: true }, 200, { 'set-cookie': cookie(raw, DURATION) })
 }
 
-export async function authorize(ctx, request) {
+export async function authorize(ctx, request, { payments = true } = {}) {
   const hash = await digest(token(request))
   let valid
   try {
-    valid = await one(
+    valid = await readMeta(
       ctx.db,
-      `SELECT key_tag,version,${hasPolicies} AS policies FROM sessions JOIN app_meta ON app_meta.id=1
+      `SELECT key_tag, version, ${installed},${payments ? hasPolicies : '0'} AS policies FROM sessions JOIN app_meta ON app_meta.id=1
       WHERE hash=? AND expires>?`,
       hash,
       nowOf(ctx),

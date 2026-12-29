@@ -27,6 +27,9 @@ export function stockBadge(product, className = 'stock') {
 }
 
 export function deliveryLabel(product) {
+  if (product.fulfillment === 'file') return t('文件下载', 'File download')
+  if (product.fulfillment === 'content') return t('付费内容', 'Paid content')
+  if (product.fulfillment === 'api') return t('API 交付', 'API delivery')
   return product.fulfillment === 'manual' ? t('人工交付', 'Manual delivery') : t('自动交付', 'Automatic delivery')
 }
 

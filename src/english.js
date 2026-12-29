@@ -1,5 +1,9 @@
 import { all, integer, nowOf, requireThat, sql } from './basic.js'
 
+export const englishEligible = `NOT EXISTS (
+  SELECT 1 FROM manual_products m LEFT JOIN digital_products d ON d.product=m.product
+  WHERE m.product=p.id AND (d.product IS NULL OR m.prompt<>'' OR m.fields IS NOT NULL))`
+
 const valid = (ok) => requireThat(ok, 400, 'invalid_translation')
 function clean(value, max, required = false, multiline = false) {
   valid(typeof value === 'string')
@@ -32,11 +36,11 @@ export async function english(ctx, data) {
   }
   valid(/[a-z]/i.test(body.description) && Object.keys(data).length === 10)
   const [revision, saved] = await ctx.db.batch([
-    sql(ctx.db, `UPDATE products SET updated=max(updated+1,?) WHERE id=? AND updated=?
-      AND NOT EXISTS (SELECT 1 FROM manual_products WHERE product=?)
+    sql(ctx.db, `UPDATE products AS p SET updated=max(updated+1,?) WHERE id=? AND updated=?
+      AND ${englishEligible}
       AND EXISTS(SELECT 1 FROM product_options WHERE product=? AND variant IS NOT NULL)=?
       AND coalesce((SELECT revision FROM product_english WHERE product=?),0)=?`,
-      nowOf(ctx), id, productVersion, id, id, +!!body.variant, id, version),
+      nowOf(ctx), id, productVersion, id, +!!body.variant, id, version),
     sql(ctx.db, `INSERT INTO product_english(product,revision,enabled,body)
       SELECT ?,?,?,? WHERE changes()=1
       ON CONFLICT(product) DO UPDATE SET revision=excluded.revision,enabled=excluded.enabled,
@@ -49,7 +53,7 @@ export async function english(ctx, data) {
 export function englishCatalog(shop, products) {
   const translated = []
   for (const { english, ...p } of products) {
-    if (!english || p.fulfillment === 'manual') continue
+    if (!english || p.fulfillment === 'manual' || p.prompt || p.fields?.length) continue
     const { variant, name, category, description, seoTitle, seoDescription } = english
     translated.push({
       ...p, name, description, category, seoTitle, seoDescription,

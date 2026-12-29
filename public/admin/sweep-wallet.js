@@ -188,6 +188,16 @@ export async function previewSweep(provider, rows, previous = null) {
   }
 }
 
+function matchesTransactionChain(tx, chainId) {
+  const hasChainId = Object.hasOwn(tx, 'chainId')
+  if (hasChainId && quantity(tx.chainId) !== chainId) return false
+  if (!Object.hasOwn(tx, 'type')) return hasChainId && !Object.hasOwn(tx, 'v')
+  const type = quantity(tx.type)
+  if (type !== 0n) return hasChainId && type <= 4n && (!Object.hasOwn(tx, 'v') || quantity(tx.v) <= 1n)
+  const v = quantity(tx.v)
+  return v === chainId * 2n + 35n || v === chainId * 2n + 36n
+}
+
 export async function verifySweep(provider, record) {
   const hash = asHash(record.hash)
   const group = sweepGroup(record.entries)
@@ -222,7 +232,8 @@ export async function verifySweep(provider, record) {
       asHash(tx.hash) === hash &&
       address(tx.to) === group.hub &&
       address(tx.from) === record.from &&
-      quantity(tx.chainId) === chainId &&
+      matchesTransactionChain(tx, chainId) &&
+      (receipt.type == null || quantity(receipt.type) === quantity(tx.type)) &&
       quantity(tx.value) === 0n &&
       tx.input?.toLowerCase() === group.data &&
       asHash(tx.blockHash) === block.hash &&

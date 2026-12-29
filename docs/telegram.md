@@ -34,11 +34,11 @@
 - **收款方案。** 新店在网页后台选择「钱包直连」「自托管或第三方委托」或「官方托管」，没有预选项。已有店铺升级后保留原方案。直连用内置公共节点。委托需先在店铺 Worker 为每条启用的网络配置独立只读 RPC，BSC 用 `SHOP_RPC_URL`，Ethereum、Base、Arbitrum One 分别用 `SHOP_RPC_URL_1`、`SHOP_RPC_URL_8453`、`SHOP_RPC_URL_42161`。官方托管通过 Stapleport 服务建单、查单。
 - **收款网络和币种。** 默认仅收 BSC USDT。启用 0.1 USDT 零售底价后，店主可在「店铺设置 → 收款网络与币种（可选）」确认自己在每条链都能控制同一收款地址，再用管理钥匙保存。保留 BSC USDT。到 `/admin#settings/checks` 逐项检查。变更只影响新零售订单，分销预存仍限 BSC USDT。详见[多链收款](markets.md)。
 - **核收与交付。** 三种方案都按原单核实网络、代币和截止前的准确到账金额，等链上最终确认后再发卡、等待人工交付或采购。归集可另行处理。见[收款](payment.md)和[归集](sweep.md)。
-- **商家自动归集。** 直连和委托可在自己的 Cloudflare 账号建单、验款和归集，无需 Stapleport 后端。默认手动归集。开店后可选配[自动归集执行器](merchant-sweep.md)。快捷版 0.5.0 支持内置，D1 版或需隔离密钥时独立部署。使用专用低余额 Gas 钱包，经 RPC 调用链上 Collect Hub。在网页后台按链和代币设置规则及延后条件。切勿向机器人发送管理钥匙、私钥或助记词。
+- **商家自动归集。** 直连和委托可在自己的 Cloudflare 账号建单、验款和归集，无需 Stapleport 后端。默认手动归集。开店后可选配[自动归集执行器](merchant-sweep.md)。快捷版 0.6.0 支持内置，D1 版或需隔离密钥时独立部署。使用专用低余额 Gas 钱包，经 RPC 调用链上 Collect Hub。在网页后台按链和代币设置规则及延后条件。切勿向机器人发送管理钥匙、私钥或助记词。
 
 **Payment settings.** For a new store, choose Direct, Delegated or Hosted in the web admin. No mode is preselected. In quick stores, do this after claiming the store and backing up the admin key, before connecting Telegram. In D1 stores, choose on the setup form. Upgrades preserve the existing payment mode. New stores accept BSC USDT. Check control of the same wallet on each network before adding assets. Dealer deposits stay on BSC USDT. Exact payment by the deadline and on-chain finality allow fulfillment before sweeping.
 
-**Sweeps.** Direct uses built-in public nodes. Delegated requires an independent read RPC per network. Both modes can operate without a Stapleport backend. Manual sweeps are the default. Add an [automatic sweep executor](merchant-sweep.md#english) later if needed. Quick stores on 0.5.0 support embedded execution. For D1 or key isolation, use standalone deployment. Both use a dedicated low-balance gas wallet, RPCs and the on-chain Collect Hub. Set rules and delays per network and token in the web admin. Never send an admin key, private key or seed phrase to the bot.
+**Sweeps.** Direct uses built-in public nodes. Delegated requires an independent read RPC per network. Both modes can operate without a Stapleport backend. Manual sweeps are the default. Add an [automatic sweep executor](merchant-sweep.md#english) later if needed. Quick stores on 0.6.0 support embedded execution. For D1 or key isolation, use standalone deployment. Both use a dedicated low-balance gas wallet, RPCs and the on-chain Collect Hub. Set rules and delays per network and token in the web admin. Never send an admin key, private key or seed phrase to the bot.
 
 ## 店主私聊提醒
 

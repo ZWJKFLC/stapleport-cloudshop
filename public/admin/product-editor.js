@@ -1,4 +1,5 @@
 import { api } from './api.js'
+import { deliveryNotice, digitalLabels, digitalPanel, digitalPayload, isDigital, validContent } from './digital.js'
 import { discardNotice, questionEditor, questionPayload } from './manual-fields.js'
 import { disabledTiers } from './promotions.js'
 import { saleEditor, stopsSale } from './sale.js'
@@ -31,7 +32,7 @@ import {
 import { progressArea, saveWithStock, stockInput, stockOf } from './stock.js'
 
 export const isManual = (item) => item.source === 'local' && item.fulfillment === 'manual'
-export const hasInventory = (item) => item.source === 'local' && !isManual(item)
+export const hasInventory = (item) => item.source === 'local' && (item.fulfillment == null || item.fulfillment === 'auto')
 export const inventoryLink = (item) =>
   link('库存', '#inventory/' + validId(item.id), 'box', 'button compact')
 
@@ -54,12 +55,14 @@ export function stockDisplayField(value = 'exact', onchange) {
 }
 
 export async function loadProductForEdit(item) {
-  if (!item.hasInstructions) return item
-  const { version, instructions } = await api('/products/' + validId(item.id) + '/instructions')
+  const paid = isDigital(item) && item.fulfillment === 'content'
+  if (!item.hasInstructions && !paid) return item
+  const { version, instructions, content } = await api('/products/' + validId(item.id) + '/instructions')
   if (!Number.isSafeInteger(version) || version !== item.version) throw new Problem('conflict')
-  if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000)
+  if (typeof instructions !== 'string' || (item.hasInstructions && !instructions.trim()) || instructions.length > 2000 ||
+    (paid && !validContent(content)))
     throw new Problem('unavailable')
-  return { ...item, instructions }
+  return { ...item, instructions, ...(paid && { content }) }
 }
 
 function integer(value, min, max) {
@@ -71,9 +74,8 @@ function integer(value, min, max) {
 
 export function productPayload(target, item) {
   const local = !item || item.source === 'local'
-  const mode = item ? (isManual(item) ? 'manual' : 'auto') : read(target, 'fulfillment')
-  if (mode !== 'manual' && mode !== 'auto') throw new Problem('bad_request')
-  const manual = mode === 'manual'
+  const mode = item ? (local ? item.fulfillment ?? 'auto' : 'auto') : read(target, 'fulfillment')
+  if (mode !== 'manual' && mode !== 'auto' && !digitalLabels.has(mode)) throw new Problem('bad_request')
   const product = {
     name: required(read(target, 'name')),
     category: read(target, 'category'),
@@ -83,7 +85,7 @@ export function productPayload(target, item) {
     group: read(target, 'group'),
     variant: read(target, 'variant'),
     rank: integer(read(target, 'rank') || '0', 0, 9999),
-    maxQuantity: local && !manual ? integer(read(target, 'maxQuantity'), 1, 10) : 1,
+    maxQuantity: local && mode === 'auto' ? integer(read(target, 'maxQuantity'), 1, 10) : 1,
     stockDisplay: read(target, 'stockDisplay'),
     seoTitle: read(target, 'seoTitle'),
     seoDescription: read(target, 'seoDescription'),
@@ -96,7 +98,9 @@ export function productPayload(target, item) {
     product.instructions = instructions
   if (item) product.id = validId(item.id)
   if (item?.version !== undefined) product.version = item.version
-  if (manual) {
+  if (digitalLabels.has(mode)) {
+    Object.assign(product, digitalPayload(target, item, mode))
+  } else if (mode === 'manual') {
     product.fulfillment = 'manual'
     Object.assign(product, questionPayload(target, item))
     const value = read(target, 'capacity')
@@ -115,10 +119,17 @@ export function productPayload(target, item) {
   return product
 }
 
-async function saveProduct(ctx, target, item, sale, manual, automatic) {
+async function saveProduct(ctx, target, item, sale, manual, automatic, digital) {
   const product = productPayload(target, item)
-  const notice = discardNotice(product, manual, automatic, target)
+  const draft = digital.get(product.fulfillment)
+  if (draft?.blocked(product.active))
+    throw new Problem(product.fulfillment === 'api' ? 'api_not_configured' : 'file_unavailable')
+  const file = draft?.selectedFile?.()
+  if (draft?.selectedFile && (file?.id ?? null) !== product.fileId) throw new Problem('file_unavailable')
+  const notice = discardNotice(product, manual, automatic, target, digital)
   if (notice && !(await decision('只保存当前交付设置？', notice, '继续保存'))) return
+  const change = deliveryNotice(item, product, file)
+  if (change && !(await decision('更改交付内容？', change, '确认更改', false))) return
   const discard = sale?.changed() ? '继续会放弃下方尚未保存的活动价修改。' : ''
   if (stopsSale(item, product.price)) {
     const detail = '零售价改为 ' + money(product.price) + ' 后，' + money(item.sale.price) + ' 的活动价将停用。' + discard
@@ -153,7 +164,7 @@ async function saveProduct(ctx, target, item, sale, manual, automatic) {
   )
     return
   const title = item ? '商品已更新' : product.active ? '商品已上架' : '商品已保存'
-  if (item ? hasInventory(item) : product.fulfillment !== 'manual')
+  if (item ? hasInventory(item) : !product.fulfillment)
     return saveWithStock(ctx, target, {
       stock: stockOf(target),
       share: !item,
@@ -284,7 +295,16 @@ function validateVariants(editor) {
 export function productEditor(ctx, item, source = '自有商品', upstream) {
   const automatic = (!item || hasInventory(item)) && automaticPanel(item)
   const manual = (!item || isManual(item)) && manualPanel(item)
-  const delivery = div('stack', upstream || automatic || manual)
+  const digital = new Map()
+  const save = submit(item ? '保存商品' : '创建商品')
+  const availability = toggle('上架销售', 'active', item?.active ?? true, '余量为 0 时买家无法下单。')
+  let update = () => {}
+  function choose(mode) {
+    if (!digitalLabels.has(mode)) return mode === 'manual' ? manual : automatic
+    if (!digital.has(mode)) digital.set(mode, digitalPanel(ctx, item, mode, () => update()))
+    return digital.get(mode).view
+  }
+  const delivery = div('stack', upstream || choose(item?.fulfillment))
   const quantity = automatic && el(
     'fieldset',
     {},
@@ -295,7 +315,7 @@ export function productEditor(ctx, item, source = '自有商品', upstream) {
   )
   const editor = form(
     'product',
-    (target) => saveProduct(ctx, target, item, sale, manual, automatic),
+    (target) => saveProduct(ctx, target, item, sale, manual, automatic, digital),
     panel(
       heading('商品资料', badge(source)),
       item?.migrationSku && hint(code('迁店 SKU ' + item.migrationSku)),
@@ -307,6 +327,7 @@ export function productEditor(ctx, item, source = '自有商品', upstream) {
           choices: [
             ['auto', '自动发卡'],
             ['manual', '人工交付'],
+            ...digitalLabels,
           ],
         },
         '创建后无法切换交付方式。',
@@ -323,22 +344,37 @@ export function productEditor(ctx, item, source = '自有商品', upstream) {
         button('限时活动价', 'coupon', () => sale.focus(), 'compact'),
         hint('修改零售价会停止已有活动，修改其他资料不影响活动。'),
       ),
-      field('商品说明', 'description', { value: item?.description, rows: 4, maxlength: 800 }),
-      toggle('上架销售', 'active', item?.active ?? true, '余量为 0 时买家无法下单。'),
+      field('商品说明', 'description', { value: item?.description, rows: 4, maxlength: 800 },
+        (!item || isDigital(item)) && '商品说明公开可见，请勿填写付费正文或其他私有资料。'),
+      availability,
     ),
     delivery,
     optionsPanel(ctx.data.products, item, quantity),
     automatic && progressArea(),
-    row(submit(item ? '保存商品' : '创建商品'), link('取消', '#products')),
+    row(save, link('取消', '#products')),
   )
+  const option = !item && control(editor, 'fulfillment')
+  const active = control(editor, 'active')
+  update = () => {
+    const draft = digital.get(item ? item.fulfillment : option.value)
+    availability.querySelector('small').textContent = draft
+      ? '不限量，每单 1 份。买家需单独下单。' : '余量为 0 时买家无法下单。'
+    save.disabled = !!draft?.blocked(active.checked)
+    if (option) option.disabled = !!draft?.writing?.()
+  }
+  active.addEventListener('change', update)
+  editor.addEventListener('input', () => {
+    if (digital.size) ctx.markChanged?.(true)
+  })
   if (!item) {
-    control(editor, 'fulfillment').addEventListener('change', (event) => {
-      const byHand = event.target.value === 'manual'
-      delivery.replaceChildren(byHand ? manual : automatic)
-      quantity.hidden = byHand
-      quantity.disabled = byHand
+    option.addEventListener('change', () => {
+      delivery.replaceChildren(choose(option.value))
+      quantity.hidden = option.value !== 'auto'
+      quantity.disabled = quantity.hidden
+      update()
     })
   }
+  update()
   validateVariants(editor)
   const sale = item?.source === 'local' ? saleEditor(ctx, item, editor) : null
   return div(

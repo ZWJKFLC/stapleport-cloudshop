@@ -7,9 +7,12 @@ import { collectionHold, settlement, parseCursor } from './settlement.js'
 import { dealers } from './peer.js'
 import { BASKET, basketItems, isBasket } from './basket.js'
 import { orderOptions } from './delivery.js'
+import { readPrivateText } from './digital-products.js'
+import { apiReady } from './digital-api.js'
 import { promotionDetails } from './promotions.js'
 
 export function canDeliver(row) {
+  if (row.digital_kind) return false
   if (row.origin === 'local') return !isBasket(row) && row.state === 'paid' && row.verified != null && row.qty === 1
   return (
     row.state === 'review' &&
@@ -69,8 +72,9 @@ function summary(ctx, row) {
     createdAt: row.created,
     ticketStatus: row.ticket,
     source: row.origin,
-    ...(row.manual && { fulfillment: 'manual' }),
-    ...(canDeliver(row) && row.created + WEEK <= nowOf(ctx) && { deliveryExpired: true }),
+    ...(row.manual && { fulfillment: row.digital_kind ?? 'manual' }),
+    ...(row.api_status && { apiStatus: row.api_status }),
+    ...((row.digital_kind || canDeliver(row)) && row.created + WEEK <= nowOf(ctx) && { deliveryExpired: true }),
     ...(row.variant && { variant: row.variant }),
     settlement: settlement(row),
   }
@@ -132,7 +136,10 @@ export async function buyerView(ctx, row) {
 const filters = new Map([
   ['all', '1'],
   ['review', `state='review'`],
-  ['manual', `origin='local' AND state='paid' AND verified IS NOT NULL`],
+  ['manual', `origin='local' AND state='paid' AND verified IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM digital_orders WHERE order_id=orders.id)`],
+  ['api', `origin='local' AND state='paid' AND verified IS NOT NULL
+    AND EXISTS (SELECT 1 FROM digital_api_jobs WHERE order_id=orders.id)`],
   ['tickets', `ticket IS NOT NULL`],
   ['pending', `state IN ('creating','pending','partial','confirming','paid','procuring')`],
 ])
@@ -157,6 +164,8 @@ export async function orders(ctx, params = new URLSearchParams()) {
       CASE WHEN origin='local' AND product IS NULL THEN
         (SELECT sum(qty) FROM cart_lines c WHERE c.order_id=orders.id) END AS units,
       EXISTS (SELECT 1 FROM manual_orders m WHERE m.order_id=orders.id) AS manual,
+      (SELECT kind FROM digital_orders d WHERE d.order_id=orders.id) AS digital_kind,
+      (SELECT status FROM digital_api_jobs j WHERE j.order_id=orders.id) AS api_status,
       (SELECT x.variant FROM order_options x WHERE x.order_id=orders.id) AS variant
     FROM orders
     WHERE ${where.join(' AND ')} ORDER BY created DESC,id DESC LIMIT 61`,
@@ -169,7 +178,9 @@ export async function orders(ctx, params = new URLSearchParams()) {
 }
 
 export async function byId(ctx, id) {
-  const row = await one(ctx.db, 'SELECT * FROM orders WHERE id=?', safeId(id))
+  const row = await one(ctx.db,
+    'SELECT *, (SELECT kind FROM digital_orders WHERE order_id=orders.id) AS digital_kind FROM orders WHERE id=?',
+    safeId(id))
   requireThat(row, 404, 'not_found')
   return row
 }
@@ -207,13 +218,14 @@ export async function detail(ctx, row) {
 export async function productInstructions(ctx, id) {
   const row = await one(
     ctx.db,
-    `SELECT p.updated AS version,x.instructions FROM products p
-     LEFT JOIN product_options x ON x.product=p.id WHERE p.id=?`,
+    `SELECT p.updated AS version,x.instructions,d.body FROM products p
+     LEFT JOIN product_options x ON x.product=p.id LEFT JOIN digital_products d ON d.product=p.id WHERE p.id=?`,
     safeId(id),
   )
   requireThat(row, 404, 'not_found')
   return {
     version: row.version,
+    ...(row.body && { content: await readPrivateText(ctx, id, row.body) }),
     instructions: row.instructions === null ? '' : await unseal(ctx, 'instructions:' + id, row.instructions),
   }
 }
@@ -222,13 +234,17 @@ export async function dashboard(ctx) {
   const totals = await one(
     ctx.db,
     `SELECT CAST(sales AS TEXT) AS sales,CAST(unswept AS TEXT) AS us,dust,review,delivered,pending,tickets,
-      (SELECT count(*) FROM orders WHERE origin='local' AND state='paid' AND verified IS NOT NULL) AS manual
+      (SELECT count(*) FROM orders WHERE origin='local' AND state='paid' AND verified IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM digital_orders WHERE order_id=orders.id)) AS manual,
+      (SELECT count(*) FROM orders WHERE origin='local' AND state='paid' AND verified IS NOT NULL
+       AND EXISTS (SELECT 1 FROM digital_api_jobs WHERE order_id=orders.id)) AS api
       FROM totals WHERE id=1`,
   )
   const shop = await getShop(ctx, true)
   return {
     ...marketSettings(ctx, shop),
     retailMinimum: amount(ctx.minRetail),
+    deliveryApiReady: apiReady(ctx),
     rpcConfigured: rpcConfigured(ctx),
     shop,
     products: await listProducts(ctx, true),
@@ -241,6 +257,7 @@ export async function dashboard(ctx) {
       delivered: totals.delivered,
       pending: totals.pending,
       manual: totals.manual,
+      api: totals.api,
       review: totals.review,
       openTickets: totals.tickets,
     },

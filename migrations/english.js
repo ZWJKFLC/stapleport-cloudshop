@@ -2,6 +2,12 @@ const retire = (id) => `BEGIN
   UPDATE product_english SET stale=1,revision=revision+1 WHERE product=${id} AND stale=0;
 END`
 
+export const digitalEnglishSchema = [
+  `CREATE TRIGGER IF NOT EXISTS review_english_requirements AFTER UPDATE OF prompt,fields ON manual_products
+    WHEN NEW.prompt IS NOT OLD.prompt OR NEW.fields IS NOT OLD.fields
+    ${retire('NEW.product')}`,
+]
+
 export const englishSchema = [
   `CREATE TABLE IF NOT EXISTS product_english (
     product TEXT PRIMARY KEY REFERENCES products(id),

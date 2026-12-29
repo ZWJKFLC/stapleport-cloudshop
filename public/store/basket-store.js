@@ -12,7 +12,7 @@ export function eligible(product) {
   return (
     product?.basket === true &&
     validBasketId(product.id) &&
-    product.fulfillment !== 'manual' &&
+    (product.fulfillment === undefined || product.fulfillment === 'auto') &&
     !product.prompt &&
     Number.isSafeInteger(product.version) &&
     product.version >= 0

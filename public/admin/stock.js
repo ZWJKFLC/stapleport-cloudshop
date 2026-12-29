@@ -1,4 +1,5 @@
 import { api } from './api.js'
+import { apiBlocked, isDigital } from './digital.js'
 import { Problem, parseCodes, sendBatches, validId, validateCodes, message } from './values.js'
 import {
   banner,
@@ -173,17 +174,20 @@ export async function saveWithStock(ctx, target, { stock, create, id, share, act
   }
 }
 
-export function receiptPanel(info, { shop, products }) {
+export function receiptPanel(info, { shop, products, deliveryApiReady }) {
   const id = validId(info.id)
   const item = products.find((product) => product.id === id && product.source === 'local')
   if (!item) return banner('商品已保存，请刷新列表核对商品状态。')
   const manual = item.fulfillment === 'manual'
-  const available = (manual && item.stock === null) || (Number.isSafeInteger(item.stock) && item.stock > 0)
+  const available = isDigital(item) || (manual && item.stock === null) || (Number.isSafeInteger(item.stock) && item.stock > 0)
   const edit = '#products/' + id
   const actions = row()
   let note
   let href
-  if (!available) {
+  if (apiBlocked(item, deliveryApiReady === true)) {
+    note = '交付接口暂不可用。请先核对设置，再分享商品。'
+    actions.append(link('核对 API 设置', edit, 'edit', 'button primary'))
+  } else if (!available) {
     note = manual ? '剩余可接单量为零，买家暂时无法下单。' : '暂无可售卡密，补货后才能接单。'
     actions.append(manual
       ? link('调整接单量', edit, 'edit', 'button primary')
@@ -197,7 +201,7 @@ export function receiptPanel(info, { shop, products }) {
   } else {
     href = '/p/' + id
     actions.append(storefront('查看商品', href, 'button primary'))
-    if (!manual) actions.append(link('继续补货', edit + '/stock', 'upload'))
+    if (!manual && !isDigital(item)) actions.append(link('继续补货', edit + '/stock', 'upload'))
   }
   const saved = info.opened ? '店铺已开通，商品已保存' : '商品已保存'
   const container = panel(

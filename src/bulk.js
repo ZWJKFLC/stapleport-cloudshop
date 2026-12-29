@@ -1,5 +1,6 @@
 import { integer, retailPrice, nowOf, requireThat, safeId, sql, text } from './basic.js'
 import { stockDisplayMode } from './retail.js'
+import { apiReady, apiTarget } from './digital-api.js'
 
 const operations = {
   publish: { condition: "p.active=0 AND (p.stock IS NULL OR p.stock>0) AND p.stock_issue IS NULL", change: 'active=1' },
@@ -41,17 +42,21 @@ export async function bulkProducts(ctx, data) {
   }
   const { change, condition } = operations[action]
   const rows = JSON.stringify(plan)
+  const publishing = action === 'publish'
+  const allowed = publishing
+    ? " AND NOT EXISTS(SELECT 1 FROM digital_products d WHERE d.product=p.id AND d.kind='api' AND d.api_target IS NOT ?)"
+    : ''
   const update = sql(
     ctx.db,
     `WITH edits AS MATERIALIZED (
       SELECT p.id AS pid,json_extract(j.value,'$[2]') AS next_price
       FROM json_each(?) j CROSS JOIN products p
-      WHERE p.id=json_extract(j.value,'$[0]') AND p.updated=json_extract(j.value,'$[1]') AND ${condition}
+      WHERE p.id=json_extract(j.value,'$[0]') AND p.updated=json_extract(j.value,'$[1]') AND ${condition}${allowed}
     )
     UPDATE products SET ${change ? change + ',' : ''}updated=max(products.updated+1,?)
     FROM edits WHERE products.id=edits.pid AND (SELECT count(*) FROM edits)=?
     RETURNING id`,
-    rows, ...args, nowOf(ctx), plan.length,
+    rows, ...(publishing ? [apiReady(ctx) ? await apiTarget(ctx) : null] : []), ...args, nowOf(ctx), plan.length,
   )
   const changed = action === 'stockDisplay'
     ? (await ctx.db.batch([update, stockOptions(ctx.db, data.stockDisplay, rows, plan.length)]))[1]

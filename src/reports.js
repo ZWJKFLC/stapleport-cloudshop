@@ -22,7 +22,7 @@ export const states = new Map([
   ['expired', '已过期'],
   ['review', '待复核'],
 ])
-const manual = 'EXISTS (SELECT 1 FROM manual_orders WHERE order_id=o.id)'
+const manual = '(EXISTS (SELECT 1 FROM manual_orders WHERE order_id=o.id) AND d.order_id IS NULL)'
 const vip = '@VIP'
 const memberCoupon = "o.coupon GLOB '!*'"
 const day = (ms) => new Date(ms + zone).toISOString().slice(0, 10)
@@ -50,7 +50,7 @@ async function options(ctx, params, code) {
   const market = params.get('market')
   requireThat(market === null || marketCatalog.some((item) => item.id === market))
   requireThat(product === null || /^p_[a-f0-9]{32}$/.test(product))
-  requireThat(states.has(status) || ['all', 'verified', 'manual'].includes(status))
+  requireThat(states.has(status) || ['all', 'verified', 'manual', 'api'].includes(status))
   const cursor = params.has('cursor') ? parseCursor(params.get('cursor')) : null
   if (cursor) requireThat(/^o_[a-f0-9]{32}$/.test(cursor[1]))
   const coupon = code == null || code === vip ? code : couponCode(code)
@@ -88,6 +88,8 @@ async function readOrders(db, { filters, start, end, cursor, coupon, marketSchem
   }
   if (filters.status === 'manual')
     clauses.push("o.origin='local'", "o.state='paid'", 'o.verified IS NOT NULL', manual)
+  else if (filters.status === 'api')
+    clauses.push("o.origin='local'", "o.state='paid'", 'o.verified IS NOT NULL', "d.kind='api'")
   else if (filters.status === 'verified') clauses.push('o.verified IS NOT NULL')
   else if (filters.status !== 'all') {
     clauses.push('o.state=?')
@@ -101,7 +103,7 @@ async function readOrders(db, { filters, start, end, cursor, coupon, marketSchem
     `EXISTS(SELECT 1 FROM app_meta WHERE id=1 AND version>=${marketVersion}) AS market_migrated`
   const statement = `SELECT ${market},${margin}o.id,o.created,o.verified,o.product,o.name,o.state,o.qty,o.origin,
     CAST(o.price AS TEXT) AS price,CAST(o.discount AS TEXT) AS discount,CAST(o.amount AS TEXT) AS amount,
-    o.received,o.swept,o.net,o.cost,o.currency,${manual} AS manual,x.group_name,x.variant,
+    o.received,o.swept,o.net,o.cost,o.currency,${manual} AS manual,d.kind AS digital_kind,x.group_name,x.variant,
     CASE WHEN ${memberCoupon} THEN '${vip}' ELSE o.coupon END AS coupon,
     CAST(p.tier_discount AS TEXT) AS tier_discount,CAST(p.coupon_discount AS TEXT) AS coupon_discount,
     CASE WHEN o.product IS NULL THEN (
@@ -111,6 +113,7 @@ async function readOrders(db, { filters, start, end, cursor, coupon, marketSchem
       )) FROM cart_lines c WHERE c.order_id=o.id
     ) END AS cart
     FROM orders o ${joins} LEFT JOIN order_options x ON x.order_id=o.id
+    LEFT JOIN digital_orders d ON d.order_id=o.id
     LEFT JOIN order_promotions p ON p.order_id=o.id WHERE ${clauses.join(' AND ')}
     ORDER BY o.created DESC,o.id DESC LIMIT ${(csv ? csvSize : maxRows) + 1}`
   const rows = await all(db, statement, ...args)
@@ -187,6 +190,7 @@ function detail(record) {
     group: row.group_name,
     variant: row.variant,
     source: row.origin,
+    ...(row.digital_kind && { fulfillment: row.digital_kind }),
     manual: !!row.manual,
     manualPending: pending(row),
     state: row.state,
@@ -225,6 +229,7 @@ function count(values, row, item = row) {
   values.sales += BigInt(item.amount)
   if (row.state === 'delivered') values.delivered++
   if (pending(row)) values.manualPending++
+  if (row.digital_kind === 'api' && row.state === 'paid') values.apiPending = (values.apiPending || 0) + 1
 }
 
 const format = (values) => ({ ...values, sales: amount(values.sales) })
@@ -389,6 +394,7 @@ export function csvCell(value) {
 }
 
 export const timestamp = (ms) => ms == null ? '' : new Date(ms + zone).toISOString().slice(0, -1).replace('T', ' ')
+const digital = { file: '文件下载', content: '付费内容', api: '接口交付' }
 const sources = { local: '自有库存', peer: '供货店', dujiao: 'Dujiao-Next' }
 const settlements = { unpaid: '尚未核收', unswept: '待归集', partial: '部分归集', swept: '已归集' }
 const columns = (multi) => [
@@ -406,7 +412,8 @@ function csvLine(record) {
   const { market } = row
   return [
     row.id, timestamp(row.createdAt), timestamp(row.verifiedAt), row.productId, row.name, row.group, row.variant,
-    row.manual ? '人工交付' : sources[row.source], row.manualPending ? '待人工交付' : states.get(row.state),
+    row.manual ? '人工交付' : digital[row.fulfillment] ?? sources[row.source],
+    row.manualPending ? '待人工交付' : row.fulfillment === 'api' && row.state === 'paid' ? '接口待处理' : states.get(row.state),
     row.quantity, row.price, row.discount, row.tierDiscount, row.coupon === vip ? '会员折扣' : row.coupon, row.couponDiscount,
     row.amount, ...(market ? [market.network, market.chainId, market.symbol, market.token, market.decimals] : []),
     row.received, row.sales, settlements[row.settlement], row.swept, ...(market ? [row.unswept] : []),
