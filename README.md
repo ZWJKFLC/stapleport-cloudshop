@@ -3,6 +3,10 @@
 先[部署店铺](https://github.com/ZWJKFLC/stapleport-cloudshop)，再到店铺后台的「商家自动归集」核对项目名和收款地址。
 本分支仅部署独立归集执行器。请勿用来更新店铺。已有独立执行器请保留原项目。切勿与内置执行器同时运行，切换前先暂停归集并核对待确认交易。
 
+独立归集配置问题请优先[发邮件至 agent@stapleport.com](mailto:agent@stapleport.com)。请勿发送私钥或助记词。
+
+For help setting up the sweep executor, [email agent@stapleport.com](mailto:agent@stapleport.com) first. Never send private keys or recovery phrases.
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/sweep)
 
 1. 选择同一个 Cloudflare 账号，勾选私有仓库，项目名填写店铺 Worker 名加 `-sweep`，例如 `my-shop-sweep`。
@@ -22,6 +26,10 @@ On the same Cloudflare account, create a private copy named after the existing s
 **网页店只需填写一次 EVM 公开收款地址 `SHOP_TREASURY`。** 部署一个应用，认领店铺并备份管理钥匙，再选[收款方案](#三种收款方案)。直连与委托默认手动归集，开店后可按需启用[内置自动归集执行器](docs/merchant-sweep.md#内置自动归集执行器)或独立部署。
 
 **A web store needs just one public EVM payout address in `SHOP_TREASURY`.** Deploy one app, claim it, back up the admin key and choose a payment mode. Direct and Delegated start with manual sweeps. You can add [automatic sweeps](docs/merchant-sweep.md#english) later, either in the shop or in a separate deployment.
+
+开店或测试收款遇到问题，请优先[发邮件至 agent@stapleport.com](mailto:agent@stapleport.com)，注明 CloudShop 版本和部署方式。请勿发送管理钥匙或顾客信息。
+
+For setup or test payment help, [email agent@stapleport.com](mailto:agent@stapleport.com) first. Include your CloudShop version and deployment method. Keep admin keys and customer data private.
 
 > **一份商品可以重复交付。** CloudShop 0.6.0 支持[付费下载、付费正文和 API 交付](docs/digital.md)，也保留原有的逐单发码。文件和正文使用店铺自己的数据库。API 商品需要商家提供接收服务。旧店请先[备份并验证升级](docs/migration.md#原店升级)。
 >
