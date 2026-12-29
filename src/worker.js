@@ -23,6 +23,8 @@ export class ShopStore extends DurableObject {
       SHOP_VAULT: env.SHOP_VAULT,
       TELEGRAM_BOT_TOKEN: env.TELEGRAM_BOT_TOKEN,
       SHOP_TREASURY: env.SHOP_TREASURY,
+      SHOP_FULFILLMENT_URL: env.SHOP_FULFILLMENT_URL,
+      SHOP_FULFILLMENT_SECRET: env.SHOP_FULFILLMENT_SECRET,
       SHOP_RPC_URL: env.SHOP_RPC_URL,
       SHOP_RPC_URL_1: env.SHOP_RPC_URL_1,
       SHOP_RPC_URL_8453: env.SHOP_RPC_URL_8453,
@@ -55,6 +57,8 @@ export class ShopStore extends DurableObject {
       env.SHOP_RPC_URL_1 = this.env.SHOP_RPC_URL_1
       env.SHOP_RPC_URL_8453 = this.env.SHOP_RPC_URL_8453
       env.SHOP_RPC_URL_42161 = this.env.SHOP_RPC_URL_42161
+      env.SHOP_FULFILLMENT_URL = this.env.SHOP_FULFILLMENT_URL
+      env.SHOP_FULFILLMENT_SECRET = this.env.SHOP_FULFILLMENT_SECRET
     }
     if (!demo && (await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + minute)

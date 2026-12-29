@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { isManual } from './product-editor.js'
+import { apiHasQuestions, digitalLabels, isDigital } from './digital.js'
 import { Problem } from './values.js'
 import {
   badge, banner, button, code, div, el, empty, field, fieldError, form, heading, hint, icon,
@@ -41,7 +42,8 @@ function entry({ product, item, state }) {
     'article', { class: 'record english-item' },
     div('tight',
       row(label(el('bdi', {}, titleOf(product))), !product.active && badge('已下架')),
-      hint([product.source === 'local' ? '自有库存' : '上游供货', product.category, product.group].filter(Boolean).join(' · ')),
+      hint([isDigital(product) ? digitalLabels.get(product.fulfillment) : product.source === 'local' ? '自有库存' : '上游供货',
+        product.category, product.group].filter(Boolean).join(' · ')),
       hint(code(product.id)),
     ),
     div('tight', row(stateBadge(state)), item && el('bdi', { lang: 'en' }, titleOf(item))),
@@ -51,7 +53,7 @@ function entry({ product, item, state }) {
 
 function directory(products, translations) {
   if (!products.length) return panel(
-    empty('box', '暂无可翻译的商品', '请先添加自动发卡商品或导入上游商品。', link('管理商品', '#products', 'box')),
+    empty('box', '暂无可翻译的商品', '请先添加支持英文页的商品或导入上游商品。', link('管理商品', '#products', 'box')),
   )
   const rows = products.map((product) => {
     const item = translations.get(product.id)
@@ -171,6 +173,7 @@ function editor(ctx, product, item) {
     panel(
       heading(el('span', { class: 'row' }, '对照原文', status), link('编辑原商品', '#products/' + product.id, 'edit', 'button compact')),
       row(hint(code(product.id)), product.group && hint('规格组沿用「' + product.group + '」')),
+      isDigital(product) && hint('译文仅用于公开商品页，实际交付内容沿用原商品。请勿在译文中填写付费正文或私有资料。'),
       item?.stale && banner('原商品资料已变更，英文页暂不公开。请对照当前原文复核译文后重新发布。'),
       !product.active && banner('原商品已下架。启用译文后，英文页会在商品重新上架时公开。', 'neutral'),
       div('records', pairs),
@@ -233,7 +236,7 @@ function editor(ctx, product, item) {
 export async function englishPage(ctx) {
   const back = link('返回搜索展示', '#discovery', 'back')
   if (ctx.demo) return titleBar('英文商品页', '演示店不开放译文编辑。', back)
-  const products = ctx.data.products.filter((product) => !isManual(product))
+  const products = ctx.data.products.filter((product) => !isManual(product) && !apiHasQuestions(product))
   const { items } = await api('/english')
   if (!Array.isArray(items) || products.some((product) => !idPattern.test(product.id) || !Number.isSafeInteger(product.version)))
     throw new Problem('unavailable')
@@ -250,13 +253,13 @@ export async function englishPage(ctx) {
   if (target != null) {
     const product = products.find(({ id }) => id === target)
     if (!product) return stack(
-      titleBar('英文商品页', '商品不存在或属于人工交付商品。', link('返回商品列表', route, 'back')),
+      titleBar('英文商品页', '商品不存在，或属于人工交付、有买家需求的 API 商品。', link('返回商品列表', route, 'back')),
     )
     return editor(ctx, product, translations.get(target))
   }
   const live = products.some((product) => stateOf(product, translations.get(product.id)) === 'live')
   return stack(
-    titleBar('英文商品页', '为自有自动发卡和上游供货商品填写英文译文，按规格独立发布。',
+    titleBar('英文商品页', '按规格独立发布译文。人工交付和设有买家需求的 API 商品暂不支持英文页。',
       row(back, live && storefront('查看英文首页', '/en/'))),
     directory(products, translations),
   )

@@ -1,5 +1,5 @@
 import { safeId } from './basic.js'
-import { brand, card, escapeHtml, safeText, shopEntity } from './search-catalog.js'
+import { brand, card, digitalProperty, escapeHtml, safeText, shopEntity } from './search-catalog.js'
 
 const chinese = {
   home: '/',
@@ -125,11 +125,13 @@ export function articleMetadata(origin, shop, entry, product) {
   const copy = copyFor(shop.locale === 'en')
   const schema = articleSchema(origin, copy, entry)
   if (product) {
+    const method = digitalProperty(product, shop)
     schema.about = {
       '@type': 'Product',
       sku: product.id,
       name: product.name,
       url: origin + copy.home + 'p/' + safeId(product.id),
+      ...(method && { additionalProperty: [method] }),
     }
   }
   return {

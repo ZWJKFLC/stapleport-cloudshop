@@ -1,4 +1,5 @@
 import { modeNames, money } from './values.js'
+import { apiBlocked } from './digital.js'
 import {
   badge,
   banner,
@@ -33,6 +34,7 @@ function stat(iconName, text, count, path, warn = false) {
 }
 
 function inventoryAction(item) {
+  if (apiBlocked(item)) return '核对交付接口'
   if (item.fulfillment === 'manual') return '调整接单量'
   return item.source === 'local' ? '补充库存' : '查看货源'
 }
@@ -93,7 +95,7 @@ export function overview(ctx) {
                 },
                 div('tight', label(item.name), hint(inventoryAction(item))),
                 badge(
-                  stockState(item) === 'blocked'
+                  apiBlocked(item) ? '接口待确认' : stockState(item) === 'blocked'
                     ? '上游异常'
                     : item.stock
                       ? '剩 ' + item.stock + ' 件'
@@ -108,7 +110,7 @@ export function overview(ctx) {
         : empty(
             'box',
             '尚未上架商品',
-            '从自有库存或供应商目录开始。',
+            '添加自有商品，或从供应商目录选品。',
             !launch && link('添加商品', '#products/new', 'plus'),
           ),
   )
@@ -130,6 +132,13 @@ export function overview(ctx) {
         row(
           stats.manual + ' 笔订单已核收，待人工交付。',
           link('处理订单', '#orders?filter=manual', 'arrow', 'text-link'),
+        ),
+      ),
+    stats.api > 0 &&
+      banner(
+        row(
+          '接口待处理 ' + stats.api + ' 笔，请核对交付结果。',
+          link('查看接口订单', '#orders?filter=api', 'arrow', 'text-link'),
         ),
       ),
     el(

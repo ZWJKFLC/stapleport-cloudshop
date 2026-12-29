@@ -2,7 +2,7 @@
 
 [English](#english) · [验款与交付](payment.md) · [归集与核账](sweep.md) · [升级前检查](migration.md) · [API](api.md)
 
-CloudShop 0.5.0 提供四条网络的七种付款选项。**只收 BSC USDT 可跳过本页的开通步骤。** 本店无需为每条链另建 Worker、数据库或机器人。
+CloudShop 0.6.0 提供四条网络的七种付款选项。**只收 BSC USDT 可跳过本页的开通步骤。** 本店无需为每条链另建 Worker、数据库或机器人。
 
 **收款方案和付款资产分开选。** 新店先选[钱包直连、自托管或第三方委托、官方托管](payment.md#选择收款方式)之一。没有预选方案。增加网络或代币不会开通自动归集，也不会授予扣费权限。
 
@@ -70,7 +70,7 @@ Arbitrum One 的 USD₮0 在接口中使用 USDT 符号。请按界面给出的�
 
 ## English
 
-CloudShop 0.5.0 offers seven payment options across four networks. New stores accept BSC USDT by default. You can keep that setting without enabling any other network. Each new store must first choose [Direct, Delegated or Hosted](payment.md#modes-rpcs-and-checks). No mode is preselected. Adding a token or network grants no debit authority and does not start merchant-run sweeps.
+CloudShop 0.6.0 offers seven payment options across four networks. New stores accept BSC USDT by default. You can keep that setting without enabling any other network. Each new store must first choose [Direct, Delegated or Hosted](payment.md#modes-rpcs-and-checks). No mode is preselected. Adding a token or network grants no debit authority and does not start merchant-run sweeps.
 
 1. Back up the store and verify control of the same receiving address on each network. Check token contracts, deposit minimums and support for contract transfers, especially with exchanges or smart wallets.
 2. New stores start on v3. Existing v2 stores retain the 1 USDT retail floor until the owner explicitly enables 0.1 USDT in settings. Supplier top-ups still start at 1 USDT.

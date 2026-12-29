@@ -1,10 +1,12 @@
 # 用 Cloudflare 部署自己的数字商店
 
-**网页店只填一次 EVM 公开收款地址 `SHOP_TREASURY`。** 一个应用即可开店，默认只收 BSC USDT，零售底价 0.1 USDT。下方按钮跟随 `web` 和 `main` 公开分支。要固定使用 [CloudShop v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0)，请按[源码快捷部署](#源码快捷部署)操作，已有店铺先读[原店升级](migration.md#原店升级)。
+**网页店只填一次 EVM 公开收款地址 `SHOP_TREASURY`。** 一个应用即可开店，默认只收 BSC USDT，零售底价 0.1 USDT。下方按钮跟随 `web` 和 `main` 公开分支。要固定使用 [CloudShop v0.6.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.6.0)，请按[源码快捷部署](#源码快捷部署)操作，已有店铺先读[原店升级](migration.md#原店升级)。
+
+**0.6.0 数字交付**。使用上方版本的[源码快捷部署](#源码快捷部署)或下方新店按钮即可上架[文件、付费内容和 API 商品](digital.md)。文件与正文使用本店已有的 SQLite Durable Object，API 交付需要[独立接收服务](digital-api.md)。
 
 **新店须自行选择收款方案。** 认领并备份管理钥匙后，在后台选钱包直连、自托管或第三方委托、官方托管。直连和委托默认手动归集，开店后可选[内置或独立部署自动归集执行器](merchant-sweep.md)。已有店铺保留原方案。
 
-**Deploy one app with just one public EVM payout address in `SHOP_TREASURY`.** New stores start with BSC USDT and a 0.1 USDT retail minimum. The buttons follow the public `web` and `main` branches. To pin [CloudShop v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0), follow the [source instructions](#quick-deployment-from-source). For an existing store, follow the [upgrade guide](migration.md#upgrading-an-existing-store).
+**Deploy one app with just one public EVM payout address in `SHOP_TREASURY`.** New stores start with BSC USDT and a 0.1 USDT retail minimum. The buttons follow the public `web` and `main` branches. To pin [CloudShop v0.6.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.6.0), follow the [source instructions](#quick-deployment-from-source). For an existing store, follow the [upgrade guide](migration.md#upgrading-an-existing-store).
 
 **Choose a payment mode after claiming your store and backing up the admin key.** Select Direct, Delegated or Hosted. Direct and Delegated start with manual sweeps and support an optional [embedded or standalone sweep executor](merchant-sweep.md#english) after opening. Existing stores keep their payment mode.
 
@@ -47,7 +49,7 @@ Both forms use the same shop code. Use `web` for the address alone or `main` to 
 | `SHOP_TREASURY` | 两个入口都必填。填完整的 EVM 公开收款地址 `0x…`，用 Data Studio 认领。若希望新店首次可用本人钱包认领，给完整地址加上小写前缀 `eoa:`，即 `eoa:0x…` |
 | `TELEGRAM_BOT_TOKEN` | 仅第二个入口必填。填 BotFather 给本店专用机器人的完整 Token，或填小写 `skip`。从源码部署可以省略此项 |
 
-**0.4.0 的 Workers Free 部署记录。** 2026-12-28，在已连接 GitHub 的免费账号用 0.4.0 网页入口新建私有副本，只填收款地址。用空钱包认领，备份管理钥匙后重登，选择直连，再从后台[独立部署自动归集执行器](merchant-sweep.md#独立部署自动归集执行器)。两次部署都保留默认构建和部署命令，未勾选预览构建。未用主网资金。该次验证未覆盖 0.5.0。普通地址的认领码在本机验证，Telegram 入口的免费账号部署记录来自 0.2.0。
+**0.4.0 的 Workers Free 部署记录。** 2026-12-28，在已连接 GitHub 的免费账号用 0.4.0 网页入口新建私有副本，只填收款地址。用空钱包认领，备份管理钥匙后重登，选择直连，再从后台[独立部署自动归集执行器](merchant-sweep.md#独立部署自动归集执行器)。两次部署都保留默认构建和部署命令，未勾选预览构建。未用主网资金。该次验证仅覆盖 0.4.0。普通地址的认领码在本机验证，Telegram 入口的免费账号部署记录来自 0.2.0。
 
 首次发布后，若 `workers.dev` 短暂显示 404 或后台一直显示加载提示，先确认构建已成功、访问的是新 Worker 的正式网址。等几十秒再点「重新打开后台」或刷新，无需重复建店。若一直打不开，请检查该 Worker 的「设置 → 域和路由」及构建日志。
 
@@ -99,7 +101,7 @@ Both forms use the same shop code. Use `web` for the address alone or `main` to 
 
 使用与目标版本匹配的源码，可用 Wrangler 直接创建新店，无需公开仓库。内置自动归集从 [v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0) 开始提供，[旧版 0.4.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0) 仅支持独立部署自动归集执行器。已有店铺请走[原店升级](migration.md#原店升级)。进入有 `package.json` 和 `wrangler.jsonc` 的目录，使用 Node.js 22.13 或更高版本，建议 Node 24。
 
-1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。保留 `SHOP_STORE` → `ShopStore`、`SHOP_VAULT` → `ShopVault` 和原迁移 `v1`。0.5.0 还需保留 `SWEEP_ENGINE` → `SweepExecutor` 和新增迁移 `v2`。这三个 SQLite Durable Object 类同属一个应用。迁移标签与店铺数据库的 `app_meta.version` 各自独立。保存这份配置供日后升级使用。
+1. 在 `wrangler.jsonc` 把最上面的 `name` 改成账号里尚未使用的 Worker 名称。保留 `SHOP_STORE` → `ShopStore`、`SHOP_VAULT` → `ShopVault` 和原迁移 `v1`。0.6.0 还需保留 `SWEEP_ENGINE` → `SweepExecutor` 和新增迁移 `v2`。这三个 SQLite Durable Object 类同属一个应用。迁移标签与店铺数据库的 `app_meta.version` 各自独立。保存这份配置供日后升级使用。
 2. 依次运行下面的命令。登录时在浏览器核对 Cloudflare 账号。若提示覆盖已有 Worker，请先停止并检查名称。
 
 ```sh
@@ -145,11 +147,13 @@ UPDATE shop_activation SET activation_code='claim_'||lower(hex(randomblob(32))) 
 
 ## English quick start
 
+**Digital delivery in 0.6.0.** Use the deployment buttons or the [source instructions](#quick-deployment-from-source). [Files and paid text](digital.md#english) use the existing SQLite Durable Object. [API fulfillment](digital-api.md#english) needs a separate receiver.
+
 [Try CloudShop](https://shop.stapleport.com/guide/cloudflare/en/#quick-start) without an account or a wallet. The demo creates no orders and accepts no payments.
 
 The [web store form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) needs only a public EVM address that accepts BSC USDT. The [Telegram or demo form](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) also requires a dedicated [BotFather](https://t.me/BotFather) token or lowercase `skip`. To deploy a read-only demo, enter `demo` in both fields of the second form. The one-field form does not accept `demo`.
 
-**Workers Free deployment record for 0.4.0.** On 2026-12-28, we created a private 0.4.0 web store with GitHub already connected. The only store secret was the payout address. We claimed it with an empty wallet, backed up the admin key, selected Direct, signed back in and deployed a [standalone sweep executor](merchant-sweep.md#standalone-sweep-executor) from the dashboard. Both projects used the default build and deploy commands with preview builds disabled. No mainnet funds were used. This check did not cover 0.5.0. We tested the plain-address claim code locally and the Telegram deployment on Workers Free with 0.2.0.
+**Workers Free deployment record for 0.4.0.** On 2026-12-28, we created a private 0.4.0 web store with GitHub already connected. The only store secret was the payout address. We claimed it with an empty wallet, backed up the admin key, selected Direct, signed back in and deployed a [standalone sweep executor](merchant-sweep.md#standalone-sweep-executor) from the dashboard. Both projects used the default build and deploy commands with preview builds disabled. No mainnet funds were used. This check covered 0.4.0 only. We tested the plain-address claim code locally and the Telegram deployment on Workers Free with 0.2.0.
 
 For an [existing store](migration.md#upgrading-an-existing-store), back up the code, full database, settings and keys before updating the original Worker. Preserve its storage bindings. The first database check, including a scheduled run, upgrades the original public v1 database to v2. Switching back to older code will not undo the database upgrade.
 
@@ -167,7 +171,7 @@ For an [existing store](migration.md#upgrading-an-existing-store), back up the c
 
 ### Quick deployment from source
 
-**New store without Git.** Use the matching source. Embedded execution is available starting with [v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0). The [0.4.0 release](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0) supports only standalone deployment. Choose an unused Worker name in `wrangler.jsonc` and keep the ShopStore and ShopVault classes, bindings and migration tag `v1`. For 0.5.0 keep `SWEEP_ENGINE` → `SweepExecutor` and the additional `v2` migration. All three SQLite-backed Durable Object classes run in one application with Alarms and no Cron. The app tracks its own schema in `app_meta`. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 22.13 or later (24 recommended). Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
+**New store without Git.** Use the matching source. Embedded execution is available starting with [v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0). The [0.4.0 release](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.4.0) supports only standalone deployment. Choose an unused Worker name in `wrangler.jsonc` and keep the ShopStore and ShopVault classes, bindings and migration tag `v1`. For 0.6.0 keep `SWEEP_ENGINE` → `SweepExecutor` and the additional `v2` migration. All three SQLite-backed Durable Object classes run in one application with Alarms and no Cron. The app tracks its own schema in `app_meta`. From the project directory, run `npm ci`, `npm run check`, `npx wrangler login`, then `npm run deploy` using Node 22.13 or later (24 recommended). Confirm the Cloudflare account and stop if asked to overwrite another Worker. Open the new Worker’s Settings → Variables and Secrets. Add the payout address and, optionally, a bot token as [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and select Deploy. Skip the public template button. Keep the configuration for future updates.
 
 **Checkout.** A new store starts on v3 with a 0.1 USDT retail minimum and BSC USDT as the default. Wallet claims still use chain 56. Existing v2 stores can keep the 1 USDT minimum. Before adding more payment options, the owner must [opt in to the lower minimum](migration.md#upgrading-an-existing-store). Staying on v3 requires no action.
 

@@ -9,6 +9,7 @@ export const statuses = new Map([
   ['all', '全部状态'],
   ['verified', '已成交（全部核收）'],
   ['manual', '待人工交付'],
+  ['api', '接口待处理'],
   ['review', '待复核'],
   ['delivered', '已交付'],
   ['pending', '待付款'],

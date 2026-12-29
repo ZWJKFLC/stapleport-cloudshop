@@ -15,7 +15,9 @@ import { bulkProducts } from './bulk.js'
 import { claimLoyalty, loyaltySettings } from './loyalty.js'
 import { adminTeam, teamApi } from './team.js'
 import { bodyOf, json, nowOf, Problem, requireThat } from './basic.js'
-import { authorize, buyerHash, enableMicroRetail, login, logout, missingDatabase, ready, webOnly } from './auth.js'
+import { authorize, buyerHash, confirm, enableMicroRetail, login, logout, missingDatabase, ready, webOnly } from './auth.js'
+import { nextApi, retryApi } from './digital-api.js'
+import { beginFile, finishFile, grantDownload, listFiles, readDownload, removeFile, uploadPart } from './digital-files.js'
 import {
   appearance,
   changeTreasury,
@@ -61,6 +63,7 @@ function context(env, options) {
     payment: { ...options.payment, rpcUrl: env.SHOP_RPC_URL },
     payments: options.payments,
     vendorFetch: options.vendorFetch,
+    fulfillmentFetch: options.fulfillmentFetch,
     telegramFetch: options.telegramFetch,
   }
 }
@@ -149,6 +152,11 @@ async function writeAdmin(ctx, path, data) {
   match = /^\/suppliers\/([a-z0-9_]{1,64})\/(import|topup)$/.exec(path)
   if (match)
     return match[2] === 'import' ? loadItem(ctx, match[1], data) : topup(ctx, match[1], data.reference, data)
+  match = /^\/orders\/(o_[a-f0-9]{32})\/retry-api$/.exec(path)
+  if (match) {
+    await confirm(ctx, data.key)
+    return { ok: true, ...await retryApi(ctx, match[1]) }
+  }
   match = /^\/orders\/([a-z0-9_]{1,64})\/(refresh|ticket|deliver)$/.exec(path)
   if (!match) notFound()
   const row = await byId(ctx, match[1])
@@ -185,6 +193,12 @@ async function api(ctx, request, url) {
     return json(await peer(ctx, request, await bodyOf(request, 3000), deposit))
   }
   if (post) originCheck(request, url.origin)
+  if (path === '/api/download') {
+    requireThat(post, 405, 'method_not_allowed')
+    webOnly(request)
+    await ready(ctx, { payments: false })
+    return readDownload(ctx, await bodyOf(request, 1024))
+  }
   if (path.startsWith('/api/team/')) {
     requireThat(!ctx.demo, 403, 'demo_only')
     await ready(ctx)
@@ -199,7 +213,7 @@ async function api(ctx, request, url) {
       return ctx.walletClaim(ctx, request, path.endsWith('/claim'), await bodyOf(request, 1024))
     }
     if (post && path === '/api/admin/login') return login(ctx, await bodyOf(request, 1024))
-    await authorize(ctx, request)
+    await authorize(ctx, request, { payments: !path.startsWith('/api/admin/files') })
     const suffix = path.slice('/api/admin'.length)
     if (post && suffix === '/payment-mode')
       return json(await choosePaymentMode(ctx, await bodyOf(request, 1024)))
@@ -209,6 +223,21 @@ async function api(ctx, request, url) {
       requireThat(!ctx.demo, 403, 'demo_only')
       requireThat(!url.search)
       return json(await merchantSettings(ctx, post ? await bodyOf(request, 2048) : undefined))
+    }
+    if (suffix === '/files' || suffix.startsWith('/files/')) {
+      requireThat(!ctx.demo, 403, 'demo_only')
+      requireThat(!url.search)
+      if (suffix === '/files')
+        return json(post ? await beginFile(ctx, await bodyOf(request, 1024)) : await listFiles(ctx))
+      requireThat(post, 405, 'method_not_allowed')
+      const file = /^\/files\/(f_[a-f0-9]{32})\/(0|[1-9]\d{0,3}|finish|remove)$/.exec(suffix)
+      if (!file) notFound()
+      const [, id, action] = file
+      if (action === 'finish' || action === 'remove') {
+        requireThat(!Object.keys(await bodyOf(request, 1024)).length)
+        return json(action === 'finish' ? await finishFile(ctx, id) : await removeFile(ctx, id))
+      }
+      return json(await uploadPart(ctx, id, Number(action), request))
     }
     if (suffix === '/changes') {
       requireThat(!post, 405, 'method_not_allowed')
@@ -278,7 +307,8 @@ async function api(ctx, request, url) {
       return ordersCsv(ctx, url.searchParams, coupon)
     }
     if (!post) return json(await readAdmin(ctx, suffix, url.searchParams))
-    const data = await bodyOf(request, suffix === '/media' ? 90112 : undefined)
+    const limit = suffix === '/product' || suffix === '/shop' ? 150 * 1024 : suffix === '/media' ? 90112 : undefined
+    const data = await bodyOf(request, limit)
     if (suffix === '/logout') return logout(ctx)
     return json(await writeAdmin(ctx, suffix, data))
   }
@@ -288,7 +318,7 @@ async function api(ctx, request, url) {
     await ready(ctx)
     return json(await orderQuote(ctx, await bodyOf(request, 4096)))
   }
-  if (!['/api/orders', '/api/order', '/api/order/ticket', '/api/order/refresh', '/api/order/loyalty'].includes(path)) notFound()
+  if (!['/api/orders', '/api/order', '/api/order/ticket', '/api/order/refresh', '/api/order/loyalty', '/api/order/download'].includes(path)) notFound()
   if ((path === '/api/order') === post) throw new Problem(405, 'method_not_allowed')
   const hash = await buyerHash(request)
   await ready(ctx)
@@ -298,6 +328,11 @@ async function api(ctx, request, url) {
     return json(await buyerView(ctx, await createOrder(ctx, request, hash, data)))
   }
   let row = await buyerOrder(ctx, hash)
+  if (path === '/api/order/download') {
+    webOnly(request)
+    requireThat(!Object.keys(data).length)
+    return json(await grantDownload(ctx, row))
+  }
   if (path === '/api/order/loyalty') {
     webOnly(request)
     requireThat(!Object.keys(data).length)
@@ -328,6 +363,8 @@ function errorResponse(error) {
     [/stale_product/, 'price_changed', 409],
     [/basket_unavailable/, 'basket_unavailable', 409],
     [/invalid_manual/, 'invalid_manual', 409],
+    [/invalid_digital/, 'invalid_digital', 409],
+    [/file_unavailable/, 'file_unavailable', 409],
     [/quantity_limit/, 'quantity_limit', 409],
     [/UNIQUE constraint failed: product_options.group_name/, 'variant_conflict', 409],
     [/out_of_stock/, 'out_of_stock', 409],
@@ -377,10 +414,12 @@ export async function tick(env, options = {}) {
     if (missingDatabase(error) || error?.code === 'setup_required') return false
     throw error
   }
-  const priority = Math.floor(nowOf(ctx) / 60000) % 5 === 0
+  const slot = Math.floor(nowOf(ctx) / 60000) % 5
   const handled =
-    (priority && (await nextSweep(ctx, 600000))) ||
+    (slot === 0 && (await nextSweep(ctx, 600000))) ||
+    (slot === 2 && (await nextApi(ctx))) ||
     (await nextDue(ctx)) ||
+    (slot !== 2 && (await nextApi(ctx))) ||
     (await nextSweep(ctx)) ||
     (await nextStock(ctx))
   await noteRun(ctx)

@@ -14,6 +14,27 @@
 
 免费额度无法保证每笔都在预期时间处理。高峰时先看 Worker 错误率、CPU、对象用量、数据库读写与剩余空间，再看待核验订单最早的创建时间、复核原因、待归集总额和供应商可用余额。接近限额时可以先暂停接收新单，保留既有订单的查单和工单入口。超限恢复后先核对原单。
 
+## 文件传输样本
+
+2026-12-28 在数字交付预览版运行 `node test/capacity.mjs --digital`。本地 workerd + Miniflare D1，单个文件 1,048,577 字节，5 块，模拟到账。首次建库和开店除外。该表来自 SQL 实际返回的行计数，不能预测线上 CPU、网络延迟或账单。
+
+| 操作 | 浏览器请求 | D1 请求 | 读行 | 写行 |
+| --- | ---: | ---: | ---: | ---: |
+| 开始、上传五块和确认 | 7 | 19 | 40 | 13 |
+| 文件列表 | 1 | 2 | 5 | 0 |
+| 发布文件商品 | 1 | 4 | 17 | 16 |
+| 买家建单 | 1 | 11 | 47 | 31 |
+| 待付款刷新一次 | 1 | 7 | 18 | 6 |
+| 确认到账并交付 | 1 | 9 | 37 | 12 |
+| 申请下载票 | 1 | 3 | 6 | 0 |
+| 跨设备读取文件信息 | 1 | 2 | 5 | 0 |
+| 下载五块 | 5 | 10 | 30 | 0 |
+| 合计 | 19 | 67 | 205 | 78 |
+
+单次下载的块数为原始字节数除以 262,144 后向上取整。这个样本中每块上传读 5 行、写 2 行，每块下载读 6 行、写 0 行。原订单直接下载无需另查跨设备文件信息。1 MiB 恰好 4 块，直接签票下载共 5 次浏览器请求。64 MiB 需要 256 块，含签票共 257 次。重新下载、换设备、播放、页面与查单另计。店铺文件上限按原始字节计，数据库还有编码、索引和订单开销。详见[私有文件使用限制](digital.md#存储与运行)。
+
+同版默认测试中，一份自有卡密在两种存储上各读 37 行、写 26 行建单，核款时读 24 行、写 10 行。200 款商品且已有历史订单时，后台总览在 SQLite Durable Objects 上读 278 行，在 D1 上读 276 行。数字交付新表和状态检查会影响原测量结果。
+
 ## 小额零售与多链用量
 
 **0.3.0 开发期间的本地样本。** 两个容量脚本从空库建立 v3，使用默认 BSC USDT 和模拟支付。单份自有商品建单在两种存储上各读 35 行、写 26 行。200 款商品且有历史订单时，后台总览在 SQLite Durable Objects 上读 276 行，在 D1 上读 274 行，均无写入。下文保留 0.2.0 的历史样本供对照。`npm run test:markets` 在本地用两种存储验证 v3 → v4、旧 BSC 未结单、并发下单和 0.1 Base USDC，使用模拟订单服务与 RPC。v4 的生产用量和真实链上时延仍需另测。
@@ -21,16 +42,18 @@
 - **迁移与存储。** [v2 → v3](migration.md#小额零售升级) 重建五张表，预留临时空间、读写额度与执行时间。首次[开通更多收款选项](migration.md#多链收款升级)升至 v4，给订单和店铺加列，创建回执索引及保护触发器。索引创建成本随历史订单增加。先在同等数据量的副本上核对。
 - **网络请求。** 新零售订单按所选网络与币种核验。带选项的单次建单或验款调用在支付模块内各最多发出 40 次 HTTP 请求。托管订单请求计入其中，标准 JSON-RPC 一批算一次，委托 `/api/rpc` 每个调用各算一次。后续复查、自检、托管归集估算及供应商请求另计。节点还可能按方法或计算量计费。详情见[请求预算](payment.md#核验证据与请求预算)和[网络清单](markets.md)。
 - **调度与回执。** 全店验款和查回执共用原 Alarm 或 Cron。v4 定时检查在没有到期归集任务时，还会查询待补回执。托管订单已足额归集但缺回执时，符合条件的订单最多再自动复查 5 次，继续缺失会标为 `receipt_missing`。每次复查占用调度机会。分网络查看最终确认延迟、限流、历史区块可用性、未决订单与缺失回执。0.1 USDT 是零售底价，小额订单仍可能需要手动归集。
-- **自动归集。** 0.5.0 快捷版一个应用共三个 SQLite Durable Object 类，[内置执行器](merchant-sweep.md#内置自动归集执行器)复用店铺 Alarm，无需 Cron。配置后还需计算执行器调用、运行时长、数据库读写和 RPC。独立部署另加一个私有 Worker、一个 SQLite Durable Object 类和一个 Cron。D1 店铺自身的 Cron 保留。下方历史样本未包含自动归集执行器。
+- **自动归集。** 0.6.0 快捷版一个应用共三个 SQLite Durable Object 类，[内置执行器](merchant-sweep.md#内置自动归集执行器)复用店铺 Alarm，无需 Cron。配置后还需计算执行器调用、运行时长、数据库读写和 RPC。独立部署另加一个私有 Worker、一个 SQLite Durable Object 类和一个 Cron。D1 店铺自身的 Cron 保留。下方历史样本未包含自动归集执行器。
 
 ## English capacity notes
+
+In the digital delivery sample, `node test/capacity.mjs --digital` runs a separate local D1 sample with simulated payment. The 1,048,577-byte file uses five chunks. Issuing a download ticket and fetching those chunks directly took six browser requests, 13 D1 calls, 36 rows read and no writes. A cross-device metadata read adds one browser request, two D1 calls and five rows read. Check actual CPU, traffic and account quotas before sharing large files.
 
 The free-plan table records limits consulted on 2026-12-27. Check the account’s current plan and other applications sharing it. The detailed tables below retain the 0.2.0 local baseline. In a local run during 0.3.0 development, `npm run test:capacity:do` and `npm run test:capacity` used fresh v3 stores, default BSC USDT and simulated payments. Creating a single local-stock order read 35 rows and wrote 26 on either backend. With 200 items and order history, the dashboard read 276 rows on SQLite Durable Objects and 274 on D1, with no writes. `npm run test:markets` checks v4 behavior on both backends with simulated services. Measure production usage and latency separately.
 
 - Allow space, time and read/write headroom for the five-table rebuild on v2 → v3 and the new columns, receipt index and triggers on v3 → v4. Test against a similarly sized copy first.
 - For a selected network and token, each payment issue or verification call has an internal 40-HTTP-request budget including hosted order requests. A standard JSON-RPC batch counts once. Delegated `/api/rpc` counts each call. Add subsequent checks, estimates, retries and supplier requests separately. See [payment request budgets](payment.md#request-budgets-and-throttling).
 - All networks share the same shop Alarm or Cron for payment and receipt checks. A minute offers at most one scheduled work item, about 1,440 opportunities per day. A single order can consume several. On v4, eligible fully swept hosted orders with no receipt get up to five additional automatic checks before `receipt_missing`. Monitor finality delays, throttling, historical reads, pending orders and receipts per network. A 0.1 USDT order may still require manual collection.
-- A 0.5.0 quick store uses three SQLite-backed Durable Object classes in one application. The [embedded executor](merchant-sweep.md#embedded-automatic-sweep-executor) reuses its Alarm without Cron. Include executor invocations, duration, database reads and writes, and RPC requests when configured. Standalone deployment adds a private Worker, one SQLite-backed Durable Object class and one Cron Trigger. D1 shops keep their own Cron. The historical samples below exclude automatic sweep executors.
+- A 0.6.0 quick store uses three SQLite-backed Durable Object classes in one application. The [embedded executor](merchant-sweep.md#embedded-automatic-sweep-executor) reuses its Alarm without Cron. Include executor invocations, duration, database reads and writes, and RPC requests when configured. Standalone deployment adds a private Worker, one SQLite-backed Durable Object class and one Cron Trigger. D1 shops keep their own Cron. The historical samples below exclude automatic sweep executors.
 
 ## 可重复的测量
 

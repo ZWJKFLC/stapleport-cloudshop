@@ -17,6 +17,11 @@ export const TERMINAL = new Set(['expired', 'review', 'delivered'])
 export const validId = (id) => typeof id === 'string' && /^[a-z0-9_]{1,100}$/.test(id)
 export const validBasketId = (id) => typeof id === 'string' && /^p_[a-f0-9]{32}$/.test(id)
 export const validProof = (token) => typeof token === 'string' && /^wc_[a-f0-9]{64}$/.test(token)
+export const digital = (method) => ['file', 'content', 'api'].includes(method)
+export const takesAnswers = (method) => method === 'manual' || method === 'api'
+const ticketPattern = /o_[a-f\d]{32}\.f_[a-f\d]{32}\.[1-9]\d{0,15}\.[a-f\d]{64}/
+export const validTicket = (ticket) => typeof ticket === 'string' && ticket.length <= 256 &&
+  ticketPattern.exec(ticket)?.[0] === ticket
 const retailDecimals = 6
 const retailScale = 10n ** BigInt(retailDecimals)
 const floor = retailScale / 10n
@@ -240,7 +245,7 @@ export function remainingTime(ms) {
 export function maximum(product) {
   const { stock, maxQuantity } = product
   if (!Number.isSafeInteger(maxQuantity) || (stock !== null && !Number.isSafeInteger(stock))) return 0
-  return Math.max(0, Math.min(10, stock ?? 10, maxQuantity))
+  return Math.max(0, Math.min(digital(product.fulfillment) ? 1 : 10, stock ?? 10, maxQuantity))
 }
 
 const groupKey = (name) => name?.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
@@ -282,7 +287,7 @@ function validFieldLabel(value, max) {
 export function validManualFields(product) {
   if (product?.fields === undefined) return true
   const { fields, fulfillment, version, prompt, basket } = product
-  if (fulfillment !== 'manual' || basket || prompt || !Number.isSafeInteger(version) || version < 0)
+  if (!takesAnswers(fulfillment) || basket || prompt || !Number.isSafeInteger(version) || version < 0)
     return false
   if (!Array.isArray(fields) || !fields.length || fields.length > 5) return false
   const labels = new Set()
@@ -317,8 +322,9 @@ export function fieldAnswer({ type, required, options }, input) {
 }
 
 export function validOrderAnswers({ answers, answer, fulfillment, prompt }) {
+  if (digital(fulfillment) && fulfillment !== 'api' && (answer !== undefined || prompt)) return false
   if (answers === undefined) return true
-  if (fulfillment !== 'manual' || answer !== undefined || prompt) return false
+  if (!takesAnswers(fulfillment) || answer !== undefined || prompt) return false
   if (!Array.isArray(answers) || !answers.length || answers.length > 5) return false
   return answers.every((item) => validFieldLabel(item?.label, 48) && validFieldValue(item.value))
 }
@@ -329,6 +335,7 @@ export function safeMessage(body, codes = []) {
     trimmed.length > 0 &&
     trimmed.length <= 800 &&
     !/(?:wc_|admin_)[a-f\d]{64}/i.test(trimmed) &&
+    !/#download=/i.test(trimmed) && !ticketPattern.test(trimmed) &&
     !/VIP-[a-f\d]{20}/i.test(trimmed) &&
     !codes.some((code) => code.length > 0 && trimmed.includes(code))
   )

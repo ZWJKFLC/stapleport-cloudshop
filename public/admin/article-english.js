@@ -1,5 +1,6 @@
 import { api } from './api.js'
 import { isManual } from './product-editor.js'
+import { apiHasQuestions } from './digital.js'
 import { Problem } from './values.js'
 import {
   badge, banner, checked, code, control, div, el, field, fieldError, fold, form, hint, link,
@@ -52,6 +53,7 @@ function sample(value, english) {
 function conditions(article, product) {
   if (!article.published) return '原文尚未发布，只能保存英文草稿。请先发布原文，再复核并启用英文版。'
   if (product && isManual(product)) return '关联的人工交付商品没有英文页。要公开英文版，请先编辑原文，更换或取消关联。'
+  if (apiHasQuestions(product)) return '关联的 API 商品设置了买家需求，无法提供英文页。请先更换或取消关联。'
   return article.productId
     ? '启用后，店铺营业、关联规格上架且该规格的英文商品页公开时才会展示。'
     : '启用后，店铺营业且至少有一款上架商品的英文页公开时才会展示。'
@@ -77,7 +79,8 @@ function editor(ctx, { article, translation, available }) {
     div('spread', row(status, code(path)), live && storefront('查看英文版', path, 'button compact')),
     stale && banner('原文已变更，旧译文已隐藏。请对照最新原文复核，确认后再启用英文版。'),
     productId && row(hint('关联规格'), product ? [product.name, product.variant].filter(Boolean).join(' · ') : code(productId),
-      product && !isManual(product) && link('英文商品页', '#discovery/english?target=' + product.id, null, 'text-link')),
+      product && !isManual(product) && !apiHasQuestions(product) &&
+        link('英文商品页', '#discovery/english?target=' + product.id, null, 'text-link')),
     source,
     fields.map(([name, label, maxlength]) => field(label, name, {
       lang: 'en', dir: 'ltr', value: translation?.[name], maxlength,

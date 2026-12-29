@@ -8,11 +8,11 @@
 
 ## 开店后选配自动归集执行器
 
-本指南适用于 [CloudShop v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)。先核对实际部署版本。已有店铺请先[备份并升级原店](migration.md#原店升级)。只想手动归集可以跳过下列配置。
+本指南适用于 [CloudShop v0.6.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.6.0)。先核对实际部署版本。已有店铺请先[备份并升级原店](migration.md#原店升级)。只想手动归集可以跳过下列配置。
 
 | 适用场景 | 自动归集执行器 | Cloudflare 配置 |
 | --- | --- | --- |
-| 0.5.0 快捷版，继续使用同一个应用 | [内置](#内置自动归集执行器) | 店铺 Worker 只新增 `SWEEP_PRIVATE_KEY`，沿用 `SHOP_TREASURY` 和 Alarm |
+| 0.6.0 快捷版，继续使用同一个应用 | [内置](#内置自动归集执行器) | 店铺 Worker 只新增 `SWEEP_PRIVATE_KEY`，沿用 `SHOP_TREASURY` 和 Alarm |
 | 需要隔离密钥，或使用 [D1 版](dashboard.md)、旧版 0.4.0 | [独立部署](#独立部署自动归集执行器) | 同一账号的私有 Worker 单独设置 `SWEEP_TREASURY` 和 `SWEEP_PRIVATE_KEY`，使用服务绑定和 Cron |
 
 **两种方式只能选一种。** 已有执行器请先看[切换步骤](#切换执行器)。两者共用 `SweepKit`、店铺任务队列、`merchantTick` 和交易核对逻辑。执行器按规则通过 RPC 调用 `collectLean(treasury, token, paths, 0, 0, 0)`，在原链将代币转到订单原收款地址。商家另付原生币网络费。归集不会触发交付、退款或换币。
@@ -46,7 +46,7 @@
 
 ### 用同版源码独立部署
 
-1. 使用与店铺相同的[源码](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0)和合约表，安装 Node.js 22.13 或更高版本。在含 `package.json` 的目录运行 `npm ci`，通过 `npx wrangler login` 核对店铺所在的账号。已有独立执行器先暂停各条规则并核清在途交易，保留原配置及 Worker 名，跳过新建步骤。
+1. 使用与店铺相同的[源码](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.6.0)和合约表，安装 Node.js 22.13 或更高版本。在含 `package.json` 的目录运行 `npm ci`，通过 `npx wrangler login` 核对店铺所在的账号。已有独立执行器先暂停各条规则并核清在途交易，保留原配置及 Worker 名，跳过新建步骤。
 2. 从本店后台复制**公开收款地址**。将下方两处尖括号连同内容替换掉。店铺名填 Cloudflare 中实际部署的 Worker 名称，地址以 `0x` 开头，不加 `eoa:`。命令不接收私钥、助记词、管理钥匙或 RPC 密钥。
 
 ```sh
@@ -120,11 +120,11 @@ Choose **Direct** or **Delegated** during initial setup to fulfill orders first 
 
 ### Deploy the shop first
 
-This guide covers [CloudShop v0.5.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0). Check the deployed version. [Back up and upgrade existing stores](migration.md#upgrading-an-existing-store) first. Skip the remaining setup for manual sweeps.
+This guide covers [CloudShop v0.6.0](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.6.0). Check the deployed version. [Back up and upgrade existing stores](migration.md#upgrading-an-existing-store) first. Skip the remaining setup for manual sweeps.
 
 | Use case | Automatic sweep executor | Cloudflare configuration |
 | --- | --- | --- |
-| 0.5.0 quick store, one application | [Embedded](#embedded-automatic-sweep-executor) | Add only `SWEEP_PRIVATE_KEY` to the shop Worker. Reuse `SHOP_TREASURY` and the Alarm. |
+| 0.6.0 quick store, one application | [Embedded](#embedded-automatic-sweep-executor) | Add only `SWEEP_PRIVATE_KEY` to the shop Worker. Reuse `SHOP_TREASURY` and the Alarm. |
 | Strict key isolation, [D1 store](dashboard.md#english-d1-guide) or the 0.4.0 release | [Standalone](#standalone-sweep-executor) | A private Worker in the same account uses `SWEEP_TREASURY`, `SWEEP_PRIVATE_KEY`, a service binding and Cron. |
 
 **Choose only one.** For an existing executor, follow the [switching steps](#switch-executors) first. Both deployments share `SweepKit`, the shop queue, `merchantTick` and transaction checks. The executor calls `collectLean(treasury, token, paths, 0, 0, 0)` through an RPC to transfer tokens to the original payout address on the original chain. You pay network fees in native currency. Sweeps never trigger fulfillment, refunds or swaps.
@@ -158,7 +158,7 @@ The dashboard button supports first-time standalone deployment for Direct and De
 
 #### Deploy from matching source
 
-1. Use the same [source](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.5.0) and Hub addresses as your shop with Node.js 22.13 or newer. Run `npm ci` in the directory containing `package.json`, then check the shop account with `npx wrangler login`. For an existing standalone executor, pause each rule and reconcile pending transactions first. Keep the original configuration and Worker name and skip creation.
+1. Use the same [source](https://github.com/ZWJKFLC/stapleport-cloudshop/tree/v0.6.0) and Hub addresses as your shop with Node.js 22.13 or newer. Run `npm ci` in the directory containing `package.json`, then check the shop account with `npx wrangler login`. For an existing standalone executor, pause each rule and reconcile pending transactions first. Keep the original configuration and Worker name and skip creation.
 2. Replace both placeholders, including the angle brackets. Use the deployed shop Worker name and the public `0x` treasury address saved in your shop. Omit any `eoa:` prefix. Never pass a private key, seed phrase, admin key or RPC credential to this command.
 
 ```sh

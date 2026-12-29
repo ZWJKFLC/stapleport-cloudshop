@@ -4,6 +4,7 @@
 @import './receipt.css';
 @import './sale.css';
 @import './manual-fields.css';
+@import './file-panel.css';
 
 :root {
   --round: 16px;

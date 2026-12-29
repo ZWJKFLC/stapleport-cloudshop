@@ -35,6 +35,7 @@ function excerpt(schema) {
     return {
       '@type': type,
       name: schema.name,
+      additionalProperty: schema.additionalProperty,
       offers: { '@type': schema.offers['@type'], price, priceCurrency, availability },
     }
   }

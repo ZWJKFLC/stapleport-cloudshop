@@ -23,9 +23,13 @@ On the same Cloudflare account, create a private copy named after the existing s
 
 **A web store needs just one public EVM payout address in `SHOP_TREASURY`.** Deploy one app, claim it, back up the admin key and choose a payment mode. Direct and Delegated start with manual sweeps. You can add [automatic sweeps](docs/merchant-sweep.md#english) later, either in the shop or in a separate deployment.
 
-> **[CloudShop v0.5.0 源码与 D1 安装包](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)**。网页店使用 `web` 分支，Telegram 或演示店使用 `main` 分支。仅在开店后选择[独立部署自动归集执行器](docs/merchant-sweep.md#独立部署自动归集执行器)时使用 `sweep` 分支。部署按钮跟随各分支的最新版本。
+> **一份商品可以重复交付。** CloudShop 0.6.0 支持[付费下载、付费正文和 API 交付](docs/digital.md)，也保留原有的逐单发码。文件和正文使用店铺自己的数据库。API 商品需要商家提供接收服务。旧店请先[备份并验证升级](docs/migration.md#原店升级)。
 >
-> **[CloudShop v0.5.0 source and D1 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.5.0)**. The deploy buttons follow the latest branch versions. Use `web` for a web store or `main` for Telegram or a demo. Use `sweep` only to add a [standalone sweep executor](docs/merchant-sweep.md#standalone-sweep-executor) to an existing store.
+> **Deliver the same product to multiple buyers.** CloudShop 0.6.0 adds [private downloads, paid text and API fulfillment](docs/digital.md#english) alongside individual codes. Files and text use your shop database. API products require your own receiver. [Back up and test existing stores](docs/migration.md#upgrading-an-existing-store) before upgrading.
+
+> **[CloudShop v0.6.0 源码与 D1 安装包](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.6.0)**。网页店使用 `web` 分支，Telegram 或演示店使用 `main` 分支。仅在开店后选择[独立部署自动归集执行器](docs/merchant-sweep.md#独立部署自动归集执行器)时使用 `sweep` 分支。部署按钮跟随各分支的最新版本。
+>
+> **[CloudShop v0.6.0 source and D1 installer](https://github.com/ZWJKFLC/stapleport-cloudshop/releases/tag/v0.6.0)**. The deploy buttons follow the latest branch versions. Use `web` for a web store or `main` for Telegram or a demo. Use `sweep` only to add a [standalone sweep executor](docs/merchant-sweep.md#standalone-sweep-executor) to an existing store.
 
 | 新店入口 · Deploy | 必填项 · Required fields |
 | --- | --- |
@@ -40,7 +44,7 @@ On the same Cloudflare account, create a private copy named after the existing s
 
 Both forms use the same shop code. Use `web` for the address alone or `main` to add Telegram. For a read-only demo, enter `demo` in both fields on `main`.
 
-**自有域名或子域名 · USDT 与 USDC 收款 · 自动发卡与人工交付 · 店主自有 Telegram 机器人**
+**自有域名或子域名 · USDT 与 USDC 收款 · 文件、内容、API、卡密与人工交付 · 店主自有 Telegram 机器人**
 
 A self-hosted digital goods store on Cloudflare Workers. [Quick start in English](docs/quick.md#english-quick-start) · [English overview](#english-overview)
 
@@ -80,7 +84,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 1. **核对店铺**。快捷版首次访问会创建空店。确认收款方案后，到「店铺设置」填写店名和售后方式，检查 BSC 收款地址。已有店铺更新后保留原方案。
 2. **检查运行状态**。在「开店自检」检查链上读取和后台任务。新店等约一分钟后复查。核对无误后再对外分享商品。
-3. **添加商品**。在「商品库存」选择自动发卡或人工交付，也可从「供应商」导入货源。设置[规格、限购和库存展示](docs/retail.md#商品与规格)。[批量管理](docs/retail.md#批量管理)每次可为 1–50 款商品上下架、改分类或切换库存展示，批量调零售价仅限自有商品。公开商品页为 `/p/商品ID`，切勿把卡密写进商品资料。
+3. **添加商品**。在「商品库存」选择[文件下载、付费内容、API 交付](docs/digital.md)、自动发卡或人工交付，也可从「供应商」导入货源。设置[规格、限购和库存展示](docs/retail.md#商品与规格)。[批量管理](docs/retail.md#批量管理)每次可为 1–50 款商品上下架、改分类或切换库存展示，批量调零售价仅限自有商品。公开商品页为 `/p/商品ID`，切勿把卡密写进商品资料。
 4. **买家付款**。多款自有卡密可加入[购物车](docs/retail.md#购物车与付款)合并付款。先按每款数量算阶梯价，再用一个优惠码或会员码，新店应付至少 0.10 USDT。默认收 BSC USDT。启用[更多付款选项](docs/markets.md)后，先选网络与币种，再确认金额。按原订单的网络、代币合约、专属地址、金额和截止时间转账。等待链上最终确认，关闭页面后仍有定时任务继续处理。
 5. **核对交付和归集**。店主在「订单工单」核对收款、交付和售后，在「资金归集」核对转入钱包的金额。买家在「本机订单」查看交付内容。查单和人工交付期限均从下单起算 **7 天**。换设备前可[导出加密凭证](docs/retail.md#换设备查单与隐私)。单凭截图、交易哈希或订单号都不能取码。
 
@@ -119,6 +123,9 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 | 来源 | 店主要准备什么 | 收到款后 |
 | --- | --- | --- |
+| [文件下载](docs/digital.md#先上架一份文件) | 上传并选用一个文件，单文件最多 64 MiB | 原订单签发短期下载链接，同一原件可重复售卖 |
+| [付费内容](docs/digital.md#教程和音视频) | 私有正文，可附一个文件 | 订单解锁对应版本的正文和附件，支持的音视频可在浏览器播放 |
+| [API 交付](docs/digital-api.md) | 受信任的接收服务、独立签名密钥、商品 SKU | 调用商家服务开通权益，按订单号去重，向买家显示返回结果 |
 | 自有库存 | 用 TXT 补货，或用[通用六列表格](docs/migration.md#通用六列表格)、[Dujiao-Next 八列 CSV](docs/migration.md#dujiao-next-八列-csv) 迁店，核对[卡密批次](docs/retail.md#卡密批次) | 下单时占用库存，核收后自动发放，每单合计最多 10 件 |
 | 人工交付 | 设剩余可接单量，可用单个问题或 1–5 个自定义字段收集需求 | 核收后，店主在[待人工交付](docs/retail.md#人工交付与售后)中查看回答并提交结果，每单 1 份 |
 | 另一家 CloudShop | 上游授权和 USDT 预存余额 | 按上游批发价原子扣减预存、取码、交付。只开放自有库存作批发 |
@@ -130,13 +137,13 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 接入上游代售时，可以逐个填写售价、设置统一售价，或选择供货目录本页多款商品「按成本批量加价」。按加价率和固定加价填入各规格的 USDT 售价，逐项核对再提交。非 USDT 货源需手填[换算比例](docs/supply.md#批量定价)。
 
-人工交付和上游商品均需单独购买，每单一份。采购前核价并复核余额，调价或缺货会影响在售状态。跨站点库存不能保证提前锁定。上游已扣款但结果不明时暂停并核对，避免重复采购。收款地址只用于收钱，不能从该钱包自动充值上游。店主需自行准备采购余额。
+文件、付费内容、API、人工交付和上游商品均需单独购买，每单一份。采购前核价并复核余额，调价或缺货会影响在售状态。跨站点库存不能保证提前锁定。上游已扣款但结果不明时暂停并核对，避免重复采购。收款地址只用于收钱，不能从该钱包自动充值上游。店主需自行准备采购余额。
 
 ## 安装方式与更新
 
 | | 快捷版 | 手动版 |
 | --- | --- | --- |
-| 存储与定时任务 | SQLite Durable Objects 与 Alarm，0.5.0 的 ShopVault、ShopStore、SweepExecutor 共三个类，无需 Cron | D1 与 Cron |
+| 存储与定时任务 | SQLite Durable Objects 与 Alarm，0.6.0 的 ShopVault、ShopStore、SweepExecutor 共三个类，无需 Cron | D1 与 Cron |
 | 密钥 | 独立的 ShopVault 随机生成，收款地址和 Bot Token 均不能解密库存 | 用 [shop-keys.html](shop-keys.html) 离线生成，另行备份 `SHOP_KEY` |
 | 入口 | [网页店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop/tree/web) · [Telegram 或演示店](https://deploy.workers.cloudflare.com/?url=https://github.com/ZWJKFLC/stapleport-cloudshop) · [用本版源码部署新店](docs/quick.md#源码快捷部署) | [控制台粘贴](docs/dashboard.md)，源码部署为 `npm run deploy:d1` |
 
@@ -154,7 +161,7 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 ## English overview
 
-**CloudShop 0.5.0** starts new stores on database v3 with BSC USDT and a 0.1 USDT retail minimum. Existing v2 stores keep their 1 USDT floor until the owner opts in. After a backup, the owner can [enable additional networks and try the fee calculator](docs/markets.md#english). The first additional option upgrades the store to v4. Across four networks there are seven options, including Base USDC. Buyers pay the same numeric amount in the selected token. Funds stay on that network.
+**CloudShop 0.6.0** starts new stores on database v3 with BSC USDT and a 0.1 USDT retail minimum. Existing v2 stores keep their 1 USDT floor until the owner opts in. After a backup, the owner can [enable additional networks and try the fee calculator](docs/markets.md#english). The first additional option upgrades the store to v4. Across four networks there are seven options, including Base USDC. Buyers pay the same numeric amount in the selected token. Funds stay on that network.
 
 **Before taking orders**, choose Direct, Delegated or Hosted. Quick stores prompt after the claim and key backup. [D1 stores](docs/dashboard.md#english-d1-guide) prompt in the setup form. Existing stores keep their settings, and earlier orders retain their original mode, network, token, Hub and treasury.
 
@@ -173,7 +180,8 @@ Payment finality, delivery and collection are tracked separately. [Checking a la
 
 Set `SHOP_TREASURY` to your public EVM address that can receive BSC USDT. To [claim a new store](docs/quick.md#english-quick-start) once with your own personal wallet (EOA), prefix the address with `eoa:`. Otherwise, use Data Studio. Back up the `admin_` key in a password manager. You can add a Telegram bot later.
 
-- Write [English product pages](docs/retail.md#英文商品页) and search snippets for each variant of an automatically delivered code or a supplier item. You can also publish [English announcements, buying guides and FAQs](docs/retail.md#英文帮助文章). Changes to the original copy hide the translation until you review and republish it.
+- [Digital delivery](docs/digital.md#english) uses the existing storage for private files, paid text and media. An optional [signed API](docs/digital-api.md#english) connects your fulfillment service. Buyers have seven days from checkout to retrieve their purchase.
+- Write [English product pages](docs/retail.md#英文商品页) and search snippets for each variant of a code, a file, paid content, an API product without buyer questions or a supplier item. You can also publish [English announcements, buying guides and FAQs](docs/retail.md#英文帮助文章). Changes to the original copy hide the translation until you review and republish it.
 - Publish [category guides](docs/retail.md#分类选购页) for either storefront. Choose how much stock detail to show without affecting checkout.
 - Track [payment conversion and gross margin](docs/retail.md#本店成本与毛利) using unit costs saved at checkout. Missing costs and non-USDT supply orders are counted separately.
 - [Manual delivery](docs/retail.md#人工交付与售后) uses the original product page. Collect requirements with 1–5 custom fields and review answers after payment confirmation.
@@ -188,6 +196,8 @@ Set `SHOP_TREASURY` to your public EVM address that can receive BSC USDT. To [cl
 | 命令 | 用途 |
 | --- | --- |
 | `npm test` | 订单、验款、库存、分销、工单、前端模型和异常路径 |
+| `npm run test:digital` | 文件、付费正文及交付接口，含本地 D1 与 SQLite DO 的模拟订单验收 |
+| `node test/capacity.mjs --digital` | 逐块上传、核款、取货的 D1 用量样本 |
 | `npm run check` | Wrangler dry-run，核对两种入口和资源绑定 |
 | `npm run test:quick` | 快捷版实际构建、首次认领、Bot 配对、库存、更新及演示隔离。设置 `CLOUD_SHOP_TEST_ALARM=1` 可等待真实的本地 Alarm |
 | `npm run test:sqlite` | 在本地 SQLite Durable Object 中验证触发器、并发库存、回滚与交付 |

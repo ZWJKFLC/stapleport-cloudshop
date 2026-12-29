@@ -1,6 +1,7 @@
 import { policyAtCheckout } from '../migrations/collection-policy.js'
 import { defaultMarket, purchaseMarket, requestedMarket, supported } from './markets.js'
 import { answersInput, manualAnswer } from './manual-fields.js'
+import { checkApiProduct } from './digital-products.js'
 import { salePrice } from './sale.js'
 import { referralStatement, validReferral } from './referrals.js'
 import { checkoutCode } from './loyalty.js'
@@ -85,6 +86,7 @@ async function calculate(ctx, terms) {
   if (terms.items) return { ...(await quoteBasket(ctx, terms, shop)), ...choice }
   const p = await productRow(ctx, terms.product, true)
   requireThat(p, 404, 'not_found')
+  await checkApiProduct(ctx, p)
   p.price = salePrice(p, terms.now)
   requireThat(p.price === terms.price && (terms.version == null || p.updated === terms.version), 409, 'price_changed')
   requireThat(p.origin === 'local' || terms.quantity === 1)

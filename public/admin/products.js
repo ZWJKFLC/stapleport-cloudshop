@@ -1,4 +1,6 @@
 import { api } from './api.js'
+import { apiBlocked, digitalLabels, isDigital, requiresApi } from './digital.js'
+import { filesPage } from './digital-files.js'
 import { money, Problem, timestamp, validId } from './values.js'
 import {
   act,
@@ -40,11 +42,15 @@ const sourceNames = new Map([
   ['deposit', '分销预存'],
 ])
 export const sourceLabel = (source) => sourceNames.get(source) ?? '上游供货'
+export const productSource = (item) =>
+  isDigital(item) ? digitalLabels.get(item.fulfillment) : isManual(item) ? '人工交付' : sourceLabel(item.source)
 export const stockLabel = (stock, source = 'local') =>
   stock === null ? (source === 'local' ? '不限量' : '数量未知') : stock + ' 件'
 
 export function inventoryLabel(item) {
   if (isManual(item)) return item.stock === null ? '不限接单量' : '可接 ' + item.stock + ' 单'
+  if (apiBlocked(item)) return '暂不可购'
+  if (isDigital(item)) return '不限量'
   const prefix = item.stockIssue ? '库存记录' : '可售'
   return prefix + (item.stock === null ? ' · ' : ' ') + stockLabel(item.stock, item.source)
 }
@@ -63,6 +69,7 @@ const stockStatuses = [
 
 function matchesStock(p, status) {
   if (status === 'all') return true
+  if (apiBlocked(p)) return status === 'empty'
   if (p.stockIssue) return status === 'issues'
   if (status === 'available') return p.stock === null || p.stock > 0
   if (status === 'empty') return p.stock === 0
@@ -78,9 +85,10 @@ export function filterProducts(products, {
     if (status !== 'all' && p.active !== (status === 'active')) return false
     if (category !== undefined && (p.category || '') !== category) return false
     if (!matchesStock(p, stockStatus)) return false
-    if (term && ![p.name, p.category, p.group, p.variant, p.migrationSku, p.id].some((v) =>
+    if (term && ![p.name, p.category, p.group, p.variant, p.migrationSku, p.apiSku, p.fileId, p.id].some((v) =>
       v?.toLowerCase().includes(term),
     )) return false
+    if (digitalLabels.has(source)) return isDigital(p) && p.fulfillment === source
     switch (source) {
       case 'all': return true
       case 'migrated': return migrated ? migrated.has(p.id) : !!p.migrationSku
@@ -101,6 +109,7 @@ export function productFilters(ctx, onchange, { supplier, migrated } = {}) {
     ['local', '全部自有商品'],
     ['automatic', '自有自动发卡'],
     ['manual', '人工交付'],
+    ...digitalLabels,
     ['supply', '全部上游商品'],
     ['peer', 'CloudShop 供货'],
     ['dujiao', '独角供货'],
@@ -119,7 +128,7 @@ export function productFilters(ctx, onchange, { supplier, migrated } = {}) {
     'product-filters',
     field('关键词', 'query', {
       type: 'search', 'aria-label': '搜索商品', maxlength: 128, placeholder: '名称、规格、分类、ID、SKU',
-      title: '支持搜索名称、规格、分类、商品 ID 或迁店 SKU',
+      title: '支持搜索名称、规格、分类、商品或文件 ID、迁店或 API 商品编码',
       value: previous?.query ?? '', oninput: onchange,
     }),
     field('货源', 'source', { choices: sources, value: source, onchange }),
@@ -203,7 +212,7 @@ function syncResult(item) {
 
 function productSummary(ctx, item, filters) {
   const isLocal = item.source === 'local'
-  const manual = isManual(item)
+  const unavailable = apiBlocked(item, ctx.data.deliveryApiReady === true)
   const automatic = hasInventory(item)
   const status = upstreamStatus(item)
   const url = '/p/' + validId(item.id)
@@ -216,8 +225,11 @@ function productSummary(ctx, item, filters) {
         label(item.name),
         item.active ? badge('上架', 'mint') : badge('下架'),
         status?.issue && badge(status.issue, 'amber'),
+        unavailable && badge(ctx.data.deliveryApiReady ? '接口待确认' : '接口未配置', 'amber'),
       ),
-      hint([manual ? '人工交付' : sourceLabel(item.source), item.category].filter(Boolean).join(' · ')),
+      hint([productSource(item), item.category].filter(Boolean).join(' · ')),
+      isDigital(item) && item.fileId && hint(code('文件编号末尾 ' + item.fileId.slice(-8))),
+      requiresApi(item) && hint(code('SKU ' + item.apiSku)),
       item.variant && hint('规格 ' + item.group + ' · ' + item.variant),
       isLocal && item.migrationSku && hint(code('迁店 SKU ' + item.migrationSku)),
       hint(code(item.id)),
@@ -226,7 +238,7 @@ function productSummary(ctx, item, filters) {
       'tight',
       label(money(item.price)),
       saleSummary(item),
-      manual && hint('每单 1 份'),
+      (isManual(item) || isDigital(item)) && hint('每单 1 份'),
       automatic && hint(item.wholesale ? '供货 ' + money(item.wholesale) : '未开放分销'),
       !isLocal &&
         hint((item.stockIssue === 'price_changed' ? '原成本 ' : '成本 ') + money(item.cost, item.currency)),
@@ -248,20 +260,21 @@ function productSummary(ctx, item, filters) {
       automatic && link('补货', edit + '/stock', 'upload', 'button compact'),
       automatic && inventoryLink(item),
       !isLocal && syncStock(ctx, item, filters),
-      item.active && button('复制链接', 'copy', () => copy(location.origin + url), 'compact quiet'),
+      item.active && !unavailable && button('复制链接', 'copy', () => copy(location.origin + url), 'compact quiet'),
     ),
   )
 }
 
 export function productsPage(ctx, id, action) {
   if (id === 'bulk') return import('./bulk.js').then(({ bulkPage }) => bulkPage(ctx))
+  if (id === 'files') return filesPage(ctx)
   if (id === 'new') return productEditor(ctx)
   if (id === 'migration') return import('./migration.js').then((module) => module.migrationPage(ctx, action))
   if (id) {
     const item = ctx.data.products.find((product) => product.id === validId(id))
     if (!item) throw new Problem('not_found')
     if (action === 'stock' && hasInventory(item)) return replenish(ctx, item)
-    const source = isManual(item) ? '人工交付' : sourceLabel(item.source)
+    const source = productSource(item)
     return loadProductForEdit(item).then((product) =>
       productEditor(ctx, product, source, product.source !== 'local' && supplierPanel(ctx, product)),
     )
@@ -292,8 +305,8 @@ export function productsPage(ctx, id, action) {
   return stack(
     titleBar(
       '商品与库存',
-      '管理自有卡密、人工交付和上游供货商品。',
-      div('row product-tools', migrate, link('导入货源', '#suppliers', 'supplier'), add),
+      '管理自有商品与上游货源，设置交付方式和库存。',
+      div('row product-tools', link('私有文件', '#products/files', 'lock'), migrate, link('导入货源', '#suppliers', 'supplier'), add),
     ),
     supplier &&
       row(

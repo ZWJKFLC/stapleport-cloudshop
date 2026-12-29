@@ -86,7 +86,8 @@ const styles = `
 .ks-guide li {overflow-wrap:anywhere}
 .ks-guide ol code {font-weight:700}
 `
-const markup = `<p>下列步骤用于新店。已有 D1 店铺请先备份，在原 Worker 只替换完整程序，保留数据库绑定、密钥和定时任务。</p>
+const markup = `<p><b>CloudShop ${version}</b> · 支持逐单发码、文件下载、付费内容和 API 交付。文件与正文保存在本店 D1。API 商品需另备接收服务。</p>
+<p>下列步骤用于新店。已有 D1 店铺请先备份，在原 Worker 只替换完整程序，保留数据库绑定、密钥和定时任务。</p>
 <ol>
   <li>在 <b>Workers &amp; Pages</b> 创建新 Worker，选择 <b>Start with Hello World!</b> 并部署。</li>
   <li>创建独立的 D1 数据库，在 Worker 的 <b>Bindings</b> 中绑定为 <code>DB</code>。</li>

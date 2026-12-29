@@ -52,7 +52,7 @@ export function costPlan(products, drafts) {
 function editor(ctx, products, close, reload) {
   if (!products.length) return panel(
     heading('本店成本', button('关闭', 'close', close, 'compact')),
-    empty('box', '暂无本店商品', '可为自有库存和人工交付商品设置成本。', link('前往商品库存', '#products', 'box')),
+    empty('box', '暂无本店商品', '可为自有商品设置成本。', link('前往商品库存', '#products', 'box')),
   )
   const drafts = new Map()
   let page = 0

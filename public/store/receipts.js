@@ -1,6 +1,7 @@
 import { failure, now, requestOrder } from './api.js'
 import {
   BASKET,
+  digital,
   WEEK,
   validBasketItems,
   validDue,
@@ -126,6 +127,15 @@ export function unfinished(productId) {
   )
 }
 
+function lastDelivery(order) {
+  if (!digital(order.fulfillment)) return {}
+  const data = { fulfillment: order.fulfillment }
+  if (order.fulfillment === 'api' && order.state === 'paid' &&
+      ['pending', 'retrying', 'attention'].includes(order.apiStatus))
+    data.apiStatus = order.apiStatus
+  return data
+}
+
 function makeDraft(productId, binding) {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(32))
   const proof = 'wc_' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
@@ -148,7 +158,7 @@ export async function restoreReceipt(file, passphrase, expectedId) {
   if (order.accessUntil <= now()) throw failure('file_expired')
   if (order.createdAt !== receipt.createdAt || order.accessUntil !== receipt.accessUntil)
     throw failure('mismatch')
-  const record = { ...receipt, state: order.state }
+  const record = { ...receipt, state: order.state, ...lastDelivery(order) }
   if (order.market) record.market = order.market
   try {
     save(record)
@@ -165,14 +175,15 @@ export async function loadOrder(receipt, action = 'read', body, persist = true) 
   if (order.accessUntil <= now()) throw failure('missing')
   if (!persist) return order
   const { id, productId, createdAt, accessUntil, state } = order
-  const record = { id, productId, createdAt, accessUntil, state, proof: receipt.proof }
+  const record = { id, productId, createdAt, accessUntil, state, proof: receipt.proof, ...lastDelivery(order) }
   if (order.market || receipt.market || receipt.marketId || receipt.priorMarkets) record.market = orderMarket(order)
   if (!receipt.id) {
     const saved = receipts().find((item) => item.id && item.proof === receipt.proof)
     if (saved && (saved.id !== id || !sameMarket(orderMarket(saved), orderMarket(order)))) throw failure('mismatch')
     save(record)
     clearDraft(receipt)
-  } else if (state !== receipt.state || record.market?.id !== receipt.market?.id) {
+  } else if (state !== receipt.state || record.market?.id !== receipt.market?.id ||
+             record.fulfillment !== receipt.fulfillment || record.apiStatus || receipt.apiStatus) {
     try {
       save(record)
     } catch {}

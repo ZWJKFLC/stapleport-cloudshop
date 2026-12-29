@@ -2,7 +2,7 @@
 
 [English](#english) · [网络与币种设置 / Market settings](./markets.md) · [归集与核账 / Sweeping and reconciliation](./sweep.md)
 
-**CloudShop 0.5.0 新店默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。托管费用试算不会授权扣款。[官方托管限额授权](markets.md#官方托管的限额授权)与配套执行器仅在隔离环境和本地分叉验证，生产限额代扣尚未启用。
+**CloudShop 0.6.0 新店默认只收 BSC USDT。** 新店零售底价为 0.1 USDT，v2 老店保留 1 USDT。降低旧店零售底价和增加网络需由店主分别确认。托管费用试算不会授权扣款。[官方托管限额授权](markets.md#官方托管的限额授权)与配套执行器仅在隔离环境和本地分叉验证，生产限额代扣尚未启用。
 
 **在有效期内恰好付足，经最终确认和验款后即可履约。** 无需等待归集。归集前，尚未转出的款项留在订单专属地址，店主收款钱包（国库）余额不会因此增加。付款、履约、归集分别跟踪。
 
@@ -63,7 +63,7 @@
 - 以订单显示的截止时间为准。托管有效期从服务签发起最长 30 分钟，直连和委托为创建后 30 分钟。尽早转账，交易需在截止前上链。看到「确认中」请等待，勿重复付款。保留原单和取货凭证，每单的专属地址不再分给新单。
 - 店铺核对累计到账，即专属地址余额加历史已归集总额。截图、交易哈希、页面跳转或官方到账提示均不足以发货。首次验款跨过截止时间时，须等待最终区块越过截止点。累计已足额时，回查截止前最后一块。
 - 例如订单应付 5 USDC，截止前恰好付清，之后又收到 1 USDC。若首次核验时已能证实两笔，则按 5 USDC 履约一次，累计到账 6 USDC，追加的 1 USDC 单独核账。如果截止前只有 4 USDC，期后才补足，需人工复核。期内超付、到期只收到部分款项或关键历史证据确实缺失也转人工。已签发的订单须在最终区块越过截止点、累计到账为零且无先前收款记录时才能按未付款释放库存。已过期并释放库存的订单不会自动恢复交付。
-- `pending`、`partial`、`confirming` 分别表示待付款、少付、等待确认。首次验款得到 `funded` 或 `collected` 都可以启动履约，每单只启动一次，后续归集、余额清零或追加款不会再次发货。`expired` 或 `review` 时先联系店主核对原单。
+- `pending`、`partial`、`confirming` 分别表示待付款、少付、等待确认。托管 API 返回的 `funded` 只提示到账。店铺独立验款得到 `funded` 或 `collected` 且账本复核通过后，才会启动履约。每单只启动一次，后续归集、余额清零或追加款不会再次发货。`expired` 或 `review` 时先联系店主核对原单。
 - [买家订单](./api.md#取货和恢复)另有履约状态。自动发货商品在 `delivered` 时取货，人工订单 `paid` 后还需店主交付。上游供货需另核采购结果。人工交付和买家取回均须在下单后 7 天内完成。
 
 ## 归集与成本
@@ -73,6 +73,8 @@
 「试算自动归集门槛」供已采用 0.1 底价的托管店铺按链、币种和金额查询，开通该币种前也能试算。区分「当前官方门槛」与「下发规则试算」。后者可能暂停或缺失。本次费用上限、占比和最低净收不保存，不约束开单、旧执行器或实际扣费。**试算不建单、不授权、不扣款，也不保证自动归集或延后。** 小额订单请预留自行归集的网络费。
 
 在 `/admin#sweep` 按原链、代币合约、国库分组，每次 1 至 10 笔。已归集但缺少托管回执的订单可能仍在补查净额，无需再次归集。见[手动归集、旧账单与迟到回执](./sweep.md)。
+
+手动归集时，若钱包节点返回的交易缺少 `chainId`，只有明确标为 `type=0` 且 `v` 符合订单原链 EIP-155 规则的交易才能继续核验。钱包当前网络不能替代交易的链信息。确认归集仍需核对最终区块、交易内容和到账记录。
 
 ## 开发接入
 
@@ -88,7 +90,9 @@
 
 - [托管订单 API](https://collect.stapleport.com/developers/managed-api/) 使用 `POST https://api.stapleport.com/v1/orders`，字段为 `chain_id, kind, treasury, token, channel, expect_amount`。`kind` 为 `order`，发送十进制应付金额，按最小单位整数核对响应。查询用 `GET /v1/orders/{id}?chain_id={chainId}&fresh=1`。试算独立调用 `GET /v1/estimate?view=collection_quote` 并带链、代币、金额。
 - 普通节点使用标准 JSON-RPC 批量请求，按 ID 对应结果。兼容旧配置时，若委托地址恰为 `https://api.stapleport.com/api/rpc`（忽略末尾斜杠）时，逐条发 `{ chain_id, request }` 并核对 `{ success: true, chain_id, result }`。其他以 `/api/rpc` 结尾的委托地址沿用 `{ chainId, request }` 和 `{ success: true, result }`。验款只需 `eth_chainId`、`eth_getBlockByNumber`、`eth_getCode`、`eth_call`、`eth_getTransactionReceipt`。
-- [验款代码](../src/payment/evm.js)使用订单原 Hub。公用 Hub 为 `0x16c171e909c29d86267150f004bdd26a6b0d2743`。用 `keccak256(UTF-8(channel))` 求路径。固定最终块高核对链、Hub 与代币代码、版本和精度。用 `getwalletadd` 和 `gettokensreceiveds` 逐项核对地址、路径、资产和 `total_received == received == balance + paid_total`。建单时累计为零。读取后复核区块哈希，明确选币时还会复核链 ID。
+- 仅外部委托 `/api/rpc` 兼容 ethers 网关的额外格式。链 ID 可为与订单链完全一致的十进制字符串（如 `"56"`），区块的 `number` 和秒级 `timestamp` 可同时为正整数。网关必须将指定块高传给上游节点，并将每条链配置到正确的节点。普通 JSON-RPC 和官方代理仍须返回十六进制数量。委托单按链上累计到账核收，归集交易回执只用于托管单补查。
+- [验款代码](../src/payment/evm.js)使用订单原 Hub。公用 Hub 为 `0x16c171e909c29d86267150f004bdd26a6b0d2743`。新旧订单均用 `keccak256(UTF-8(channel))` 求路径。固定最终块高核对链、Hub 与代币代码、版本和精度。按原始 ABI 检查 `getwalletadd` 和 `gettokensreceiveds` 的返回长度、偏移量、行数和地址填充。读取后复核区块哈希，明确选币时还会复核链 ID。
+- 三种模式都随店铺打包 [Collect Kit 核账模块](../src/payment/receipts.js)。`readReceipts` 核对订单地址、路径、资产和单行回执的 `total_received == received == balance + paid_total`。店铺拒绝累计值为 `2^256 - 1` 的回执。每单使用新通道，建单时确认累计为零，`compareAmounts` 以零为基线核对最终块和所需的截止前历史块。即使已全额归集、地址余额为零，仍按累计到账验款。
 - 明确选币的 BSC 单要求 `finalized` 最多落后 90 秒。其他链要求 `latest` 最多落后 90 秒，`finalized` 最多落后 30 分钟且不得超过 `latest`。均拒绝未来时间。无标记的 BSC USDT 单保留最终区块最多落后 90 秒、领先 15 秒的旧容差。这些是节点时效条件，实际等待时间取决于链。
 - 明确选币时首次核收还要验证开单所在秒之前累计为零。托管取店铺创建和官方签发二者较晚者。每个历史边界最多探测 22 个高度，并复读相邻块及最终块。节点过旧、重组、临时故障会阻止本次交付。明确裁剪、缺失或查证超出上限时，无法建立付款证明的订单转人工。到期后超过一天仍无法确认的订单也会转人工。
 - 不含历史和回执时，普通建单或查单用 3 次批量 RPC，托管另加 1 次订单请求。单条封装网关的基础读取分别为旧单 9 次、明确选币的 BSC 单 10 次、其他链 11 次。明确选币的每次适配器操作最多使用 40 次 HTTP，含订单、历史与回执。数据库和其他业务请求另计。为 Worker 预留额度，避免在同一请求中叠加多笔历史查询。
@@ -108,7 +112,7 @@
 
 ## English
 
-**CloudShop 0.5.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. Hosted fee estimates grant no authority to charge you. [Capped hosted authorization](markets.md#optional-hosted-fee-authorization) and execution have only been tested in isolated environments and on local forks. Production capped debits remain disabled.
+**CloudShop 0.6.0 starts with BSC USDT only.** New stores have a 0.1 USDT retail minimum. Existing v2 stores keep a 1 USDT minimum. Lowering the minimum and adding networks require separate owner approvals. Hosted fee estimates grant no authority to charge you. [Capped hosted authorization](markets.md#optional-hosted-fee-authorization) and execution have only been tested in isolated environments and on local forks. Production capped debits remain disabled.
 
 **An exact, timely payment can start fulfillment once the shop verifies finalized evidence.** Sweeping can happen later. Until then, unswept funds remain at the order address. The shop tracks payment, delivery and treasury transfers separately.
 
@@ -141,11 +145,13 @@ After sending funds you can hide the payment details for this tab. Polling conti
 
 The shop checks cumulative receipts, equal to the balance plus past gross sweeps. Screenshots, transaction hashes, redirects and API status alone cannot authorize delivery. If the first check crosses expiry, the shop waits for finality to cross it too. When the cumulative amount is sufficient it checks the last block strictly before expiry. A 5 USDC payment in time plus 1 USDC later qualifies for one 5 USDC fulfillment and separate reconciliation of the extra 1. A payment of 4 in time and 2 late requires manual review. Overpayment before expiry, a partial payment at expiry and missing historical proof also require review. An issued but unpaid order can release stock once the finalized chain reaches expiry with no receipts and there is no earlier payment record.
 
-`pending`, `partial` and `confirming` mean waiting for payment, insufficient payment and waiting for finality. Either `funded` or `collected` can start fulfillment at first verification. The order is fulfilled only once. Contact the merchant on `review` or `expired`. Released inventory cannot be reclaimed by a late transfer. In the [buyer order](./api.md#取货和恢复), `paid` may still require merchant delivery or supplier verification. Retrieve goods at `delivered`. Manual delivery and buyer retrieval must finish within seven days of order creation.
+`pending`, `partial` and `confirming` mean waiting for payment, insufficient payment and waiting for finality. The hosted API's `funded` status is only a payment hint. Fulfillment starts once the shop's own verifier reports `funded` or `collected` and the ledger confirms the evidence. The order is fulfilled only once. Contact the merchant on `review` or `expired`. Released inventory cannot be reclaimed by a late transfer. In the [buyer order](./api.md#取货和恢复), `paid` may still require merchant delivery or supplier verification. Retrieve goods at `delivered`. Manual delivery and buyer retrieval must finish within seven days of order creation.
 
 Direct and Delegated start with manual sweeps. Quick stores can use the [embedded automatic sweep executor](merchant-sweep.md#embedded-automatic-sweep-executor) after opening. For D1 or key isolation, use a [standalone sweep executor](merchant-sweep.md#standalone-sweep-executor). Both require a separate low-balance gas wallet. Never use the payout wallet key. Set batch thresholds, delays, submission intervals and fee limits per network and token at `/admin#sweep?merchant=1`. Observe simulations before enabling automatic execution. Eligible older delivered orders can be included. Funds remain at the order address while waiting.
 
 Hosted shops on the 0.1 minimum can estimate collection thresholds before enabling a pair. The current official threshold and the optional preview of new rules are separate. Trial limits are neither saved nor enforced on orders or execution. A quote cannot create an order, authorize a debit, guarantee a sweep or delay an existing executor. Budget for manual gas on small orders. See [sweeping and delayed receipts](./sweep.md#english).
+
+For manual sweeps, a transaction without `chainId` must explicitly report `type=0` and an EIP-155 `v` matching the original order network. The wallet's current network alone is insufficient. Confirmation still requires a finalized block, matching transaction details and verified transfers.
 
 ### Integration and evidence
 
@@ -155,7 +161,9 @@ Hosted shops on the 0.1 minimum can estimate collection thresholds before enabli
 - Verify `block, blockHash, time`, `time + 999 >= createdAt`, `time < expiresAt` and exact payment via `deadlineReceived ?? received`. Match `verifiedFor` to the original mode, chain, token, decimals, Hub, treasury, path and channel for explicit markets. Keep `additional_payment` separate. Use server-side `verified: true` only after persisting the original proof.
 - For hosted orders, `POST https://api.stapleport.com/v1/orders` takes `chain_id, kind, treasury, token, channel, expect_amount` with `kind` set to `order`. Send a decimal amount and check the returned base units. Query `GET /v1/orders/{id}?chain_id={chainId}&fresh=1`. Keep IDs, checkout links and RPC paths private.
 - Standard endpoints require JSON-RPC batches. For compatibility with older settings, only the exact official delegated endpoint `https://api.stapleport.com/api/rpc`, allowing trailing slashes, uses `{ chain_id, request }` and verifies the returned `chain_id`. Other `/api/rpc` endpoints use `{ chainId, request }`. Both require `success: true` and a result. Provide the five read methods in the [RPC reference](#核验证据与请求预算).
-- The [verifier](../src/payment/evm.js) checks the original Hub, code, version, token decimals, wallet and totals at a finalized height and rereads block hashes. The channel path is `keccak256(UTF-8(channel))`. The initial cumulative amount must be zero. Explicit orders also require zero receipts before the opening second, using the later of order creation in the shop and issue by Collect.
+- Only external delegated `/api/rpc` gateways may also return the exact decimal chain ID string (such as `"56"`) and a pair of positive integers for block `number` and `timestamp` in seconds. Map each network to the correct upstream and forward the requested block height. Standard JSON-RPC and the official proxy still require hex quantities. Delegated orders use cumulative on-chain receipts. Only hosted orders look up sweep transaction receipts.
+- The [verifier](../src/payment/evm.js) checks the original Hub, code, version, token decimals, wallet and totals at a finalized height and rereads block hashes. New and legacy channels use `keccak256(UTF-8(channel))`. The shop checks raw ABI lengths, offsets, row counts and address padding. Explicit orders also require zero receipts before the opening second, using the later of order creation in the shop and issue by Collect.
+- All three modes use the bundled [Collect Kit receipt module](../src/payment/receipts.js). For each order, `readReceipts` checks the address, path, token and single-row totals against `total_received == received == balance + paid_total`. The shop rejects a cumulative amount of `2^256 - 1`. Each new channel must start at zero. With that baseline, `compareAmounts` checks finalized receipts and any required pre-expiry proof, even when sweeping has brought the balance to zero.
 - Explicit BSC orders require `finalized` within 90 seconds. Other chains require `latest` within 90 seconds and `finalized` within 30 minutes, no later than `latest`. Future timestamps fail. Legacy BSC USDT allows a finalized timestamp up to 90 seconds behind or 15 seconds ahead. These checks measure freshness. Confirmation times vary.
 - Each historical boundary allows up to 22 height probes plus verification reads. Stale nodes and reorgs block delivery. Missing proof, pruned history or exhausted evidence budgets lead to review. Unresolved verification more than a day past expiry also requires review.
 
@@ -170,5 +178,5 @@ A normal issue or check takes three RPC batches, plus one order request when hos
 在店铺根目录运行以下模拟测试。它们不访问公网，也不能证明线上可用性。Run these mocked tests from the shop root. They do not attest to live service availability.
 
 ```sh
-node --test test/payment*.test.js test/rpc-envelope.test.js test/market-settings.test.js test/market-checks-ui.test.js test/collection-estimate.test.js
+node --test test/payment*.test.js test/rpc-envelope.test.js test/confirmation.test.js test/market-ledger.test.js test/market-settings.test.js test/market-checks-ui.test.js test/collection-estimate.test.js
 ```
