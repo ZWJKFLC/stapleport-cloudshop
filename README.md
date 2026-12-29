@@ -4,6 +4,10 @@
 
 **A web store needs just one public EVM payout address in `SHOP_TREASURY`.** Deploy one app, claim it, back up the admin key and choose a payment mode. Direct and Delegated start with manual sweeps. You can add [automatic sweeps](docs/merchant-sweep.md#english) later, either in the shop or in a separate deployment.
 
+开店或测试收款遇到问题，请优先[发邮件至 agent@stapleport.com](mailto:agent@stapleport.com)，注明 CloudShop 版本和部署方式。请勿发送管理钥匙或顾客信息。
+
+For setup or test payment help, [email agent@stapleport.com](mailto:agent@stapleport.com) first. Include your CloudShop version and deployment method. Keep admin keys and customer data private.
+
 > **一份商品可以重复交付。** CloudShop 0.6.0 支持[付费下载、付费正文和 API 交付](docs/digital.md)，也保留原有的逐单发码。文件和正文使用店铺自己的数据库。API 商品需要商家提供接收服务。旧店请先[备份并验证升级](docs/migration.md#原店升级)。
 >
 > **Deliver the same product to multiple buyers.** CloudShop 0.6.0 adds [private downloads, paid text and API fulfillment](docs/digital.md#english) alongside individual codes. Files and text use your shop database. API products require your own receiver. [Back up and test existing stores](docs/migration.md#upgrading-an-existing-store) before upgrading.
