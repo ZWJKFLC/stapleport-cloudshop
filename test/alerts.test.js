@@ -187,7 +187,8 @@ test('manual orders verified in reverse order at one timestamp each count once, 
 test('paid pages exclude deposits and unverified reviews, and tolerate delayed commits without repeats', async (t) => {
   const db = database()
   t.after(() => db.close())
-  await run(db, 'CREATE TABLE orders(verified INTEGER, origin TEXT, state TEXT)')
+  await run(db, 'CREATE TABLE orders(id INTEGER PRIMARY KEY, verified INTEGER, origin TEXT, state TEXT)')
+  await run(db, 'CREATE TABLE digital_orders(order_id INTEGER PRIMARY KEY)')
   await run(db, 'CREATE TABLE totals(id INTEGER, delivered INTEGER)')
   await run(db, 'CREATE TABLE messages(seq INTEGER)')
   await run(db, 'INSERT INTO totals VALUES(1,0)')
@@ -195,9 +196,9 @@ test('paid pages exclude deposits and unverified reviews, and tolerate delayed c
   await run(
     db,
     `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<205)
-     INSERT INTO orders SELECT 100000,'local','paid' FROM seq`,
+     INSERT INTO orders SELECT i,100000,'local','paid' FROM seq`,
   )
-  await run(db, "INSERT INTO orders VALUES(NULL,'local','review'),(100003,'deposit','paid'),(100003,'peer','review')")
+  await run(db, "INSERT INTO orders(verified,origin,state) VALUES(NULL,'local','review'),(100003,'deposit','paid'),(100003,'peer','review')")
   const settings = { paid: true }
   settings.seen = await baseline(db, settings)
   const read = async () => {
@@ -208,8 +209,12 @@ test('paid pages exclude deposits and unverified reviews, and tolerate delayed c
   assert.deepEqual(await read(), ['已付款待处理 200 单（待人工交付 200 单）'])
   assert.deepEqual(await read(), ['已付款待处理 6 单（待人工交付 5 单）'])
   assert.deepEqual(await read(), [])
-  await run(db, "INSERT INTO orders VALUES(100002,'local','paid')")
+  await run(db, "INSERT INTO orders(verified,origin,state) VALUES(100002,'local','paid')")
   assert.deepEqual(await read(), ['已付款待处理 1 单（待人工交付 1 单）'])
+  assert.deepEqual(await read(), [])
+  await run(db, "INSERT INTO orders VALUES(300,100004,'local','paid')")
+  await run(db, 'INSERT INTO digital_orders VALUES(300)')
+  assert.deepEqual(await read(), ['已付款待处理 1 单'])
   assert.deepEqual(await read(), [])
 })
 
