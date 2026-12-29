@@ -75,6 +75,35 @@ async function undelivered({ s, buyer, order, db }, state, reason) {
   assert.deepEqual((await s.admin('sweep')).rows, [])
 }
 
+test('a funded API status alone never releases stock and a finalized swept payment delivers only once', async (t) => {
+  const sale = await retail(t)
+  const { s, net, buyer, order, due, fund, db, terms } = sale
+  const [hosted] = net.orders.values()
+  Object.assign(hosted.order, { status: 'funded', live_received: String(due), arrived: true })
+  net.at(1200)
+  await s.refresh(buyer)
+  await undelivered(sale, 'confirming', 'awaiting_finality')
+  hosted.order.live_received = '0'
+  fund(1n, 250)
+  net.at(1260)
+  await s.refresh(buyer)
+  await undelivered(sale, 'partial', null)
+  assert.equal((await orderRow(s, order)).received, ledgerUnits(1))
+  fund(due - 1n, 320)
+  const tx = net.sweep(base, order.address, 325)
+  net.at(1300)
+  await Promise.all([s.tick(), s.refresh(buyer)])
+  const paid = await orderRow(s, order)
+  assert.equal(paid.state, 'delivered')
+  assert.equal(paid.accepted, ledgerUnits(1234567))
+  assert.equal(paid.swept, paid.accepted)
+  assert.equal(paid.tx, tx)
+  assert.deepEqual((await s.order(buyer, terms)).codes, ['CARD-1'])
+  assert.deepEqual((await s.refresh(buyer)).codes, ['CARD-1'])
+  await codes(db, order, ['sent'])
+  await totals(db, 1234567, 0, 1)
+})
+
 for (const asset of [base, bscTether]) {
   const name = asset.chainId + ' ' + asset.symbol
 
