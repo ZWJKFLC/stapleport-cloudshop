@@ -41,7 +41,9 @@
 
 直连与委托可在自己的 Cloudflare 账号建单、验款和归集，无需 Stapleport 后端。两者仍依赖 RPC 和链上 Collect Hub 合约。选择方案不会启动自动归集。
 
-**链上合约由谁管理？** 默认使用公用 Hub。需要自行掌握合约管理权时，可为直连和委托独立部署兼容合约，或使用已有的[商家自有 Hub](merchant-hub.md)。构建时在源码中按链固定地址，内置自动归集执行器共用该配置，独立部署时须使用相同源码和合约表。旧单仍按原合约验款，须保留历次使用的商家自有 Hub 地址。不同 Hub 的订单分别归集。官方托管仍使用公用 Hub。
+**链上合约由谁管理？** 店铺默认使用各链已部署的公用 Collect Hub，其管理员保留升级权限。生产版 Collect Hub 的实现源码不公开，CloudShop 不提供该合约的源码或部署脚本。官方托管始终使用公用 Hub。
+
+直连和委托模式下，若你已自行管理一个正常运行的[兼容 Hub](merchant-hub.md)，可在构建店铺前按链固定其地址。内置自动归集执行器共用店铺的地址配置。独立部署自动归集执行器时，须使用与店铺相同版本的 CloudShop 源码和同一份合约地址配置。保留历史地址，旧单仍按原合约验款。不同 Hub 的订单分别归集。
 
 | 链 / Chain | 托管与直连内置 RPC / Built-in RPC | 委托模式服务端密钥 / Delegated server secret |
 | --- | --- | --- |
@@ -130,7 +132,8 @@ Changes to enabled assets, mode and treasury apply to new orders only. Keep cont
 **New stores have no preselected mode.** Choose after claiming a quick store and backing up the admin key, or on the initial D1 setup form. The store cannot take orders until you confirm your choice. Upgrades preserve existing settings and order terms.
 
 - `direct` creates orders locally and uses the built-in public RPC for each chain. `delegated` creates orders locally and uses read-only nodes selected by the owner. Both can run without a Stapleport backend and still depend on RPCs and the on-chain Collect Hub.
-- The shared Hub is the default. For control over contract administration, deploy or reuse a [compatible Hub you manage](merchant-hub.md#english) for Direct and Delegated. Pin addresses per chain in the source before building the shop. The embedded executor uses the same pins. For standalone deployment, use the same source and pins. Keep old pins so earlier orders can be verified against the original contract. Sweep different Hubs separately. Hosted always uses the shared Hub.
+- The shop defaults to the shared Collect Hub already deployed on each network. Its administrators retain upgrade rights. The source code for the production Collect Hub is private. CloudShop includes neither the contract source nor its deployment scripts. Hosted always uses the shared Hub.
+- In Direct and Delegated modes, you can pin the address of a [live, compatible Hub you already manage](merchant-hub.md#english) for each network before building the shop. The embedded sweep executor shares the shop’s address configuration. To deploy a standalone sweep executor, use the same CloudShop source version and Hub address configuration as the shop. Keep historical addresses to verify earlier orders against their original contracts. Sweep different Hubs separately.
 - `hosted` creates and queries Collect orders and independently verifies payment on the corresponding chain. Existing hosted sweeps may run when eligible.
 - Use the [RPC and server secret table](#选择收款方式). Before choosing Delegated, set the shop Worker secret `SHOP_RPC_URL` and refresh. Configure every enabled chain. New settings and new Delegated orders exclude `stapleport.com` and its subdomains. `SHOP_RPC_URL` applies only to BSC. There is no fallback to another chain, payment mode or treasury. Use a trusted public HTTPS hostname on the default port. IP literals, private hostnames, user credentials, queries, fragments and redirects are rejected. URL validation cannot verify DNS resolution or node integrity. Finalized blocks and historical contract state are required.
 - Save settings and run the shop health check for each enabled pair. Check the reported network, token, treasury, finalized block and recent scheduled task. A random temporary channel lets the shop read the Hub without creating an order or transferring funds. Only hosted mode also calls `GET /api/health` and checks that the chain is enabled. A pass does not establish wallet ownership, archive access or successful payment and sweeping.

@@ -114,7 +114,9 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 | 自托管或第三方委托 | 本店 Worker 建单，用[按网络配置的独立只读 RPC](docs/payment.md#选择收款方式)验款。先设置 `SHOP_RPC_URL` 才可选 | 同上。只读节点不负责签名 |
 | 官方托管 | 在 Stapleport 订单服务登记、查单，店铺独立核对链上证据 | 符合预算和执行条件时由官方执行器代归集，也可手动处理 |
 
-前两种方案的建单、验款和归集无需 Stapleport 后端，仍需区块链节点和链上 Collect Hub 合约。默认使用公用 Hub。如需自行管理合约，可独立部署兼容合约，或使用已有的[商家自有 Hub](docs/merchant-hub.md)，在构建源码时固定地址。旧单仍按原合约核验，使用不同 Hub 的订单分批归集。
+钱包直连和委托模式下，店铺无需 Stapleport 后端即可建单、验款和归集。两种模式仍需通过区块链节点调用链上合约，默认使用各链已部署的公用 Collect Hub。
+
+生产版 Collect Hub 的实现源码不公开，CloudShop 不提供该合约的源码或部署脚本。如果你已自行管理一个正常运行的[兼容 Hub](docs/merchant-hub.md)，可在构建店铺前按链固定其地址。此选项仅适用于直连和委托。旧单仍按原合约核验，不同 Hub 的订单分批归集。
 
 **开店后选配[商家自动归集](docs/merchant-sweep.md)。** 直连和委托的订单可以先交付，再按金额、时间和费用条件归集。托管单不进商家队列，演示店禁用。仅选择收款方案、更新程序或新增密钥都不会启用新规则。
 
@@ -173,7 +175,9 @@ A self-hosted digital goods store on Cloudflare Workers. [Quick start in English
 
 **Before taking orders**, choose Direct, Delegated or Hosted. Quick stores prompt after the claim and key backup. [D1 stores](docs/dashboard.md#english-d1-guide) prompt in the setup form. Existing stores keep their settings, and earlier orders retain their original mode, network, token, Hub and treasury.
 
-Direct uses built-in public nodes. Delegated requires your own [independent read RPCs](docs/payment.md#modes-rpcs-and-checks), starting with `SHOP_RPC_URL` for BSC. Both modes create and verify orders and sweep on your Cloudflare account without a Stapleport backend. Both still use RPCs and an on-chain Collect Hub. The default is the shared Hub. For control over contract administration, deploy or reuse a [compatible Hub you manage](docs/merchant-hub.md#english) and pin its address at build time. Earlier orders retain their Hub for verification. Sweep different Hubs separately.
+Direct uses built-in public nodes. Delegated requires your own [independent read RPCs](docs/payment.md#modes-rpcs-and-checks), starting with `SHOP_RPC_URL` for BSC. In both modes, your shop creates and verifies orders and sweeps funds in your Cloudflare account without a Stapleport backend. Both still use RPCs to call an on-chain contract. By default, they use the shared Collect Hub already deployed on each network.
+
+The source code for the production Collect Hub is private. CloudShop includes neither the contract source nor its deployment scripts. If you already manage a [live, compatible Hub](docs/merchant-hub.md#english), you can pin its address for each network before building the shop. This option is available only in Direct and Delegated modes. Verify earlier orders against their original Hub and sweep different Hubs separately.
 
 **Optional [automatic sweeps](docs/merchant-sweep.md#english)** for Direct and Delegated can run after fulfillment. Hosted uses the official order service and stays outside this queue. Demos disable automation. Choosing a mode, upgrading or adding a key alone never enables a new rule.
 
