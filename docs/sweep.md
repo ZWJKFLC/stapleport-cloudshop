@@ -11,7 +11,7 @@
 ## 旧账单和分组
 
 - 进入商家后台「资金归集」`/admin#sweep`。列表按最近一次核查显示已核收、仍有余额的零售和预存订单。每页最多 40 笔。页内合计按网络与代币分列，只统计本页。展开「查看通道」核对专属地址、累计到账、已归集额和核验区块。
-- 直连与委托默认使用公用 Hub。需要自行管理合约时，可独立部署兼容合约，或使用已有的[商家自有 Hub](merchant-hub.md)，在构建源码时按链固定地址。保留历史地址，旧单仍由原合约核验。公用 Hub 与商家自有 Hub 的订单分开归集。
+- 直连与委托默认使用各链已部署的公用 Collect Hub。若你已自行管理一个正常运行的[兼容 Hub](merchant-hub.md)，可在构建店铺前按链固定其地址。官方托管始终使用公用 Hub。保留历史地址，旧单仍按原合约核验。不同 Hub 的订单分开归集。
 - **一笔交易只选同一网络、同一代币合约、同一 Hub、同一原国库的 1 至 10 笔订单。** 相同币名、相同地址或同一店铺都不足以合并。例如 BSC USDC 与 Base USDC 要分开，换过国库的同链同币订单也要分开。
 - 未标记网络的旧单和预存沿用 BSC USDT，可与明确标记为 BSC USDT 且原国库和 Hub 都相同的订单一起归集。有标记但无法匹配[受支持的网络、合约和精度](./payment.md#支持的链与代币)时停止操作，保留原始记录排查。
 - 关闭某个选项、更换方案或换国库后，已有账单仍走原链、原代币、原收款方案和原国库。保留对应的委托 RPC 与原钱包控制权。不要把旧地址用于新单。已完成的通道不会无限期追踪，之后又有人向旧地址转款时，需另查链上记录。
@@ -79,7 +79,7 @@ Once the shop verifies full payment, it can fulfill and accept more orders. A sw
 
 Open `/admin#sweep` in the merchant dashboard. The page shows up to 40 verified retail or deposit orders with outstanding balances as of the last check. Totals cover the current page only and separate networks and tokens. Expand a channel to inspect the address, cumulative receipts, gross swept amount and verification block.
 
-Direct and Delegated use the shared Hub by default. To manage the contract yourself, deploy or reuse a [compatible Hub you control](merchant-hub.md#english) and pin each network’s address at build time. Retain old addresses for verification. Orders on different Hubs require separate transactions.
+Direct and Delegated default to the shared Collect Hub already deployed on each network. If you already manage a [live, compatible Hub](merchant-hub.md#english), you can pin its address for each network before building the shop. Hosted always uses the shared Hub. Keep historical addresses to verify earlier orders against their original contracts. Orders on different Hubs require separate transactions.
 
 **Select 1–10 orders with the same network, token contract, Hub and original treasury per transaction.** Separate BSC USDC from Base USDC and keep different treasuries separate. An unmarked legacy order or deposit uses BSC USDT and may be grouped with explicit BSC USDT orders sharing its Hub and treasury. Stop if provided metadata conflicts with the [supported assets](./payment.md#支持的链与代币).
 

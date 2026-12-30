@@ -17,7 +17,9 @@
 
 **两种方式只能选一种。** 已有执行器请先看[切换步骤](#切换执行器)。两者共用 `SweepKit`、店铺任务队列、`merchantTick` 和交易核对逻辑。执行器按规则通过 RPC 调用 `collectLean(treasury, token, paths, 0, 0, 0)`，在原链将代币转到订单原收款地址。商家另付原生币网络费。归集不会触发交付、退款或换币。
 
-默认使用公用 Collect Hub。也可以在源码中固定[商家自管 Hub](merchant-hub.md)。内置执行器随店铺使用同一份合约表。自管 Hub 如需独立部署，请[使用同版源码](#用同版源码独立部署)。更换 Hub 前先暂停并核清在途交易。自动归集只处理当前合约的订单，旧单请保留历史地址并用钱包分别处理。委托订单要保留各链的独立只读 RPC。
+直连与委托默认使用各链已部署的公用 Collect Hub。若你已自行管理一个正常运行的[兼容 Hub](merchant-hub.md)，可在构建店铺前按链固定其地址。内置自动归集执行器共用店铺的地址配置。独立部署自动归集执行器时，请[使用与店铺相同版本的 CloudShop 源码](#用同版源码独立部署)和同一份合约地址配置。
+
+更换 Hub 前先暂停并核清在途交易。自动归集只处理当前合约的订单，旧单请保留历史地址并用钱包分别处理。委托订单要保留各链的独立只读 RPC。
 
 **严禁使用收款钱包私钥。** 每店准备一个专用的低余额 Gas 钱包，备份后只将该钱包私钥（`0x` 加 64 个十六进制字符）存入所选 Worker 的 Cloudflare Secret。不要在店铺页面、安装向导、明文变量、源码、命令参数或聊天中填写私钥。
 
@@ -129,7 +131,9 @@ This guide covers [CloudShop v0.6.0](https://github.com/ZWJKFLC/stapleport-cloud
 
 **Choose only one.** For an existing executor, follow the [switching steps](#switch-executors) first. Both deployments share `SweepKit`, the shop queue, `merchantTick` and transaction checks. The executor calls `collectLean(treasury, token, paths, 0, 0, 0)` through an RPC to transfer tokens to the original payout address on the original chain. You pay network fees in native currency. Sweeps never trigger fulfillment, refunds or swaps.
 
-The public Collect Hub is the default. You can pin a [merchant-managed Hub](merchant-hub.md#english) in the source. The embedded executor uses the same pins as the shop. For standalone deployment with your own Hub, [use matching source](#deploy-from-matching-source). Pause and reconcile before changing Hubs. Only orders on the current Hub qualify. Retain historical addresses and sweep earlier orders manually. Keep independent read RPCs available for Delegated orders.
+Direct and Delegated default to the shared Collect Hub already deployed on each network. If you already manage a [live, compatible Hub](merchant-hub.md#english), you can pin its address for each network before building the shop. The embedded sweep executor shares the shop’s address configuration. To deploy a standalone sweep executor, [use the same CloudShop source version](#deploy-from-matching-source) and Hub address configuration as the shop.
+
+Pause and reconcile before changing Hubs. Only orders on the current Hub qualify. Retain historical addresses and sweep earlier orders manually. Keep independent read RPCs available for Delegated orders.
 
 **Never use the payout wallet’s private key.** Back up a dedicated low-balance gas wallet for each store. Set its key (`0x` plus 64 hexadecimal digits) only as a Cloudflare Secret on the selected Worker. Keep private keys out of shop pages, installers, plaintext variables, source files, command arguments and chat.
 
